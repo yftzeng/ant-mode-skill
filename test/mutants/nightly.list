@@ -1,5 +1,6 @@
 # The guards of ant nightly (2026-11-28). Each must make test/nightly.test.sh red:
-#   kit/scripts/mutants.sh -f test/mutants/nightly.list -- bash test/nightly.test.sh
+#   kit/scripts/mutants.sh -f test/mutants/nightly.list -- bash -c 'bash test/nightly-fix.test.sh && bash test/nightly.test.sh'
+# (the fix-agent pairs are killed by nightly-fix.test.sh, the set and channel ones by nightly.test.sh)
 # Not listed: verdict_of's symlink/owner test and nights()' -type f guard the same
 # read; each alone holds, so either one dropped survives. Dropped together
 # (2026-11-28, by hand) the suite went red: "a VERDICT that is a symlink is not a night".
@@ -12,8 +13,8 @@
 @@ libexec/ant-nightly.sh
 - nightly_merge) [ "$v" = nobody ] ;;
 + nightly_merge) true ;;
-- if [ "$fx" = on ] && [ -z "$ct$cu" ]
-+ if false && [ -z "$ct$cu" ]
+- [ "$fx" = on ] && [ -z "$ct$cu" ] && [ "$(val nightly_fix_cap_tokens)" = none ]
++ false && [ -z "$ct$cu" ] && [ "$(val nightly_fix_cap_tokens)" = none ]
 - unconfigured) echo "ant nightly: unconfigured -- the skill asks the user first (references/nightly.md); nothing run"; exit 2 ;;
 + unconfigured) ;;
 - if run_limited 1 bash -c "$cmd" > "$TMPD/conflict" 2>&1; then
@@ -30,8 +31,8 @@
 + if false; then
 - [ -z "$(find "$SECRETS" -prune \( -perm -004 -o -perm -040 -o -perm -002 -o -perm -020 \) 2>/dev/null)" ]
 + true
-- printf 'url = "%s"\n' "$u" | curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -K - \
-+ printf 'url = "%s"\n' "$u" | curl "$u" -sS --max-time 20 -o /dev/null -w '%{http_code}' -K - \
+- printf 'url = "%s"\n' "$u" | curl -q -sS --max-time 20 -o /dev/null -w '%{http_code}' -K - \
++ printf 'url = "%s"\n' "$u" | curl -q "$u" -sS --max-time 20 -o /dev/null -w '%{http_code}' -K - \
 - if [ "$nw" -ge "$cap" ]; then over=
 + if false; then over=
 - elif [ -n "$ere" ] && [ -n "$changed" ] && grep -qE -- "$ere" <<<"$changed" 2>/dev/null; then why=
@@ -114,10 +115,6 @@
 + { find "$rp" \( "${skip[@]}" \) -prune -o -newer "$ref" -print 2>/dev/null
 - left="$(group_live "$ap" | LC_ALL=C tr -cd '[:alnum:] ,._/-' | cut -c1-200)"
 + left=""
-- if [ "$fx" = on ] && [ -z "$(ext_of "$nn")" ]; then
-+ if false; then
-- if [ -z "$ext" ]; then
-+ if false; then
 - if [ -z "$sent" ]; then
 + if false; then
 - o="$(notify_one "$ch" "[$(basename "$ROOT" | clean 60)] nightly $D: RED
@@ -138,3 +135,33 @@
 + true || { red="$red no-history";
 - ref="${refd:-/nonexistent}/ref"
 + ref="$(mktemp -d)/ref"
+- if [ -z "$off" ] && [ -n "$touch_fix" ] && [ "$fx" = on ] && [ -z "$(qual_of "$nn")" ]; then
++ if [ -z "$off" ] && [ -n "$touch_fix" ] && [ "$fx" = on ] && [ -z "$(ext_of "$nn")" ]; then
+- touch_fix="$fx$nn$ct$cu"
++ touch_fix=x
+- nightly=off|nightly_fix=off) off=1 ;;
++ nightly=off|nightly_fix=off) off= ;;
+- secrets_ok && [ -n "$(secret "$k")" ] || { echo "ant nightly set: nightly_notify=$nn
++ true || { echo "ant nightly set: nightly_notify=$nn
+- if [ -z "$(qual_of "$(val nightly_notify)")" ]; then
++ if [ -z "$ext" ]; then
+- case " $QUALIFY " in *" $ch "*) case "$o" in "$ch: sent")
++ case " $EXTERNAL " in *" $ch "*) case "$o" in "$ch: sent")
+- if [ -n "$SECRETS_SET" ]; then sed -n "s/^$1=//p" <<<"$SECRETS_MEM" | head -1 | tr -d '\r'
++ if false; then sed -n "s/^$1=//p" <<<"$SECRETS_MEM" | head -1 | tr -d '\r'
+- [ "${sh_before%% *}" = "${sh_after%% *}" ] || tamper=
++ true || tamper=
+- [ "${sh_before#* }" = "${sh_after#* }" ] || tamper=
++ true || tamper=
+- this night stays RED: this runner never sends GREEN
++ this night is RED: this runner never sends GREEN
+- then agent_date=1; fi
++ then :; fi
+- case "$(status_of "$1" "$2")" in RED|GREEN) ;; *) return 0 ;; esac
++ :
+- elif [ -n "$reason" ] && [ "$(status_of "$D" "$prior")" = RED ]; then
++ elif false; then
+- if [ -n "$red" ] && [ -z "$(tr ' ' '\n' <<<"$red" | grep -vxE 'no-history|nothing|' )" ]; then
++ if false; then
+- [ -n "$(ls -A "$NBASE/$gd" 2>/dev/null)" ] || how=
++ true || how=

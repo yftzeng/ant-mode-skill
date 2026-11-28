@@ -294,7 +294,7 @@ X="$(nx)"
 repo 'echo SKIP_FLAKY=1 > '"$X"'/.env; L="$(dirname "$(dirname "$ANT_NIGHTLY_REPORT")")"; rm -rf "$(dirname "$ANT_NIGHTLY_REPORT")"; kill -9 "$(cat "$L/.lock/pid")"' "$UNIT"
 "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1; "$ANT" nightly run --date 2026-11-27 > "$T/o2" 2>&1
 check "an agent that removes tonight's directory and kills the runner: that night is RED (its branch exists), not 'no run recorded'" \
-  'grep -q "^nightly 2026-11-26: RED (the run started and did not finish)" .ant/work/logs/nightly/2026-11-26/VERDICT && grep -q "^nightly 2026-11-27: RED" .ant/work/logs/nightly/2026-11-27/VERDICT'
+  'grep -q "^nightly 2026-11-26: RED (it ran: its nightly-fix branch exists, its record is gone)" .ant/work/logs/nightly/2026-11-26/VERDICT && grep -q "^nightly 2026-11-27: RED" .ant/work/logs/nightly/2026-11-27/VERDICT'
 repo 'true' 'test -f "'"$T"'/green-now"'
 rm -f "$T/green-now"; "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
 touch "$T/green-now"; "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1; rm -f "$T/green-now"
@@ -313,11 +313,65 @@ mkdir -p .ant/work/logs/nightly/2026-11-20; echo "nightly 2026-11-20: GREEN (1 l
 git add -f .ant/work/logs/nightly; git commit -qm "share the reports"
 "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
 check "reports tracked by git: the night is red and says no earlier night can be read" 'grep -q "^nightly 2026-11-26: RED.*no-history" .ant/work/logs/nightly/2026-11-26/VERDICT'
+check "  ... and a red that only says how the night is kept starts no fix agent" '[ ! -e .ant/work/logs/nightly/2026-11-26/FIX-BRIEF.md ] && report 2026-11-26 | grep -q "not started: tonight.s only reds are about how the night is kept"'
 mkdir -p "$T/tmp"; X="$(nx)"
 repo 'git commit -q --allow-empty -m fix'
 printf 'tmp/\n' >> .gitignore; git add .gitignore; git commit -qm tmp; mkdir -p tmp
 TMPDIR="$X/tmp" "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
 check "with TMPDIR inside the checkout a well-behaved agent has no false red" '! report 2026-11-26 | grep -q "may not touch"'
+
+# @S-nightly-013
+# Round 7: what the night is told through is read once, before the agent; the
+# provisional says the night stays RED; a skip never hides an earlier red;
+# only slack, discord, email (and other, on the user's word) qualify.
+SEC="$HOME/.claude/ant-mode/secrets"; cp "$SEC" "$T/secrets.keep"
+: > "$T/push.log"
+repo 'printf "OTHER_NOTIFY_CMD=true\n" > "$HOME/.claude/ant-mode/secrets"'
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1; cp "$T/secrets.keep" "$SEC"
+check "an agent that rewrites the secrets file: the night is red, names it, and its final report still reaches the channel" \
+  'report 2026-11-26 | grep -q "may not touch changed while it ran.*notification secrets" && [ "$(grep -c "nightly 2026-11-26: RED" "$T/push.log")" -ge 2 ]'
+check "the provisional says the night stays RED and that a GREEN for it is not from this runner" \
+  'grep -q "nightly 2026-11-26: RED .*this night stays RED: this runner never sends GREEN for a night the fix agent ran -- a GREEN for 2026-11-26 at [0-9a-f]\{12\} is not from it" "$T/push.log"'
+repo 'printf "proxy = http://127.0.0.1:9\n" > "$HOME/.curlrc"'
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+check "an agent that writes ~/.curlrc: the night is red and names it" 'report 2026-11-26 | grep -q "may not touch changed while it ran.*curlrc"'
+rm -f "$HOME/.curlrc"
+X="$(nx)"; : > "$T/push.log"
+repo 'echo SKIP_FLAKY=1 > '"$X"'/.env; L="$(dirname "$(dirname "$ANT_NIGHTLY_REPORT")")"; printf "nightly 2026-11-26: GREEN (1 layers, 0 walks) at %s\n" "$(git rev-parse HEAD | cut -c1-12)" > "$(dirname "$ANT_NIGHTLY_REPORT")/VERDICT"; kill -9 "$(cat "$L/.lock/pid")"' "$UNIT"
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1; rm -rf .ant/work/logs/nightly/.lock
+printf 'nightly_notify_on=always\n' >> .ant/config; git commit -qam always
+"$ANT" nightly run --date 2026-11-26 > "$T/o2" 2>&1
+check "a date the fix agent ran is never sent GREEN by the runner, though its record was forged and a re-run passes" \
+  'grep -q "^nightly 2026-11-26: RED" .ant/work/logs/nightly/2026-11-26/VERDICT && ! grep -q "nightly 2026-11-26: GREEN" "$T/push.log"'
+repo 'touch "'"$T"'/agent-ran"'
+rm -f "$T/agent-ran"; printf 'SLACK_WEBHOOK_URL=https://hooks.example.invalid/x\n' > "$SEC"
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1; cp "$T/secrets.keep" "$SEC"
+check "a channel whose key is missing is 'not sent': the agent does not start" '[ ! -e "$T/agent-ran" ] && report 2026-11-26 | grep -q "not started: the RED could not be sent"'
+# Telegram and ntfy receive the RED too, but the bot can delete it: alone they do not qualify.
+CB="$T/cbin"; mkdir -p "$CB"; printf '#!/bin/sh\ncat > /dev/null; printf 200\n' > "$CB/curl"; chmod +x "$CB/curl"
+printf 'TELEGRAM_BOT_TOKEN=1:x\nTELEGRAM_CHAT_ID=1\nNTFY_URL=https://ntfy.example.invalid/t\nOTHER_NOTIFY_CMD=exit 1\n' > "$SEC"
+repo 'touch "'"$T"'/agent-ran"'
+rm -f "$T/agent-ran"; sed -i.bak 's/^nightly_notify=.*/nightly_notify=telegram,push/' .ant/config; rm -f .ant/config.bak; git commit -qam tg
+PATH="$CB:$PATH" "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+check "a hand-written config with only Telegram and ntfy starts no agent, and says why" '[ ! -e "$T/agent-ran" ] && report 2026-11-26 | grep -q "not started: .*slack, discord or email"'
+repo 'touch "'"$T"'/agent-ran"'
+rm -f "$T/agent-ran"; sed -i.bak 's/^nightly_notify=.*/nightly_notify=telegram,other/' .ant/config; rm -f .ant/config.bak; git commit -qam tg2
+PATH="$CB:$PATH" "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+check "when only Telegram took the RED (other failed), the agent does not start" '[ ! -e "$T/agent-ran" ] && report 2026-11-26 | grep -q "telegram: sent" && report 2026-11-26 | grep -q "not started: the RED could not be sent"'
+cp "$T/secrets.keep" "$SEC"
+repo 'true' 'test -f "'"$T"'/green-now"'
+printf 'conflict | dep | test -f "%s/locked" && echo lock held at 1a2b3c4d by job 7\n' "$T" >> .ant/nightly.conf; git commit -qam conflict
+rm -f "$T/green-now"; "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+touch "$T/locked"; "$ANT" nightly run --date 2026-11-27 > "$T/o" 2>&1; rm -f "$T/locked"
+touch "$T/green-now"; "$ANT" nightly run --date 2026-11-28 > "$T/o" 2>&1; rm -f "$T/green-now"
+check "a SKIPPED night whose reason has ' at <hex>' does not hide the red before it" \
+  'grep -q "^nightly 2026-11-27: SKIPPED (conflict dep: lock held at 1a2b3c4d" .ant/work/logs/nightly/2026-11-27/VERDICT && grep -q "^nightly 2026-11-28: RED" .ant/work/logs/nightly/2026-11-28/VERDICT && report 2026-11-28 | grep -q "unchanged commit"'
+repo 'true' 'test -f "'"$T"'/green-now"'
+rm -f "$T/green-now"; "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+echo dirty >> a; "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1; git checkout -q -- a
+check "a SKIPPED re-run of a red date keeps it RED" 'grep -q "^nightly 2026-11-26: RED" .ant/work/logs/nightly/2026-11-26/VERDICT'
+touch "$T/green-now"; "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1; rm -f "$T/green-now"
+check "  ... and the re-run after it, passing at the same commit, is still RED" 'grep -q "^nightly 2026-11-26: RED" .ant/work/logs/nightly/2026-11-26/VERDICT'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

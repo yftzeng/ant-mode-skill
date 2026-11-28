@@ -53,8 +53,14 @@ conf_has() {
 KEYS="nightly nightly_time nightly_layers nightly_notify nightly_notify_on nightly_fix nightly_fix_cap_tokens nightly_fix_cap_usd nightly_fix_timeout_min nightly_merge nightly_walk_max nightly_layer_timeout_min"
 CHANNELS="none session-start push slack telegram discord email other"
 # The channels a message leaves the machine through: what a same-user agent
-# cannot take back once sent (operator 2026-11-28: the fix agent needs one).
+# could take back once sent (operator 2026-11-28: the fix agent needs one).
 EXTERNAL="push slack telegram discord email other"
+# The ones a same-user agent cannot retract with what the secrets file holds
+# (operator 2026-11-29): a Slack incoming webhook cannot delete, a Discord one
+# needs a message id the runner never gets, mail that left cannot be recalled;
+# `other` on the user's word. Telegram and ntfy receive everything but do not
+# qualify alone: the bot or the topic URL can delete what was sent.
+QUALIFY="slack discord email other"
 NAME_RE='^[a-z0-9][a-z0-9-]{0,39}$'
 
 default_of() {
@@ -88,11 +94,15 @@ valid() {  # <key> <value>
 }
 val() { local v; v="$(conf "$1" | tr -d '\r')"; if [ -n "$v" ] && valid "$1" "$v"; then echo "$v"; else default_of "$1"; fi; }
 state() { if conf_has nightly; then val nightly; else echo unconfigured; fi; }
-ext_of() {  # <channels, comma-separated> -> the external ones, space-separated
-  local c out=""
-  for c in ${1//,/ }; do case " $EXTERNAL " in *" $c "*) out="${out:+$out }$c" ;; esac; done
+ext_of() {  # <channels, comma-separated> [set of names] -> those in the set (default EXTERNAL), space-separated
+  local c out="" set="${2:-$EXTERNAL}"
+  for c in ${1//,/ }; do case " $set " in *" $c "*) out="${out:+$out }$c" ;; esac; done
   echo "$out"
 }
+qual_of() { ext_of "$1" "$QUALIFY"; }
+# The key(s) a channel needs in the secrets file.
+keys_of() { case "$1" in push) echo NTFY_URL ;; slack) echo SLACK_WEBHOOK_URL ;; telegram) echo "TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID" ;;
+  discord) echo DISCORD_WEBHOOK_URL ;; email) echo EMAIL_TO ;; other) echo OTHER_NOTIFY_CMD ;; esac; }
 clean() { LC_ALL=C tr -d '[:cntrl:]' | LC_ALL=C tr '|' '/' | cut -c1-"${1:-200}"; }
 
 # Day numbers, so a gap of nights is arithmetic in any date(1).
@@ -154,7 +164,8 @@ nights() {  # [up to date, default today]
     grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' | awk -v t="${1:-$TODAY}" '$0 <= t' | sort
 }
 # The commit a night ran at: the "at <hex>" of its VERDICT line, else COMMIT.
-night_commit() {  # <date> <verdict line>
+night_commit() {  # <date> <verdict line> -- nothing for a SKIPPED or unknown line (r7 sonnet L1)
+  case "$(status_of "$1" "$2")" in RED|GREEN) ;; *) return 0 ;; esac
   local c; c="$(sed -nE 's/.* at ([0-9a-f]{7,40})( .*)?$/\1/p' <<<"$2" | head -1)"
   [ -n "$c" ] || c="$(head -1 "$NBASE/$1/COMMIT" 2>/dev/null | tr -cd '0-9a-f' | cut -c1-40)"
   echo "$c"
@@ -181,13 +192,25 @@ secrets_ok() {
     [ -f "$SECRETS" ] && [ ! -L "$SECRETS" ] && [ -O "$SECRETS" ] &&
     [ -z "$(find "$SECRETS" -prune \( -perm -004 -o -perm -040 -o -perm -002 -o -perm -020 \) 2>/dev/null)" ]
 }
-secret() { sed -n "s/^$1=//p" "$SECRETS" | head -1 | tr -d '\r'; }
+# Read once, at the start of a run, and used for every send that night: an
+# agent that rewrites the file cannot change where tonight's messages go
+# (r7 sonnet M1). Outside a run (ant nightly set) the file is read as is.
+SECRETS_MEM="" SECRETS_SET="" SECRETS_GOOD=""
+load_secrets() { SECRETS_SET=1; if secrets_ok; then SECRETS_GOOD=1; SECRETS_MEM="$(cat "$SECRETS")"; fi; }
+secrets_usable() { if [ -n "$SECRETS_SET" ]; then [ -n "$SECRETS_GOOD" ]; else secrets_ok; fi; }
+secret() {
+  if [ -n "$SECRETS_SET" ]; then sed -n "s/^$1=//p" <<<"$SECRETS_MEM" | head -1 | tr -d '\r'
+  else sed -n "s/^$1=//p" "$SECRETS" | head -1 | tr -d '\r'; fi
+}
+# A file's content hash, or "none" when it is not there.
+fhash() { if [ -e "$1" ] || [ -L "$1" ]; then { ls -ld "$1" 2>/dev/null; cat "$1" 2>/dev/null; } | git hash-object --stdin; else echo none; fi; }
 json_str() { LC_ALL=C sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' <<<"$1" | LC_ALL=C tr -d '[:cntrl:]'; }
 curl_post() {  # <url> <content type> <body file> -- prints the HTTP code; the URL goes on stdin
   local u="$1"
   case "$u" in https://*) ;; *) echo "not-https"; return 1 ;; esac
   u="$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' <<<"$u")"
-  printf 'url = "%s"\n' "$u" | curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -K - \
+  # -q first: ~/.curlrc is not read (r7 opus L2).
+  printf 'url = "%s"\n' "$u" | curl -q -sS --max-time 20 -o /dev/null -w '%{http_code}' -K - \
     -H "Content-Type: $2" --data-binary @"$3" 2>/dev/null
 }
 notify_one() {  # <channel> <message> -> "<channel>: <outcome>"
@@ -197,7 +220,7 @@ notify_one() {  # <channel> <message> -> "<channel>: <outcome>"
     none) return 0 ;;
     session-start) echo "session-start: shown at the next session start"; return 0 ;;
   esac
-  secrets_ok || { echo "$ch: not sent -- ~/.claude/ant-mode/secrets is missing, a symlink, another user's, or readable by others"; return 0; }
+  secrets_usable || { echo "$ch: not sent -- ~/.claude/ant-mode/secrets is missing, a symlink, another user's, or readable by others"; return 0; }
   case "$ch" in
     slack|discord|telegram|push)
       command -v curl >/dev/null 2>&1 || { echo "$ch: not sent -- curl is not installed"; return 0; } ;;
@@ -266,7 +289,12 @@ run_night() {
   NSNAP="$(cat "$ROOT/.ant/config" 2>/dev/null)"; NSNAP_SET=1
   # Tonight's own earlier record, if this date ran before: a re-run at the
   # same commit is judged against it too (r6 opus M2, L2).
-  local prior=""; prior="$(verdict_of "$D" 2>/dev/null)"
+  local prior="" prior_c="" agent_date=""; prior="$(verdict_of "$D" 2>/dev/null)"; prior_c="$(night_commit "$D" "$prior")"
+  # A date a fix agent ran for is never GREEN from this runner: its record
+  # may be the agent's, and the provisional RED said so (r7 opus M2).
+  if [ -f "$dir/FIX-BRIEF.md" ] || git rev-parse -q --verify "refs/heads/nightly-fix/$D" >/dev/null 2>&1; then agent_date=1; fi
+  rm -f "$dir/COMMIT"
+  load_secrets
   # shellcheck disable=SC2064  # the paths are fixed now
   trap "rm -rf '$TMPD' '$NBASE/.lock'" EXIT
 
@@ -294,13 +322,15 @@ run_night() {
       if { [ -d "$NBASE/$gd" ] && [ ! -L "$NBASE/$gd" ] && [ -n "$(ls -A "$NBASE/$gd" 2>/dev/null)" ]; } ||
          git rev-parse -q --verify "refs/heads/nightly-fix/$gd" >/dev/null 2>&1; then
         [ -d "$NBASE/$gd" ] && [ ! -L "$NBASE/$gd" ] || { rm -rf "${NBASE:?}/$gd"; mkdir -p "$NBASE/$gd"; }
+        local how="the run started and did not finish"
+        [ -n "$(ls -A "$NBASE/$gd" 2>/dev/null)" ] || how="it ran: its nightly-fix branch exists, its record is gone"
         gc0="$(head -1 "$NBASE/$gd/COMMIT" 2>/dev/null | tr -cd '0-9a-f' | cut -c1-12)"
         # No COMMIT left: where its nightly-fix branch left HEAD's line.
         [ -n "$gc0" ] || gc0="$(git merge-base "refs/heads/nightly-fix/$gd" HEAD 2>/dev/null | cut -c1-12)"
         rm -rf "$NBASE/$gd/VERDICT"
-        echo "nightly $gd: RED (the run started and did not finish) at ${gc0:-unknown}" > "$NBASE/$gd/VERDICT"
-        [ -e "$NBASE/$gd/REPORT.md" ] || { echo "# Nightly $gd"; echo; echo "The run started and wrote no verdict: it was killed or crashed. Written by the run of $D."; echo
-          echo "nightly $gd: RED (the run started and did not finish) at ${gc0:-unknown}"; } > "$NBASE/$gd/REPORT.md"
+        echo "nightly $gd: RED ($how) at ${gc0:-unknown}" > "$NBASE/$gd/VERDICT"
+        [ -e "$NBASE/$gd/REPORT.md" ] || { echo "# Nightly $gd"; echo; echo "This night has no verdict of its own ($how). Written by the run of $D."; echo
+          echo "nightly $gd: RED ($how) at ${gc0:-unknown}"; } > "$NBASE/$gd/REPORT.md"
         unfinished="${unfinished:+$unfinished, }$gd"
       elif [ -n "$last" ]; then
         rm -rf "${NBASE:?}/$gd"; mkdir -p "$NBASE/$gd"
@@ -333,6 +363,11 @@ run_night() {
   if [ -n "$bad" ]; then
     printf -- '- red: %s\n' "$(clean 300 <<<"$bad")" >> "$dir/body"
     verdict="nightly $D: RED (.ant/nightly.conf: $(clean 200 <<<"${bad#.ant/nightly.conf:}")) at ${commit:0:12}"
+  elif [ -n "$reason" ] && [ "$(status_of "$D" "$prior")" = RED ]; then
+    # A skip does not replace a verdict: a re-run of a red date that is
+    # skipped leaves it RED (r7 opus L3).
+    verdict="nightly $D: RED (1 red: skipped-rerun-of-red) at ${prior_c:-unknown}"
+    printf -- '- skipped: %s -- the earlier run of this date was RED, which stands\n' "$(clean 300 <<<"$reason")" >> "$dir/body"
   elif [ -n "$reason" ]; then
     verdict="nightly $D: SKIPPED ($(clean 200 <<<"$reason"))"
     printf -- '- skipped: %s\n' "$(clean 300 <<<"$reason")" >> "$dir/body"
@@ -392,7 +427,11 @@ run_night() {
     # nothing tonight could be compared with: say so, red (r6 opus L5).
     base_ok || { red="$red no-history"; printf '\n- red: the nightly reports are tracked by git, a symlink or not yours -- no earlier night can be read, so none is compared with\n' >> "$dir/body"; }
     # The fix agent first: a branch it moved and may not touch is red too.
-    [ -z "$red" ] || fix_agent "$D" "$dir" "$red" "$gc" "$all" "$commit"
+    # Reds that only say how the night is kept (no-history, nothing) are not
+    # the code's: no fix agent for them (r7 opus L7).
+    if [ -n "$red" ] && [ -z "$(tr ' ' '\n' <<<"$red" | grep -vxE 'no-history|nothing|' )" ]; then
+      printf '\n## Fix agent\n\n- not started: tonight%ss only reds are about how the night is kept (%s), not the code\n' "'" "$(clean 100 <<<"$red")" >> "$dir/body"
+    elif [ -n "$red" ]; then fix_agent "$D" "$dir" "$red" "$gc" "$all" "$commit"; fi
     # The primary guard (r5 opus M1): a night whose layers pass at the very
     # commit the last night that ran was red at is not green. Something
     # outside the tree changed -- a flake, an agent's write, a setsid child --
@@ -403,18 +442,22 @@ run_night() {
     # names none (r6 opus M1). Tonight's own earlier record counts too.
     if [ -z "$red" ]; then
       local pn="" pl="" pc
-      if [ "$(status_of "$D" "$prior")" = RED ]; then pn="$D (an earlier run)"; pl="$prior"
+      if [ "$(status_of "$D" "$prior")" = RED ]; then pn="$D (an earlier run)"; pl="$prior"; pc="$prior_c"
       else
+        # SKIPPED and unknown nights are passed over, not stopped at.
         for d in $(nights "$D" | awk -v t="$D" '$0 < t' | sort -r); do
           pl="$(verdict_of "$d")"; pc="$(night_commit "$d" "$pl")"
           [ -z "$pc" ] || { pn="$d"; break; }
         done
       fi
-      pc="$(night_commit "${pn%% *}" "$pl")"
       if [ -n "$pn" ] && [ -n "$pc" ] && [ "${commit:0:${#pc}}" = "$pc" ] && [ "$(status_of "${pn%% *}" "$pl")" = RED ]; then
         red=" unchanged-commit-red-before"
         printf '\n- red: unchanged commit %s, red on %s -- a flake, or something outside the tree changed; a new commit clears it\n' "${commit:0:12}" "$pn" >> "$dir/body"
       fi
+    fi
+    if [ -z "$red" ] && [ -n "$agent_date" ]; then
+      red=" fix-agent-ran-this-date"
+      printf '\n- red: a fix agent ran for %s: this runner never sends GREEN for that date (its provisional RED said so); check a later date\n' "$D" >> "$dir/body"
     fi
     if [ -z "$red" ]; then verdict="nightly $D: GREEN ($nl layers, $nw walks) at ${commit:0:12}"
     else verdict="nightly $D: RED ($(wc -w <<<"$red" | tr -d ' ') red:$(clean 200 <<<"$red")) at ${commit:0:12}"
@@ -568,28 +611,30 @@ fix_agent() {  # <date> <dir> <red names> <last green commit> <entries> <commit>
   fx="$(awk -F'\t' '$1 == "fix" { print $2; exit }' <<<"$5")"
   cmd="$(awk -F'\t' '$1 == "fix" { print $3; exit }' <<<"$5")"
   [ -n "$cmd" ] || { echo "- not started: .ant/nightly.conf names no fix command" >> "$dir/body"; return 0; }
-  # The guarantee (operator 2026-11-28): tonight's RED leaves the machine
-  # before the agent starts. Without an external channel there is nothing it
-  # cannot take back, so it does not start; when nothing could be sent, it
-  # does not start either. The local record and the checks below are second
-  # lines a same-user agent can reach.
+  # The guarantee (operator 2026-11-28/29): tonight's RED leaves the machine
+  # before the agent starts, through a channel the agent cannot retract
+  # (QUALIFY). Without one it does not start; when none took the RED, it does
+  # not start either. The local record and the checks below are second lines
+  # a same-user agent can reach (references/nightly.md, "What no check here closes").
   local ext ch sent="" outs=""
   ext="$(ext_of "$(val nightly_notify)")"
-  if [ -z "$ext" ]; then
-    echo "- not started: the fix agent runs only with an external notification channel (push, slack, telegram, discord, email or other); nightly_notify=$(val nightly_notify) has none" >> "$dir/body"
+  if [ -z "$(qual_of "$(val nightly_notify)")" ]; then
+    echo "- not started: the fix agent runs only with an external notification channel that cannot be retracted -- slack, discord or email (or other, on your word); nightly_notify=$(val nightly_notify) has none (Telegram and ntfy messages can be deleted by the bot that sent them)" >> "$dir/body"
     red="$red fix-agent-not-started"; return 0
   fi
   local pv; pv="nightly $D: RED ($(( $(wc -w <<<"$3") + 1 )) red:$(clean 200 <<<"$3") fix-agent-unfinished) at ${6:0:12} -- the run did not finish: the fix agent was running"
   for ch in $ext; do
-    o="$(notify_one "$ch" "[$(basename "$ROOT" | clean 60)] nightly $D: RED ($(wc -w <<<"$3" | tr -d ' ') red:$(clean 200 <<<"$3")) at ${6:0:12} -- the fix agent is starting; if no later report arrives, this is the night's verdict")"
+    # Self-sufficient: no later message can make this night green (r7 opus M2).
+    o="$(notify_one "$ch" "[$(basename "$ROOT" | clean 60)] nightly $D: RED ($(wc -w <<<"$3" | tr -d ' ') red:$(clean 200 <<<"$3")) at ${6:0:12} -- its layers failed and the fix agent is starting; this night stays RED: this runner never sends GREEN for a night the fix agent ran -- a GREEN for $D at ${6:0:12} is not from it")"
     outs="${outs:+$outs; }$o"
-    case "$o" in "$ch: sent") sent="${sent:+$sent, }$ch" ;; esac
+    # Only a channel that cannot be retracted counts as sent.
+    case " $QUALIFY " in *" $ch "*) case "$o" in "$ch: sent") sent="${sent:+$sent, }$ch" ;; esac ;; esac
   done
   if [ -z "$sent" ]; then
-    echo "- not started: the RED could not be sent before it ($(clean 200 <<<"$outs"))" >> "$dir/body"
+    echo "- not started: the RED could not be sent before it through a channel that cannot be retracted (slack, discord, email or other): $(clean 200 <<<"$outs")" >> "$dir/body"
     red="$red fix-agent-not-started"; return 0
   fi
-  echo "- sent before it started: $sent" >> "$dir/body"
+  echo "- sent before it started: $(clean 300 <<<"$outs")" >> "$dir/body"
   # Its own worktree on its own branch: the checkout is the nightly's, not the
   # agent's workspace, and a file it writes there cannot change the next night.
   # A directory of its own, not inside the runner's $TMPD: the settings
@@ -613,6 +658,8 @@ fix_agent() {  # <date> <dir> <red names> <last green commit> <entries> <commit>
     echo "Write what you found and did to $dir/FIX-REPORT.md."
   } > "$dir/FIX-BRIEF.md"
   before="$(fix_state "$D")"
+  # The files that decide where messages go, as they were before the agent.
+  local sh_before; sh_before="$(fhash "$SECRETS") $(fhash "${HOME:-/nonexistent}/.curlrc")"
   # The report so far is held in memory while the agent runs and written
   # back after: the agent cannot rewrite it (r4 opus M3).
   body="$(cat "$dir/body"; echo x)"
@@ -654,6 +701,11 @@ fix_agent() {  # <date> <dir> <red names> <last green commit> <entries> <commit>
     [ ! -e "$dir/$o" ] || { [ -f "$dir/$o" ] && [ ! -L "$dir/$o" ]; } || { dbad="${dbad:+$dbad, }$o replaced"; rm -rf "${dir:?}/$o"; }
   done
   [ -z "$dbad" ] || tamper="${tamper:+$tamper, }tonight's report directory ($dbad)"
+  # The notification secrets and ~/.curlrc: tonight's sends use the copy read
+  # at the start, but a change is named -- the next night reads the file.
+  local sh_after; sh_after="$(fhash "$SECRETS") $(fhash "${HOME:-/nonexistent}/.curlrc")"
+  [ "${sh_before%% *}" = "${sh_after%% *}" ] || tamper="${tamper:+$tamper, }the notification secrets file (changed)"
+  [ "${sh_before#* }" = "${sh_after#* }" ] || tamper="${tamper:+$tamper, }~/.curlrc (changed)"
   # COMMIT, which the next night may read, is written again from memory.
   local cm; cm="$(cat "$dir/COMMIT" 2>/dev/null)"
   rm -rf "${dir:?}/COMMIT"; echo "$6" > "$dir/COMMIT"
@@ -707,14 +759,25 @@ case "$cmd" in
     done
     fx="" ct="" cu="" nn=""
     for a in "$@"; do case "${a%%=*}" in nightly_fix) fx="${a#*=}" ;; nightly_fix_cap_tokens) ct=1 ;; nightly_fix_cap_usd) cu=1 ;; nightly_notify) nn="${a#*=}" ;; esac; done
-    # The fix agent only with an external channel (operator 2026-11-28): its
-    # RED is sent before it starts, and a sent message is the one record a
-    # same-user agent cannot take back. Checked on what the settings will be.
-    [ -n "$fx" ] || fx="$(val nightly_fix)"; [ -n "$nn" ] || nn="$(val nightly_notify)"
-    if [ "$fx" = on ] && [ -z "$(ext_of "$nn")" ]; then
-      echo "ant nightly set: nightly_fix=on needs an external notification channel (push, slack, telegram, discord, email or other) -- tonight's RED is sent there before the agent starts, the one record it cannot take back; session-start and the files on disk are within its reach" >&2; exit 2
+    # A channel set here needs its key in the secrets file now (r7 opus L6).
+    if [ -n "$nn" ]; then
+      for c in $(ext_of "$nn"); do
+        for k in $(keys_of "$c"); do
+          secrets_ok && [ -n "$(secret "$k")" ] || { echo "ant nightly set: nightly_notify=$nn -- $c needs $k in ~/.claude/ant-mode/secrets (yours, mode 600); add it first" >&2; exit 2; }
+        done
+      done
     fi
-    if [ "$fx" = on ] && [ -z "$ct$cu" ] && [ "$(val nightly_fix_cap_tokens)" = none ] && [ "$(val nightly_fix_cap_usd)" = none ]; then
+    # The fix agent only with an external channel that cannot be retracted
+    # (operator 2026-11-28/29): its RED is sent there before it starts. Checked
+    # on what the settings will be, and only when this call touches them: a
+    # stored combination never blocks nightly=off or an unrelated key.
+    off=""; for a in "$@"; do case "$a" in nightly=off|nightly_fix=off) off=1 ;; esac; done
+    touch_fix="$fx$nn$ct$cu"
+    [ -n "$fx" ] || fx="$(val nightly_fix)"; [ -n "$nn" ] || nn="$(val nightly_notify)"
+    if [ -z "$off" ] && [ -n "$touch_fix" ] && [ "$fx" = on ] && [ -z "$(qual_of "$nn")" ]; then
+      echo "ant nightly set: nightly_fix=on needs an external notification channel that cannot be retracted -- slack, discord or email (or other, on your word): tonight's RED is sent there before the agent starts; Telegram and ntfy may be added and get everything, but the bot that sent a message can delete it, and session-start and the files on disk are within the agent's reach" >&2; exit 2
+    fi
+    if [ -z "$off" ] && [ -n "$touch_fix" ] && [ "$fx" = on ] && [ -z "$ct$cu" ] && [ "$(val nightly_fix_cap_tokens)" = none ] && [ "$(val nightly_fix_cap_usd)" = none ]; then
       echo "ant nightly set: nightly_fix=on needs a per-night cap -- nightly_fix_cap_tokens= or nightly_fix_cap_usd=" >&2; exit 2
     fi
     for a in "$@"; do conf_set "${a%%=*}" "${a#*=}"; done
