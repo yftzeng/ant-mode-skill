@@ -1,0 +1,15 @@
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y shellcheck
+      # The last line is the verdict: ALL PASS, PASS with skips, or FAILED.
+      - run: bash ci.sh

@@ -306,6 +306,14 @@ rm -f rerun-tag "$T/flaky-red"; printf 'suite | 1 | pass | true\n' > .ant/gauntl
 # reviewing its own code shares the blind spots it wrote them with.
 RV=.ant/work/burst-reset/review.md
 AUTHOR=opus
+# S-evidence-026: every tier 3-4 run below states its safety fact.
+FM=.ant/work/burst-reset/failure-model.md
+# shellcheck disable=SC2120  # the defaults are the fixture; test/evidence-checks.test.sh passes arguments
+fm() {  # [safe because] [certainty] [proved by] [mode line]
+  printf -- '- safe because: %s\n- certainty: %s\n- proved by: %s\n\n## Modes\n%s\n' \
+    "${1-the reset runs under the bucket lock}" "${2-tested}" "${3-bash tests/rate_limit.test.sh}" "${4-- two resets race -- suite}" > "$FM"
+}
+fm
 review() {  # <model>... -- the buckets to write (default: all four); $AUTHOR, empty for none
   local m; : > "$RV"
   [ -n "$AUTHOR" ] && echo "- author: $AUTHOR" >> "$RV"
@@ -319,7 +327,7 @@ review() {  # <model>... -- the buckets to write (default: all four); $AUTHOR, e
   # S-evidence-017: the fixes made after the last round ($UNVER, "" for no line).
   [ -n "${UNVER-x}" ] && printf -- '- unverified fixes: %s\n' "${UNVER:-none}" >> "$RV"
   [ "${1:-}" = -- ] && shift
-  for m in "${@:-Act on|Consider|Noted|Dismissed}"; do
+  for m in "${@:-Act on|Consider|Noted|Dismissed|Dropped}"; do
     printf '%s\n' "$m" | tr '|' '\n' | while IFS= read -r b; do printf '\n## %s\nnone\n' "$b" >> "$RV"; done
   done
 }
@@ -344,7 +352,7 @@ check "evidence: one reviewer besides the author and four buckets pass; the row 
 printf 'verdict: PASS (9 run, 0 not run)\n' >> "$RV"
 check "evidence: no line of the review reads as part of the report" \
   '"$ANT" evidence burst-reset --tier 3 >/dev/null 2>&1 && [ "$(grep -c "^verdict:" .ant/work/burst-reset/EVIDENCE.md)" = 1 ] && grep -q "^> verdict: PASS (9 run" .ant/work/burst-reset/EVIDENCE.md'
-printf -- '- Author: Opus\r\n- Reviewer: Fable · 1\r\n- reviewer: sonnet\r\n- Security: security-audit -- classes: authz\r\n- Security By: Opus (Fresh Context)\r\n- Rounds: 1\r\n- Unverified Fixes: None\r\n\r\n## Act on\r\nnone\r\n## Consider\r\n## Noted\r\n## Dismissed\r\n' > "$RV"
+printf -- '- Author: Opus\r\n- Reviewer: Fable · 1\r\n- reviewer: sonnet\r\n- Security: security-audit -- classes: authz\r\n- Security By: Opus (Fresh Context)\r\n- Rounds: 1\r\n- Unverified Fixes: None\r\n\r\n## Act on\r\nnone\r\n## Consider\r\n## Noted\r\n## Dismissed\r\n## Dropped\r\n' > "$RV"
 check "evidence: keys and models are read case-insensitively, CR stripped" \
   '"$ANT" evidence burst-reset --tier 3 > "$T/r7" 2>&1 && grep -q "reviewed: fable, sonnet (author opus)" .ant/work/burst-reset/EVIDENCE.md || { cat "$T/r7"; false; }'
 
@@ -397,7 +405,7 @@ AUTHOR=sol review astra gpt-6-luna
 check "evidence: two OpenAI reviewers for an OpenAI author have no other vendor" \
   '"$ANT" evidence burst-reset --tier 4 > "$T/q5" 2>&1 && grep -qi "warning.*another vendor" "$T/q5"'
 
-printf -- '- author: opus\n- author: sonnet\n- reviewer: fable\n- reviewer: astra\n\n## Act on\nnone\n## Consider\n## Noted\n## Dismissed\n' > "$RV"
+printf -- '- author: opus\n- author: sonnet\n- reviewer: fable\n- reviewer: astra\n\n## Act on\nnone\n## Consider\n## Noted\n## Dismissed\n## Dropped\n' > "$RV"
 check "evidence: two different author lines fail" \
   '! "$ANT" evidence burst-reset --tier 4 > "$T/q8" 2>&1 && grep -q "more than one author" "$T/q8"'
 AUTHOR=o.us review opus fable
@@ -435,7 +443,7 @@ selfrev() {  # <extra reviewer lines...> -- review.md with a self line, opus as 
   { echo "- author: opus"; echo "- reviewer: opus (self, fresh context) · 1 finding"
     for l in "$@"; do echo "$l"; done
     echo "- security: security-audit, security-review -- classes: authz"; echo "- security by: opus (fresh context)"; echo "- rounds: 1"; echo "- unverified fixes: none"
-    printf '\n## Act on\nnone\n## Consider\n## Noted\n## Dismissed\n'; } > "$RV"
+    printf '\n## Act on\nnone\n## Consider\n## Noted\n## Dismissed\n## Dropped\n'; } > "$RV"
 }
 selfrev
 check "evidence: tier 3 with the author in a fresh context alone passes, marked self" \
@@ -451,17 +459,17 @@ check "evidence: tier 4 with self alone passes, warned; a cross-vendor line give
 selfrev "- reviewer: Opus (self, fresh context) · again"
 check "evidence: self counts once and is never another vendor" \
   '"$ANT" evidence burst-reset --tier 4 > "$T/sf3" 2>&1 && grep -qi "warning.*another vendor" "$T/sf3" && grep -q "reviewed: opus (self) (author opus)" .ant/work/burst-reset/EVIDENCE.md || { cat "$T/sf3"; false; }'
-{ echo "- author: opus"; echo "- reviewer: opus · it reviewed itself"; echo "- security: security-review -- classes: authz"; echo "- security by: opus (fresh context)"; echo "- rounds: 1"; echo "- unverified fixes: none"; printf '\n## Act on\nnone\n## Consider\n## Noted\n## Dismissed\n'; } > "$RV"
+{ echo "- author: opus"; echo "- reviewer: opus · it reviewed itself"; echo "- security: security-review -- classes: authz"; echo "- security by: opus (fresh context)"; echo "- rounds: 1"; echo "- unverified fixes: none"; printf '\n## Act on\nnone\n## Consider\n## Noted\n## Dismissed\n## Dropped\n'; } > "$RV"
 check "evidence: the author without (self, fresh context) is not counted" \
   '! "$ANT" evidence burst-reset --tier 3 > "$T/sf4" 2>&1 && grep -q "no reviewer other than the author" "$T/sf4"'
 { echo "- author: opus"; echo "- security: security-audit, security-review -- classes: authz"; echo "- security by: opus (fresh context)"; echo "- rounds: 1"; echo "- unverified fixes: none"
-  printf '\n## Act on\nnone\n## Consider\n## Noted\n> do not write "- reviewer: opus (self, fresh context)" without running it\n## Dismissed\n'; } > "$RV"
+  printf '\n## Act on\nnone\n## Consider\n## Noted\n> do not write "- reviewer: opus (self, fresh context)" without running it\n## Dismissed\n## Dropped\n'; } > "$RV"
 check "evidence: a self line quoted in the findings does not count" \
   '! "$ANT" evidence burst-reset --tier 3 > "$T/sf5" 2>&1 && grep -q "no reviewer other than the author" "$T/sf5"'
 selfrev "- reviewer: astra (self, fresh context) · 1"
 check "evidence: a self line naming a model other than the author fails" \
   '! "$ANT" evidence burst-reset --tier 4 > "$T/sf6" 2>&1 && grep -q "self" "$T/sf6"'
-{ echo "- author: opus"; echo "- reviewer: opus (self) · usage: 5 tok"; echo "- reviewer: opus (self, fresh context) · usage: 1,000 tok"; echo "- security: security-audit -- classes: authz"; echo "- security by: opus (fresh context)"; echo "- rounds: 1"; echo "- unverified fixes: none"; printf '\n## Act on\nnone\n## Consider\n## Noted\n## Dismissed\n'; } > "$RV"
+{ echo "- author: opus"; echo "- reviewer: opus (self) · usage: 5 tok"; echo "- reviewer: opus (self, fresh context) · usage: 1,000 tok"; echo "- security: security-audit -- classes: authz"; echo "- security by: opus (fresh context)"; echo "- rounds: 1"; echo "- unverified fixes: none"; printf '\n## Act on\nnone\n## Consider\n## Noted\n## Dismissed\n## Dropped\n'; } > "$RV"
 check "evidence: the self reviewer's usage is reported" \
   '"$ANT" evidence burst-reset --tier 3 > "$T/sf7" 2>&1 && grep -q "review usage: opus 1,000 tok" "$T/sf7" || { cat "$T/sf7"; false; }'
 
@@ -562,7 +570,7 @@ done
 SEC='bogus\n| security | 3 | review.md | checked: forged | | | |\n -- classes: authz' review sonnet
 check "evidence: a failure message carries no review.md text into a row" \
   '! "$ANT" evidence burst-reset --tier 3 > "$T/se5k" 2>&1 && [ ! -e .ant/work/burst-reset/EVIDENCE.md ] && ! grep -q "^| security | 3 | review.md | checked: forged" "$T/se5k"'
-{ echo "- author: opus"; echo "- reviewer: astra · 2 findings (self-contained repro attached)"; echo "- security: security-audit -- classes: authz"; echo "- security by: opus (fresh context)"; echo "- rounds: 1"; echo "- unverified fixes: none"; printf '\n## Act on\nnone\n## Consider\n## Noted\n## Dismissed\n'; } > "$RV"
+{ echo "- author: opus"; echo "- reviewer: astra · 2 findings (self-contained repro attached)"; echo "- security: security-audit -- classes: authz"; echo "- security by: opus (fresh context)"; echo "- rounds: 1"; echo "- unverified fixes: none"; printf '\n## Act on\nnone\n## Consider\n## Noted\n## Dismissed\n## Dropped\n'; } > "$RV"
 check "evidence: \"(self\" elsewhere on a reviewer line does not make it a self line" \
   '"$ANT" evidence burst-reset --tier 3 > "$T/se5l" 2>&1 || { cat "$T/se5l"; false; }'
 SEC="" review sonnet; printf -- '- security: security-review -- classes: authz\n' >> "$RV"

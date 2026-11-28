@@ -11,7 +11,8 @@
 # approval=auto) is named too, with the command that shows its spec diff:
 # with auto approval this is where a human reviews the spec, after the fact.
 # It does not change the verdict. Nor does a Floor-override or
-# Evidence-tier-override trailer, which is named and counted the same way.
+# Evidence-tier-override trailer, nor UI walk debt (Evidence-walk-debt), each
+# named and counted the same way.
 set -uo pipefail
 # shellcheck source=./lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -36,7 +37,7 @@ if [ -n "$gate" ] && ! git cat-file -e "$gate^{commit}" 2>/dev/null; then gate="
 [ -n "$gate" ] || echo "  (no record of a green gate in ${lg#"$ROOT"/} -- every commit is unchecked)"
 
 fdirs="$(features_dirs | tr '\n' ' ' | sed 's/ $//')"
-total=0 flagged=0 unreviewed=0 overridden=0 nosec=0
+total=0 flagged=0 unreviewed=0 overridden=0 nosec=0 walkdebt=0
 while IFS= read -r c; do
   [ -n "$c" ] || continue
   total=$((total + 1))
@@ -67,6 +68,9 @@ while IFS= read -r c; do
   # S-evidence-017: a fix no reviewer saw is named, like an override.
   uvf="$(sed -n 's/^Evidence-unverified: //p' <<<"$(git log -1 --format=%B "$c")" | head -1)"
   [ -z "$uvf" ] || note="$note  -- unverified fix: $(tr -d '[:cntrl:]' <<<"$uvf")"
+  # S-evidence-027: a UI journey not verified is debt, listed before it leaves.
+  wd="$(sed -n 's/^Evidence-walk-debt: //p' <<<"$(git log -1 --format=%B "$c")" | tr -d '[:cntrl:]' | paste -sd ';' -)"
+  if [ -n "$wd" ]; then note="$note  -- UI walk debt: $wd"; walkdebt=$((walkdebt + 1)); fi
   if [ "$cov_rc" -eq 1 ]; then
     if hotfix_open "$c"; then
       note="$note  -- hotfix: security review owed at ant hotfix clear ($why)"
@@ -91,6 +95,7 @@ if [ -f "$hl" ]; then
 fi
 [ "$unreviewed" -eq 0 ] || echo "  $unreviewed commit(s) carry a spec approved by no one -- read their spec diffs before pushing"
 [ "$overridden" -eq 0 ] || echo "  $overridden commit(s) carry a floor or tier override -- read each reason before pushing"
+[ "$walkdebt" -eq 0 ] || echo "  $walkdebt commit(s) carry UI walk debt (NOT VERIFIED / INCONCLUSIVE journeys) -- listed debt: walk them, or say so where you deploy"
 if [ "$nosec" -gt 0 ]; then
   if [ "$flagged" -eq 0 ]; then g="all $total cleared by the last green gate"; else g="$flagged of $total not cleared by the last green gate"; fi
   echo "ant push-scope: FAILED ($nosec commit(s) of tier 3-4 work carry no security review -- review them with a lens and record it in .ant/security-reviewed.tsv; $g)"

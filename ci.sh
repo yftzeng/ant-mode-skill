@@ -60,6 +60,15 @@ else
   sed 's/^/    /' "$out/upstream.txt"; fail=1
 fi
 
+step "ant-mode's own feature specs lint"
+# .ant/config here names the layout; test/self.test.sh says why the kit's own
+# tests count (S-spec-lint-006).
+if bin/ant spec lint > "$out/speclint.txt" 2>&1; then
+  echo "  ✓ $(tail -1 "$out/speclint.txt")"
+else
+  sed 's/^/    /' "$out/speclint.txt"; fail=1
+fi
+
 step "every kit script is executable"
 # `ant init` copies with cp -p, so a mode missing here is missing in every repo
 # that vendors the kit -- and a repo that runs `scripts/x.sh` gets a

@@ -117,6 +117,8 @@ check "evidence: a red layer fails it" '! "$ANT" evidence rate-limit --tier 1 >/
 printf '%s\n' "$base_conf" | setconf
 # Tier 3 also needs a review (S-evidence-006); this case is about the layer. A
 # skipped review leaves the security lens not run too (S-evidence-014): 3 not run.
+# S-evidence-026: tier 3 states its safety fact, whatever the review.
+printf -- '- safe because: the limit is read once per request\n- certainty: read\n- proved by: none -- a fixture\n\n## Modes\n- a burst races the counter -- known limit: a fixture\n' > .ant/work/rate-limit/failure-model.md
 printf 'mutants unavailable no mutation tool on this host\nreview n-a a fixture, not a change under review\n' > .ant/work/rate-limit/skip
 check "evidence: a layer not run is reported with its kind, not run" '"$ANT" evidence rate-limit --tier 3 > "$T/e3" 2>&1 && grep -q "| mutants .*unavailable: no mutation tool" .ant/work/rate-limit/EVIDENCE.md && last "$T/e3" | grep -q "3 not run"'
 printf 'mutants\nreview n-a a fixture, not a change under review\n' > .ant/work/rate-limit/skip

@@ -22,6 +22,9 @@ Feature: reuse what exists before creating
     Given features=docs/specs specs/features
     When  ant spec new-feature runtime-dirs --in specs/features
     Then  the file is created there; without --in it goes to the first; a directory not in features= is refused
+  @S-reuse-005
+  Scenario: the plan starts from every system the change touches
+    Then  SKILL.md says to trace every system a multi-step change touches before stating the plan, and references/workflow.md lists them (callers, data and migrations, wire formats and other readers of the same bytes, jobs, flags, the UI)
 ```
 
 ## Must NOT
@@ -31,3 +34,4 @@ Feature: reuse what exists before creating
 - 2026-10-18 · created from the approved bdd-workflow SPEC (folding gauntlet-hardening and spec-lifecycle) · decision: none -- recorded before ant-mode-skill
 - 2026-10-18 · +S-reuse-004 · decision: none -- new-feature put an ant-mode spec in docs/specs, the first of two directories
 - 2026-11-28 · ~S-reuse-004 moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
+- 2026-11-28 · +S-reuse-005 · decision: none -- operator (2026-11-27, QA uplift from pstack): pstack's architect traces every system first; a system the plan does not name is how a change breaks what nobody tested

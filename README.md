@@ -45,7 +45,7 @@ The upstream commit each adapted text was read at is in `UPSTREAM.tsv`;
 | Install | `/plugin marketplace add yftzeng/ant-mode-skill` | `/plugin marketplace add cursor/plugins` | `npx skills add …` or copy into `.claude/skills/` |
 | License | MIT | MIT | MIT |
 
-The pstack column follows the README on the main branch of [cursor/plugins](https://github.com/cursor/plugins/tree/main/pstack); ant-mode's adaptations were read from the Claude Code version, [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude) (the commits are recorded in `UPSTREAM.tsv`). The old-coder column follows the README, SKILL.md and references/gauntlet.md of [AmazingAng/old-coder](https://github.com/AmazingAng/old-coder). "Not mentioned" means the project's documents do not say so, not that it cannot be done. Compared on 2026-11-28.
+The pstack column follows the README on the main branch of [cursor/plugins](https://github.com/cursor/plugins/tree/main/pstack); ant-mode's adaptations were read from the Claude Code version, [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude), and since 0.10.0 also from cursor/plugins itself (the commits are recorded in `UPSTREAM.tsv`). The old-coder column follows the README, SKILL.md and references/gauntlet.md of [AmazingAng/old-coder](https://github.com/AmazingAng/old-coder). "Not mentioned" means the project's documents do not say so, not that it cannot be done. Compared on 2026-11-28.
 
 ## Install
 
@@ -107,22 +107,32 @@ point).
 | Path | What |
 |---|---|
 | `hooks/` | SessionStart: `routing.md` + the `ant` path, under 2 KB; PreToolUse: `ant usage check` on every tool call |
-| `skills/ant-mode/SKILL.md` | the loop, tiers, rules and what enforces each, under 11.5 KB |
+| `skills/ant-mode/SKILL.md` | the loop, tiers, rules and what enforces each, under 12.5 KB |
 | `skills/ant-mode/templates/` | a feature spec, gauntlet.conf, a project CLAUDE.md |
-| `skills/ant-mode/references/workflow.md` | the loop in detail: layout, one change from find to commit, a bug whose cause is unknown, the two switches |
-| `bin/ant`, `libexec/` | init, doctor, spec, change, evidence, gauntlet (lint, suggest), review (setup, plan, usage), stale, post-deploy, push-scope, record, usage (report, check, ack, statusline-tap), claude-batch, brief |
+| `skills/ant-mode/references/workflow.md` | the loop in detail: layout, one change from find to commit, a bug whose cause is unknown, UI walk outcomes, reusing a verdict, comments, the two switches |
+| `bin/ant`, `libexec/` | init, doctor, spec, change, evidence, gauntlet (lint, suggest), review (setup, plan, usage), stale, post-deploy, push-scope, record, usage (report, check, ack, statusline-tap), claude-batch, brief, verdict (tree, record, check, prune), nightly (status, set, run, schedule, line) |
 | `.ant/work/` (in your repo) | ignores itself (`ant init` writes its `.gitignore`; yours is never edited). A change's base, approval, skips, notes and EVIDENCE, and every log the kit writes (`.ant/work/logs/`, or `logs_dir=` in `.ant/config`). The feature specs and decisions are versioned; `scripts/commit.sh --change <name>` appends the approval, scenarios, verdict and decisions as trailers |
-| `specs/features/*.md` | ant-mode's own Gherkin feature specs; the tests name their scenarios in `# @S-<feature>-NNN` comment tags. Revisions lines up to 0.9.3 were written before ant-mode moved here; the decision records they relied on were not carried over. This repo has no `.ant/config` yet, so nothing lints these specs here |
+| `specs/features/*.md` | ant-mode's own Gherkin feature specs; the tests name their scenarios in `# @S-<feature>-NNN` comment tags. Revisions lines up to 0.9.3 were written before ant-mode moved here; the decision records they relied on were not carried over. Its own `.ant/config` lets `ant spec lint` check them, and `ci.sh` runs it |
 | `test/mutants/*.list` | the guards' own mutants: `kit/scripts/mutants.sh -f test/mutants/libexec.list -- bash test/ant.test.sh` (run a copy for `mutants-sh.list`; minutes, so not in `ci.sh`) |
 | `skills/ant-mode/references/gauntlet.md` | layers per ecosystem (Rust includes miri), and what enforces each gauntlet rule |
 | `skills/ant-mode/references/measure.md` | seven questions a measured number answers before it is evidence; one metric over many rounds |
-| `skills/ant-mode/references/review.md` | the tier 3-4 review: models other than the author on one diff, the lead's four buckets, `review.md`; `ant review setup|plan`; `ant setup` for every setting a person decides |
+| `skills/ant-mode/references/review.md` | the tier 3-4 review: models other than the author on one diff, the failure model, what blocks and what is dropped, comments, the lead's five buckets, `review.md`; `ant review setup|plan`; `ant setup` for every setting a person decides |
+| `skills/ant-mode/references/nightly.md` | the optional nightly module: the first-use questions, `.ant/nightly.conf`, channels and their secrets |
 | `kit/scripts/` | vendored into a repo by `ant init`: commit.sh + hook, logged.sh, detach.sh, mutate-check.sh, mutants.sh, probe.sh, a minimal precommit.sh, and their tests |
 | `ci.sh` | every check this plugin must pass; last line `ant-mode ci: ALL PASS` |
 
 The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
+
+## Changes in 0.10.0
+
+- `ant verdict tree|record|check|prune`: a layer's verdict on an exact tree, reused by a later step only when nothing is in doubt (rc 0, the same tree or an equivalent one with the same build, younger than 24 h, one line per field).
+- Review: a finding blocks only as a user-hit bug, a failed gate or a wrong shipped doc, shown by a run or a file:line trace; Dismissed needs a disproof and trust-boundary findings are never dismissed by the author; a Dropped bucket. Tier 3-4 writes `failure-model.md`: the one fact the change is safe because of, its certainty, the command that proves it.
+- UI walks end VERIFIED, NOT VERIFIED or INCONCLUSIVE; the last two leave as listed debt that `ant push-scope` names. Reports and commits name the ant that judged them.
+- `ant nightly`: an optional, additive nightly run with a report every night (off by default; the skill asks first).
+- `scripts/mutants.sh --kill-rc / --kill-match`: only the runner's "tests failed" is a kill (default rc 1).
+- The bug procedure reproduces the symptom twice through the real path, never injected; a plan traces every system the change touches first.
 
 ## Usage guard
 

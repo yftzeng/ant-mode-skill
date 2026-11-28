@@ -22,7 +22,11 @@ ROUTING_MAX=2048
 # hook) did not fit in the 11 bytes left; its detail is in ant-usage.sh's header.
 # 11.25 KB until 2026-11-25: the fork rule (one row, enforced by the same hook and
 # ant brief) did not fit in the 8 bytes left; its detail is in workflow.md.
-SKILL_MAX=11776
+# 11.5 KB until 2026-11-28: five rule rows (review blocking and dismissal,
+# verdict reuse, the nightly module, the bug repro, comments), the failure
+# model's safety fact and the walk outcomes measured 12716 bytes; their detail
+# is in references/review.md, workflow.md and nightly.md.
+SKILL_MAX=12800
 
 # ---------------------------------------------------------------- manifests
 check "plugin.json names the plugin" 'grep -q "\"name\": *\"ant-mode\"" "$P/.claude-plugin/plugin.json"'
@@ -115,7 +119,7 @@ RVW="$P/skills/ant-mode/references/review.md"
 check "the reviewer prompt asks about implicit state machines for UX, DX and AX, scoped to the diff" \
   'grep -q "^Implicit state machines:" <<<"$(sed -n "/^## Reviewer prompt/,/^## /p" "$RVW")" && ( for w in "UX (" "DX (" "AX (" "no implicit state" "Only state this diff touches"; do grep -qF "$w" "$RVW" || exit 1; done ) && grep -q "implicit state machine.s illegal or unreachable state" "$S"'
 check "references/review.md exists, SKILL.md points at it, and it names the four buckets" \
-  '[ -f "$RVW" ] && grep -q "references/review.md" "$S" && ( for b in "Act on" Consider Noted Dismissed; do grep -q "^## $b" "$RVW" || exit 1; done )'
+  '[ -f "$RVW" ] && grep -q "references/review.md" "$S" && ( for b in "Act on" Consider Noted Dismissed Dropped; do grep -q "^## $b" "$RVW" || exit 1; done )'
 check "references/measure.md: the report names runs, range and limiter, or says inconclusive" \
   'sed -n "/^## Report/,/^## /p" "$MEAS" 2>/dev/null | grep -q "run count" && sed -n "/^## Report/,/^## /p" "$MEAS" | grep -q "range" && sed -n "/^## Report/,/^## /p" "$MEAS" | grep -q "limiter" && sed -n "/^## Report/,/^## /p" "$MEAS" | grep -qi "inconclusive"'
 
@@ -132,6 +136,21 @@ check "the bug section: repro where seen, rule-out checks, bisect, mechanism fro
 # @S-debugging-002 @N-debugging-001
 check "the rule table names the premise rule, and the bug section says it too" \
   'grep -qiE "two fixes.*premise.*\| judgment \|$" "$rows" && bug_section | grep -qi "test the premise before a third"'
+
+# @S-debugging-003
+check "the bug section: twice through the real path, preconditions seeded, the symptom never injected; and the rule row" \
+  '( b="$(bug_section)"; for w in "Twice, through the real path" "Preconditions may be seeded, the symptom never injected"; do grep -qF "$w" <<<"$b" || { echo "     missing: $w"; exit 1; }; done ) && grep -qiE "reproduced twice through the real path.*never injected \| judgment \|$" "$rows"'
+# @S-reuse-005
+check "the plan traces every system the change touches, in SKILL.md and the workflow" \
+  'grep -q "trace every system it touches" "$S" && grep -q "^0\. \*\*Trace every system it touches\*\*" "$WF" && ( for w in callers "wire formats" jobs "feature flags"; do grep -q "^0\. .*$w" "$WF" || { echo "     missing: $w"; exit 1; }; done )'
+# @S-review-setup-021
+check "review.md: what blocks, Dismissed with a disproof, Dropped, the certainty ladder, the comment checks" \
+  '( for w in "bug a user can hit, a gate that fails, or a shipped document that is wrong" "a run shows it" "file:line" "never dismissed by the author alone" "disproof:" "**Dropped** lists" "1. **said**" "5. **reproduced**" "- safe because:" "constraint comment" "load-bearing comment" "**narration**"; do grep -qF -- "$w" "$RVW" || { echo "     missing: $w"; exit 1; }; done ) && sed -n "/^## Reviewer prompt/,/^## review.md/p" "$RVW" | grep -q "the command you ran and what it printed" && sed -n "/^## Reviewer prompt/,/^## review.md/p" "$RVW" | grep -q "load-bearing comment"'
+# @S-nightly-001
+# shellcheck disable=SC2034
+NREF="$P/skills/ant-mode/references/nightly.md"
+check "nightly.md: the first-use questions, AskUserQuestion, every channel and its key, nobody merges" \
+  '[ -f "$NREF" ] && grep -q "references/nightly.md" "$S" && grep -q "AskUserQuestion" "$NREF" && ( for w in "Enable it?" "what skips a night" "What runs?" "Multi-select" "fix agent on a red night" "Who merges a fix?" NTFY_URL SLACK_WEBHOOK_URL TELEGRAM_BOT_TOKEN DISCORD_WEBHOOK_URL EMAIL_TO OTHER_NOTIFY_CMD "nightly_merge=nobody" "additive"; do grep -qiF -- "$w" "$NREF" || { echo "     missing: $w"; exit 1; }; done )'
 
 # ---------------------------------------------------------------- one metric, many rounds
 # @S-gauntlet-016

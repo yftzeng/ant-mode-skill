@@ -39,7 +39,7 @@ GAUNTLET -> EVIDENCE），並由 `lastline` kit 發展而來（最後一行就�
 | 安裝 | `/plugin marketplace add yftzeng/ant-mode-skill` | `/plugin marketplace add cursor/plugins` | `npx skills add …` 或複製到 `.claude/skills/` |
 | 授權 | MIT | MIT | MIT |
 
-pstack 一欄以 [cursor/plugins](https://github.com/cursor/plugins/tree/main/pstack) 主分支的 README 為準；ant-mode 改寫參考的是 [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude) 的 Claude Code 版本（commit 記錄於 `UPSTREAM.tsv`）。old-coder 一欄以 [AmazingAng/old-coder](https://github.com/AmazingAng/old-coder) 的 README、SKILL.md 與 references/gauntlet.md 為準。「未提及」＝該專案文件沒有寫，不代表不能做。比較日期：2026-11-28。
+pstack 一欄以 [cursor/plugins](https://github.com/cursor/plugins/tree/main/pstack) 主分支的 README 為準；ant-mode 改寫參考的是 [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude) 的 Claude Code 版本，0.10.0 起也參考 cursor/plugins 本身（commit 記錄於 `UPSTREAM.tsv`）。old-coder 一欄以 [AmazingAng/old-coder](https://github.com/AmazingAng/old-coder) 的 README、SKILL.md 與 references/gauntlet.md 為準。「未提及」＝該專案文件沒有寫，不代表不能做。比較日期：2026-11-28。
 
 ## 安裝
 
@@ -94,21 +94,31 @@ claude --plugin-dir ./ant-mode-skill
 | 路徑 | 內容 |
 |---|---|
 | `hooks/` | SessionStart：`routing.md` + `ant` 的路徑，小於 2 KB；PreToolUse：每次工具呼叫都執行 `ant usage check` |
-| `skills/ant-mode/SKILL.md` | 迴圈、等級、規則，以及每條規則由什麼執行，小於 11.5 KB |
+| `skills/ant-mode/SKILL.md` | 迴圈、等級、規則，以及每條規則由什麼執行，小於 12.5 KB |
 | `skills/ant-mode/templates/` | 一份功能規格、gauntlet.conf、一份專案 CLAUDE.md |
 | `skills/ant-mode/references/workflow.md` | 迴圈的細節：目錄配置、一個變更從發現到 commit、原因不明的 bug、兩個開關 |
-| `bin/ant`, `libexec/` | init、doctor、spec、change、evidence、gauntlet（lint、suggest）、review（setup、plan、usage）、stale、post-deploy、push-scope、record、usage（report、check、ack、statusline-tap）、claude-batch、brief |
+| `bin/ant`, `libexec/` | init、doctor、spec、change、evidence、gauntlet（lint、suggest）、review（setup、plan、usage）、stale、post-deploy、push-scope、record、usage（report、check、ack、statusline-tap）、claude-batch、brief、verdict（tree、record、check、prune）、nightly（status、set、run、schedule、line） |
 | `.ant/work/`（在你的 repo 中） | 會忽略自己（`ant init` 會寫入它的 `.gitignore`；你的 `.gitignore` 永遠不會被修改）。存放一個變更的 base、核准、略過項目、筆記與 EVIDENCE，以及 kit 寫出的所有紀錄檔（`.ant/work/logs/`，或 `.ant/config` 中的 `logs_dir=`）。功能規格與決策紀錄納入版本控制；`scripts/commit.sh --change <name>` 會把核准、情境、判決與決策附加為 trailer |
-| `specs/features/*.md` | ant-mode 自己的 Gherkin 功能規格；測試以 `# @S-<feature>-NNN` 註解標籤標出它們的情境。0.9.3（含）以前的修訂紀錄寫於 ant-mode 搬到這裡之前，它們所依據的決策紀錄沒有一起搬過來。這個 repo 還沒有 `.ant/config`，所以這裡沒有任何東西會 lint 這些規格 |
+| `specs/features/*.md` | ant-mode 自己的 Gherkin 功能規格；測試以 `# @S-<feature>-NNN` 註解標籤標出它們的情境。0.9.3（含）以前的修訂紀錄寫於 ant-mode 搬到這裡之前，它們所依據的決策紀錄沒有一起搬過來。這個 repo 自己的 `.ant/config` 讓 `ant spec lint` 檢查它們，`ci.sh` 會執行 |
 | `test/mutants/*.list` | 守門機制自己的變異：`kit/scripts/mutants.sh -f test/mutants/libexec.list -- bash test/ant.test.sh`（`mutants-sh.list` 要對一份副本執行；需要幾分鐘，所以不在 `ci.sh` 中） |
 | `skills/ant-mode/references/gauntlet.md` | 各生態系的關卡層級（Rust 包含 miri），以及每條 gauntlet 規則由什麼執行 |
 | `skills/ant-mode/references/measure.md` | 一個量測數字成為證據之前要回答的七個問題；多輪之間只看一個指標 |
-| `skills/ant-mode/references/review.md` | 第 3-4 級審查：由作者以外的模型審同一份 diff、主審的四個分類、`review.md`；`ant review setup|plan`；`ant setup` 涵蓋每一項由人決定的設定 |
+| `skills/ant-mode/references/review.md` | 第 3-4 級審查：由作者以外的模型審同一份 diff、失敗模型、什麼會擋下與什麼被捨棄、註解、主審的五個分類、`review.md`；`ant review setup|plan`；`ant setup` 涵蓋每一項由人決定的設定 |
+| `skills/ant-mode/references/nightly.md` | 選用的夜間模組：首次使用的提問、`.ant/nightly.conf`、通知管道與其密鑰 |
 | `kit/scripts/` | 由 `ant init` vendor 進 repo：commit.sh + hook、logged.sh、detach.sh、mutate-check.sh、mutants.sh、probe.sh、一個最小的 precommit.sh，以及它們的測試 |
 | `ci.sh` | 這個 plugin 必須通過的所有檢查；最後一行為 `ant-mode ci: ALL PASS` |
 
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
+
+## 0.10.0 的變更
+
+- `ant verdict tree|record|check|prune`：某一層在某個確切 tree 上的判決，只有在沒有任何疑點時（rc 0、同一個 tree 或建置相同的等價 tree、24 小時內、每個欄位一行）才讓後續步驟沿用。
+- 審查：只有使用者會遇到的 bug、失敗的關卡或出貨的錯誤文件才會擋下，且要有一次執行或 file:line 追蹤證明；Dismissed 必須附反證，信任邊界的發現不能由作者自行駁回；新增 Dropped 分類。第 3-4 級寫 `failure-model.md`：變更之所以安全的那一個事實、確定程度與證明它的指令。
+- UI 走查以 VERIFIED、NOT VERIFIED 或 INCONCLUSIVE 結束；後兩者成為列管的債，由 `ant push-scope` 列出。報告與 commit 記錄是哪一版 ant 判定的。
+- `ant nightly`：選用、只增不減的夜間執行，每晚都有報告（預設關閉；skill 會先詢問）。
+- `scripts/mutants.sh --kill-rc / --kill-match`：只有測試執行器的「測試失敗」才算殺死（預設 rc 1）。
+- bug 流程：症狀要經真實路徑重現兩次，絕不注入；計畫先追蹤變更觸及的每個系統。
 
 ## 用量守衛
 

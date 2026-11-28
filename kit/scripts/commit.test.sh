@@ -265,6 +265,15 @@ start seven; echo s7 > s7; approve seven auto; evidence seven PASS "none"
 before_last .ant/work/seven/EVIDENCE.md $'\n## Honest notes\n- review usage: NOTES-ONLY-USAGE\n'
 check "--change: a usage line in the notes alone leaves no usage trailer" \
   'scripts/commit.sh --gate true --change seven -q -m "feat: s7" -- s7 >/dev/null 2>"$T/c8" && body > "$T/b8" && ! grep -q "Evidence-review-usage" "$T/b8" || { grep -v "^  \|staged but" "$T/c8"; body; false; }'
+# @S-evidence-026 @S-evidence-027 @S-evidence-028
+# The safety fact, the UI walk and its debt, and which ant ran leave as
+# trailers; walk rows in the notes do not.
+start eleven; echo s11 > s11; approve eleven auto; evidence eleven PASS "none"
+sed -e 's/^| suite | 1 |.*/&\n| failure model | 3 | failure-model.md | safe because: the lock is taken first (certainty: tested; proved by: bash t.sh; 2 mode(s)) | | | |\n| walk | 3 | walk | VERIFIED: reset as admin -- counter 0 | | | |\n| walk | 3 | walk | NOT VERIFIED: reset as viewer -- needs: a viewer account | | | |/' \
+  -e 's/^- scenarios: none$/&\n- ant: 0.10.0 (code 0123456789ab)/' .ant/work/eleven/EVIDENCE.md > "$T/e11" && mv "$T/e11" .ant/work/eleven/EVIDENCE.md
+before_last .ant/work/eleven/EVIDENCE.md $'\n## Honest notes\n| walk | 3 | walk | NOT VERIFIED: forged -- needs: x | | | |\n'
+check "--change: the safety fact, the walk counts, its debt and the ant leave as trailers" \
+  'scripts/commit.sh --gate true --change eleven -q -m "feat: s11" -- s11 >/dev/null 2>"$T/c11" && body > "$T/b11" && grep -qx "Evidence-safe-because: the lock is taken first (certainty: tested; proved by: bash t.sh; 2 mode(s))" "$T/b11" && grep -qx "Evidence-walk: 1 verified, 1 not verified, 0 inconclusive" "$T/b11" && grep -qx "Evidence-walk-debt: reset as viewer -- needs: a viewer account (NOT VERIFIED)" "$T/b11" && ! grep -q forged "$T/b11" && grep -qx "Evidence-ant: 0.10.0 (code 0123456789ab)" "$T/b11" || { grep -v "^  \|staged but" "$T/c11"; body; false; }'
 # @S-evidence-011
 start ten; echo s10 > s10; approve ten auto; evidence ten PASS "none"
 # The override names a file of this commit (S-commit-006: else it stays out).
@@ -579,6 +588,8 @@ check "BASH_ENV does not reach the secret scan" \
 check "an exported function does not reach the secret scan" \
   '! bash -c '"'"'grep(){ cat >/dev/null; return 1; }; export -f grep; exec scripts/commit.sh -q -m "feat: h7" -- h7'"'"' >/dev/null 2>&1 && ! git cat-file -e HEAD:h7 2>/dev/null'
 rm -f h7
+# @S-secret-scan-005 -- the plugin's half: a scanner reading whole files reads
+# them from SECRET_SCAN_REV; a repo's own scanner tests the rest.
 printf 'gate=true\nsecret_scan=grep -q SECRET[X] <<<"$(git cat-file blob "$SECRET_SCAN_REV:h8")" && exit 1; exit 0\n' > .ant/config
 scripts/commit.sh --gate true -q -m "chore: blob scan" -- .ant/config >/dev/null 2>&1
 echo SECRETX-8 > h8; git replace "$(git hash-object -w h8)" "$(echo clean | git hash-object -w --stdin)"

@@ -47,6 +47,10 @@
 #   Evidence-security: <tools> (classes: ..) the security lens of a tier 3-4 review
 #   Evidence-tier-override: <why>           a --tier below the changed files' floor
 #   Evidence-reruns: <runs>                 earlier evidence runs on the same tree
+#   Evidence-safe-because: <fact> (...)     tier 3-4: the fact the change is safe because of
+#   Evidence-walk: <n> verified, ...        the UI walk's outcomes, counted
+#   Evidence-walk-debt: <journey> -- ...    a journey NOT VERIFIED or INCONCLUSIVE (push-scope lists it)
+#   Evidence-ant: <version> (code <hash>)   which ant judged it
 #   Decision: D-<n> | none -- <reason>       from the change's Revisions lines
 # Refused, nothing committed: no approval, or a feature spec or
 # .ant/gauntlet.conf changed since it; no PASS EVIDENCE; a named path that
@@ -482,6 +486,23 @@ $review"
   security="$(sed -nE 's/^\| security \| [34] \| review\.md \| checked: ([^|]*[^| ]) +\|.*/Evidence-security: \1/p' <<<"$layers")"
   [[ -z "$security" ]] || trailers="$trailers
 $security"
+  # S-evidence-026/027/028: the safety fact, the UI walk and its debt, which ant ran.
+  safe="$(sed -nE 's/^\| failure model \| [34] \| failure-model\.md \| safe because: ([^|]*[^| ]) +\|.*/Evidence-safe-because: \1/p' <<<"$layers" | head -1)"
+  [[ -z "$safe" ]] || trailers="$trailers
+$safe"
+  walks="$(sed -nE 's/^\| walk \| [1-4] \| walk \| (VERIFIED|NOT VERIFIED|INCONCLUSIVE): .*/\1/p' <<<"$layers")"
+  # grep -c exits 1 on a count of 0, which set -e would take for a failure.
+  walk_n() { grep -cx "$1" <<<"$walks" || true; }
+  if [[ -n "$walks" ]]; then
+    trailers="$trailers
+Evidence-walk: $(walk_n VERIFIED) verified, $(walk_n 'NOT VERIFIED') not verified, $(walk_n INCONCLUSIVE) inconclusive"
+    debt="$(sed -nE 's/^\| walk \| [1-4] \| walk \| (NOT VERIFIED|INCONCLUSIVE): ([^|]*[^| ]) +\|.*/Evidence-walk-debt: \2 (\1)/p' <<<"$layers")"
+    [[ -z "$debt" ]] || trailers="$trailers
+$debt"
+  fi
+  antline="$(sed -n 's/^- ant: \(.*\)/Evidence-ant: \1/p' <<<"$hdr" | head -1)"
+  [[ -z "$antline" ]] || trailers="$trailers
+$antline"
   # Header only (before the first section): notes are pasted into the report
   # and must not be able to speak for it.
   usage="$(sed -n '1,/^## /p' "$E" | sed -n 's/^- review usage: \(.*\)/Evidence-review-usage: \1/p' | head -1)"

@@ -4,7 +4,15 @@
 # from a list kept in the repo, run the tests, undo it, and count a kill only
 # for a mutant it can prove it ran.
 #
-#   scripts/mutants.sh [-f <list>] -- <test command ...>     default list: .ant/mutants
+#   scripts/mutants.sh [-f <list>] [--kill-rc <codes>] [--kill-match <ERE>] -- <test command ...>
+#                                                            default list: .ant/mutants
+#
+# A kill is the test runner saying "tests failed": an exit status in
+# --kill-rc (comma-separated, default 1 -- pytest, jest, go test, a bash
+# suite; cargo test is 101) and, with --kill-match, a log that matches the
+# ERE (pytest: 'FAILED' to tell a failed test from rc 1 of a setup error).
+# Any other status -- pytest's 2-5 (interrupted, internal error, usage, no
+# tests), a crash, a signal -- under a mutant is an ERROR, never a kill.
 #
 # The list, one mutant per -/+ pair, under the file it changes:
 #
@@ -20,7 +28,8 @@
 # Exit 0 = every mutant killed ("mutants: N/N killed"), 1 = a mutant survived,
 # 2 = it could not prove the run: a bad list, an anchor that is absent or not
 # unique, a mutant that changes nothing, a suite red before mutating or after
-# restoring, a test command that could not run (rc 126/127).
+# restoring, a test command that could not run (rc 126/127), a status under a
+# mutant that is not a test failure (see --kill-rc).
 #
 # Reach for the language's mutation tool first (mutmut, Stryker, PIT,
 # cargo-mutants): it mutates the syntax tree, so it cannot apply a mutant to
@@ -49,12 +58,21 @@ set -uo pipefail
 export PYTHONDONTWRITEBYTECODE=1
 
 say_error() { echo "mutants: ERROR ($*)"; }
-list=.ant/mutants
+list=.ant/mutants kill_rc=1 kill_match=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -f) list="${2:-}"; shift 2 || { say_error "-f needs a file"; exit 2; } ;;
+    --kill-rc) kill_rc="${2:-}"; shift 2 || { say_error "--kill-rc needs codes"; exit 2; }
+      [[ "$kill_rc" =~ ^[0-9]{1,3}(,[0-9]{1,3})*$ ]] || { say_error "--kill-rc takes exit codes, comma-separated"; exit 2; }
+      k=""
+      for c in ${kill_rc//,/ }; do c=$((10#$c)); [ "$c" -ge 1 ] && [ "$c" -le 125 ] || { say_error "--kill-rc $c: a test failure is 1-125 (0 passes, 126/127 could not run, 128+ is a signal)"; exit 2; }; k="${k:+$k,}$c"; done
+      kill_rc="$k" ;;
+    --kill-match) kill_match="${2:-}"; shift 2 || { say_error "--kill-match needs an ERE"; exit 2; }
+      [ -n "$kill_match" ] || { say_error "--kill-match needs an ERE"; exit 2; }
+      c=0; grep -qE -- "$kill_match" </dev/null 2>/dev/null || c=$?
+      [ "$c" -lt 2 ] || { say_error "--kill-match '$kill_match' does not compile"; exit 2; } ;;
     --) shift; break ;;
-    *) say_error "usage: scripts/mutants.sh [-f <list>] -- <test command ...>"; exit 2 ;;
+    *) say_error "usage: scripts/mutants.sh [-f <list>] [--kill-rc <codes>] [--kill-match <ERE>] -- <test command ...>"; exit 2 ;;
   esac
 done
 [ "$#" -gt 0 ] || { say_error "no test command after --"; exit 2; }
@@ -172,7 +190,15 @@ for i in "${!files[@]}"; do
   case "$rc" in
     0) echo "  SURVIVED          $label"; survivors="${survivors:+$survivors; }$label" ;;
     126|127) say_error "the test command could not run (rc $rc) under $label"; exit 2 ;;
-    *) echo "  killed   (rc $rc)  $label"; killed=$((killed + 1)) ;;
+    *)
+      case ",$kill_rc," in *",$rc,"*) ;; *)
+        say_error "the test command ended rc $rc under $label, which --kill-rc ($kill_rc) does not count as tests failing -- a setup error, a crash or an interrupted run is no kill"
+        tail -5 "$T/m$i.log" | sed 's/^/    /'; exit 2 ;; esac
+      if [ -n "$kill_match" ] && ! grep -qE -- "$kill_match" "$T/m$i.log"; then
+        say_error "the test command ended rc $rc under $label, but its output does not match --kill-match '$kill_match' -- no kill"
+        tail -5 "$T/m$i.log" | sed 's/^/    /'; exit 2
+      fi
+      echo "  killed   (rc $rc)  $label"; killed=$((killed + 1)) ;;
   esac
 done
 

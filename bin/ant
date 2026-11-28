@@ -24,6 +24,8 @@
 #   ant usage report|check|ack|pause|resume|statusline-tap   token usage; the guard that alerts on spikes; the human pause
 #   ant claude-batch --name <job> --budget-calls N --budget-tokens T -- <prompt>   one lean, budgeted claude -p call
 #   ant brief                               the brief a fresh sub-agent starts from (stdout), with the repo's .ant/brief.md
+#   ant verdict tree|record|check|prune     a layer's verdict on an exact tree, so a later step can reuse it
+#   ant nightly status|set|run|schedule|line   the optional nightly run of what no gate runs
 #
 # Needs bash 3.2+, git and POSIX tools; ant usage also needs python3.
 set -uo pipefail
@@ -34,7 +36,7 @@ usage() { sed -n '/^#   ant /p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; 
 
 cmd="${1:-}"
 case "$cmd" in
-  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|upstream|usage|claude-batch|brief)
+  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|upstream|usage|claude-batch|brief|verdict|nightly)
     shift
     exec bash "$ANT_HOME/libexec/ant-$cmd.sh" "$@" ;;
   approval|evidence-mode)

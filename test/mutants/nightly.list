@@ -1,0 +1,62 @@
+# The guards of ant nightly (2026-11-28). Each must make test/nightly.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/nightly.list -- bash test/nightly.test.sh
+# Not listed: verdict_of's symlink/owner test and nights()' -type f guard the same
+# read; each alone holds, so either one dropped survives. Dropped together
+# (2026-11-28, by hand) the suite went red: "a VERDICT that is a symlink is not a night".
+@@ libexec/ant-nightly.sh
+- nightly_merge) [ "$v" = nobody ] ;;
++ nightly_merge) true ;;
+- if [ "$fx" = on ] && [ -z "$ct$cu" ]
++ if false && [ -z "$ct$cu" ]
+- unconfigured) echo "ant nightly: unconfigured -- the skill asks the user first (references/nightly.md); nothing run"; exit 2 ;;
++ unconfigured) ;;
+- if run_limited 1 bash -c "$cmd" > "$TMPD/conflict" 2>&1; then
++ if false; then
+- if [ -z "$reason" ] && [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]; then
++ if false; then
+- red=" nothing"; printf
++ : ; printf
+- [ "$sk" -lt 2 ] || verdict=
++ true || verdict=
+- while [ "$g" -lt "$dn" ]; do
++ while false; do
+- if [[ "$op" =~ ^[0-9]+$ ]] && kill -0 "$op" 2>/dev/null; then
++ if false; then
+- [ -z "$(find "$SECRETS" -prune \( -perm -004 -o -perm -040 -o -perm -002 -o -perm -020 \) 2>/dev/null)" ]
++ true
+- printf 'url = "%s"\n' "$u" | curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -K - \
++ printf 'url = "%s"\n' "$u" | curl "$u" -sS --max-time 20 -o /dev/null -w '%{http_code}' -K - \
+- if [ "$nw" -ge "$cap" ]; then over=
++ if false; then over=
+- elif [ -n "$ere" ] && [ -n "$changed" ] && grep -qE -- "$ere" <<<"$changed" 2>/dev/null; then why=
++ elif false; then why=
+- [ -z "$moved" ] || { echo "- red: the fix agent changed
++ true || { echo "- red: the fix agent changed
+- if [ "$cap_t" = none ] && [ "$cap_u" = none ]; then
++ if false; then
+- if conf_has nightly_merge && [ "$(conf nightly_merge | tr -d '\r')" != nobody ]; then
++ if false; then
+- if [ "$st" = GREEN ] && [ -z "$extra" ] && [ "$(val nightly_notify_on)" != always ]; then
++ if [ "$st" = GREEN ] && [ "$(val nightly_notify_on)" != always ]; then
+- elif [ "$s" != GREEN ]; then echo
++ else echo
+- if command -v timeout >/dev/null 2>&1; then gate_env_run timeout "$((m * 60))" "$@" < /dev/null
++ if command -v timeout >/dev/null 2>&1; then gate_env_run timeout "$((m * 60))" "$@"
+- "nightly $1: GREEN "*) echo GREEN ;;
++ *GREEN*) echo GREEN ;;
+- extra=" -- no run recorded on $gaps";
++ extra="";
+- grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' | awk -v t="${1:-$TODAY}" '$0 <= t' | sort
++ grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' | sort
+- elif [ "$s" != GREEN ]; then echo "nightly: $t $s$n -- ant nightly status"; fi
++ elif [ "$s" != GREEN ]; then echo "nightly: $l -- ant nightly status"; fi
+- printf '%s\n' "$msg" | run_limited_in 1 bash "$TMPD/notify.sh"
++ printf '%s\n' "$msg" | run_limited_in 1 bash -c "$u"
+- timeout 30 git ls-remote "$r" 2>/dev/null |
++ true |
+- echo "config $(cat .ant/config .ant/nightly.conf 2>/dev/null | git hash-object --stdin)"
++ :
+- [ ! -f "$ROOT/.ant/config" ] || { cp "$ROOT/.ant/config" "$TMPD/config" && NSNAP="$TMPD/config"; }
++ :
+- git for-each-ref --format='%(refname) %(objectname)' | grep -v "^refs/heads/nightly-fix/"
++ git for-each-ref --format='%(refname) %(objectname)' refs/heads | grep -v "^refs/heads/nightly-fix/"

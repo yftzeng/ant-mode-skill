@@ -19,6 +19,11 @@ if [ -f "$root/.ant/config" ]; then
     printf 'reviewers (.ant/config): tier 3 = %s; tier 4 = %s -- run exactly these (ant review plan); a skill text remembered from earlier in this session may be older\n' "$(rv 3)" "$(rv 4)"
   ) 2>/dev/null
 fi
+# S-nightly-004: the session-start channel of the optional nightly run -- one
+# line, only when nightly=on chose it and the latest night is not green.
+if [ -f "$root/.ant/config" ] && grep -q '^nightly=on' "$root/.ant/config" 2>/dev/null; then
+  ( cd "$root" && bash "$HERE/libexec/ant-nightly.sh" line 2>/dev/null | head -1 | LC_ALL=C tr -d '[:cntrl:]' | cut -c1-300; echo ) 2>/dev/null | grep .
+fi
 have="$(cat "$root/.ant/kit-version" 2>/dev/null)" || exit 0
 want="$(cat "$HERE/VERSION" 2>/dev/null)"
 [ -n "$have" ] && [ "$have" != "$want" ] \

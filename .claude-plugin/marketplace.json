@@ -6,6 +6,7 @@
     {
       "name": "ant-mode",
       "source": "./",
+      "version": "0.10.0",
       "description": "Evidence-first engineering workflow with a SessionStart router and a vendored commit gate."
     }
   ]

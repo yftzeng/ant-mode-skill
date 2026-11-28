@@ -136,6 +136,11 @@ Feature: review setup
           three, and names the trade-off when one gets worse
     And   it is scoped to the state this diff touches ("no implicit state" otherwise); the tier 3 failure model
           lists an implicit state machine's illegal or unreachable state
+  @S-review-setup-021
+  Scenario: the review reference states what blocks, what is dropped, and the comment checks
+    Then  references/review.md says a finding blocks only as a user-hit bug, a failed gate or a wrong shipped doc shown by a run (or, for a race or a design, a file:line trace), else Consider; Dismissed carries a disproof and trust-boundary findings are never dismissed by the author alone; Dropped lists what was dropped and why
+    And   it has the failure model's certainty ladder (said, read, traced, tested, reproduced) and a failure-model.md example
+    And   the reviewer prompt asks for the command run or the trace as evidence, and checks comments: a constraint comment that could be a test or lint, a changed line under a load-bearing comment that makes it false, narration and dead code as LOW
 ```
 
 ## Must NOT
@@ -168,3 +173,4 @@ Feature: review setup
 - 2026-11-10 · +S-review-setup-020 · decision: none -- operator 2026-11-10 asked for "implicit state machines" judged by UX, DX and AX in the review; kept scoped to the diff (a whole-app inventory is a separate one-off), the reviewer reports and does not decide, and the operator's words are kept in the prompt
 - 2026-11-20 · ~S-review-setup-016 ~S-review-setup-017 · decision: none -- operator 2026-11-20: no token ceiling by default at any tier (600k / 650k stopped a tier 4 review at round 7 with medium findings still arriving); a repo that wants one sets review_budget_tier<N>=
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
+- 2026-11-28 · +S-review-setup-021 · decision: none -- operator (2026-11-27, QA uplift from pstack): the review standard follows pstack's current interrogate (only findings a run proves survive, a Dropped list) and blast-radius (the one safety fact); comments are kept but checked, not pstack's no-comments

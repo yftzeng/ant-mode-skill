@@ -1,0 +1,63 @@
+# The guards added in 0.10.0 outside ant verdict and ant nightly. Each must make
+# one of the suites red:
+#   kit/scripts/mutants.sh -f test/mutants/batch-0.10.list -- bash -c 'bash test/evidence-checks.test.sh && bash test/self.test.sh && bash kit/scripts/commit.test.sh'
+@@ libexec/ant-evidence.sh
+- for b in "Act on" Consider Noted Dismissed Dropped; do
++ for b in "Act on" Consider Noted Dismissed; do
+- case "$l" in *"blocks: user-hit bug"*|*"blocks: failed gate"*|*"blocks: wrong shipped doc"*) ;; *)
++ case "$l" in *) ;; x)
+- case "$l" in *"shown by: "[![:space:]]*|*"trace: "[![:space:]]*) ;; *)
++ case "$l" in *) ;; x)
+- case "$l" in *"disproof: "[![:space:]]*) ;; *)
++ case "$l" in *) ;; x)
+- if grep -qiE -- "$ere" <<<"$f" && ! grep -qiE 'dismissed by user: *"[^"]+"' <<<"$it"; then
++ if false; then
+- /^[[:space:]]+[^[:space:]]/ { if (cur != "") { sub(/^[[:space:]]+/, " "); cur = cur $0 }; next }
++ /^[[:space:]]+[^[:space:]]/ { next }
+- ere="$TRUST_ERE${extra:+|$extra}"
++ ere="$TRUST_ERE"
+- if [ "$tier" -ge 3 ] && [ -z "$review_bad" ]; then
++ if false; then
+- if none_word "$fm_safe"; then review_bad=
++ if false; then review_bad=
+- elif none_word "${fm_proof%% -- *}" && case "$fm_cert" in tested|reproduced) true ;; *) false ;; esac; then
++ elif false; then
+- elif none_word "${fm_proof%% -- *}" && none_word "${fm_proof#* -- }"; then
++ elif false; then
+- elif [ -n "$fm_badmode" ]; then
++ elif false; then
+- elif [ "$fm_modes" -eq 0 ]; then
++ elif false; then
+- case "$(tr '[:upper:]' '[:lower:]' <<<"$wt")" in "needs: "*) ;; *)
++ case "$wt" in *) ;; x)
+- if none_word "${wt#*: }"; then review_bad=
++ if false; then review_bad=
+- elif none_word "$wt"; then review_bad="walk: a VERIFIED
++ elif false; then review_bad="walk: a VERIFIED
+- review_bad="walk: each line is
++ : "walk: each line is
+- [ -z "$fm_row" ] || rows="$rows| failure model
++ true || rows="$rows| failure model
+- echo "- ant: $ant_id"
++ echo "- ant: unknown"
+- case "$it" in '!'*) items_bad="review.md: write each Act on
++ case "$it" in '!x'*) items_bad="review.md: write each Act on
+- case "$it" in '!'*) items_bad="review.md: write each Dismissed
++ case "$it" in '!x'*) items_bad="review.md: write each Dismissed
+- /^([-*+]|[0-9]+[.)])[[:space:]]/ {
++ /^-[[:space:]]/ {
+- elif ! [[ "$fm_cert" =~ ^(said|read|traced|tested|reproduced)$ ]]; then
++ elif ! [[ "$fm_cert" =~ (said|read|traced|tested|reproduced) ]]; then
+@@ kit/scripts/commit.sh
+- [[ -z "$safe" ]] || trailers=
++ true || trailers=
+- [[ -z "$debt" ]] || trailers=
++ true || trailers=
+- [[ -z "$antline" ]] || trailers=
++ true || trailers=
+@@ libexec/ant-push-scope.sh
+- if [ -n "$wd" ]; then note="$note  -- UI walk debt: $wd";
++ if false; then note="$note  -- UI walk debt: $wd";
+@@ libexec/lib.sh
+- [ "$ANT_HOME" != "$ROOT" ] || home=""
++ :

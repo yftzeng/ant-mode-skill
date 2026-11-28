@@ -1,0 +1,67 @@
+# Feature: nightly
+
+An optional nightly run of what no per-merge or per-deploy gate runs -- whole-repo mutants, UI-walk replays, flaky-test detection, dependency drift, stale backlog checks -- with a report every night, green, red or skipped, and nothing silent. It is off unless the repo turns it on; the first time, the skill asks the user how (references/nightly.md). It is additive: no gate is lowered because a night runs. Who relies on it: the operator, reading in the morning what the night found, and whoever is told on the channel they chose.
+
+The project supplies `.ant/nightly.conf` (its layer commands, its UI walks, its conflict list, its fix agent); ant-mode supplies the runner, the settings in `.ant/config` and the report at `<logs_dir>/nightly/<date>/REPORT.md` with a one-line `VERDICT`.
+
+```gherkin
+Feature: nightly
+  @S-nightly-001
+  Scenario: off until the repo turns it on, and asked first
+    Given no nightly= key in .ant/config
+    Then  ant nightly status says "unconfigured" and points at references/nightly.md, and ant nightly run exits 2 and writes nothing
+    And   with nightly=off, run does nothing and exits 0
+    And   ant nightly set writes only known nightly keys with valid values, all or none: an unknown key, a channel outside none / session-start / push / slack / telegram / discord / email / other, none with another channel, nightly_merge= other than nobody, and nightly_fix=on without a per-night cap are refused
+    And   status lists every setting with its value; ant nightly schedule prints a crontab line for nightly_time= and installs nothing
+
+  @S-nightly-002
+  Scenario: every night writes its report and a one-line verdict
+    Given nightly=on and .ant/nightly.conf naming layer and replay entries
+    When  ant nightly run --date D runs
+    Then  <logs_dir>/nightly/D/REPORT.md lists each layer with kind, result, seconds and log, its last line is the verdict, and VERDICT holds that one line
+    And   "nightly D: GREEN (<n> layers, <m> walks) at <commit>" exits 0; a red layer makes "nightly D: RED (<k> red: <names>)" and exits 1
+    And   a night that ran nothing is red, a nightly_layers= name the conf lacks is red, and a .ant/nightly.conf it cannot read is red with nothing run
+    And   nightly_layers= chooses among layers only: every replay runs every night; no command reads the entries' stdin, so a layer that reads stdin cannot eat the ones after it
+    And   the settings are read once, from a copy taken before any project command ran
+
+  @S-nightly-003
+  Scenario: a skipped night is reported, never silent
+    Given a conflict entry whose command exits 0 (a deploy, an eval freeze, a lock file), or uncommitted changes to tracked files
+    Then  the night is "nightly D: SKIPPED (<reason>)", exits 3, runs no layer, and is sent on the channels
+    And   a night no run wrote (between the last report and D, up to seven) is written as "SKIPPED (no run recorded)" by the next run
+    And   two skipped nights in a row add "ESCALATED: <n> nights skipped in a row"; nights written as not run before a night that did run are sent with it ("no run recorded on <dates>"), escalated when two or more
+    And   an outcome is read at its fixed place ("nightly D: GREEN "), never anywhere in the line: a skip whose reason says GREEN is a skip
+    And   a live run holding the lock makes another write nothing; a dead holder's lock is taken over
+
+  @S-nightly-004
+  Scenario: notifications go where the user chose, secrets stay in the user's file
+    Given nightly_notify= channels and ~/.claude/ant-mode/secrets (key=value: SLACK_WEBHOOK_URL, DISCORD_WEBHOOK_URL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, NTFY_URL, EMAIL_TO, OTHER_NOTIFY_CMD)
+    Then  a red or skipped night (a green one with nightly_notify_on=always) is sent to each channel, and the report says per channel sent, failed or not sent and why
+    And   a secrets file that is missing, a symlink, another user's or readable by others sends nothing; a URL goes to curl on stdin, never on its command line, and no secret is written to the report or logs
+    And   OTHER_NOTIFY_CMD runs from a mode-600 file with the message on stdin, never on a command line
+    And   the session-start channel is one line from the SessionStart hook, in a fixed shape -- "nightly: D RED <n> red -- ant nightly status", "nightly: D SKIPPED -- ...", or "no report since <date> -- last: <outcome>" when the latest is older than yesterday -- never a reason text a repo's command wrote
+    And   a VERDICT or a night directory that is a symlink or another user's, a report directory git tracks, and a night dated after today are not read
+
+  @S-nightly-005
+  Scenario: UI-walk replays run every night, agent walks where pages changed and on rotation
+    Given replay entries (deterministic scripts) and walk entries with walk-paths EREs
+    Then  every replay runs every night as a layer
+    And   an agent walk runs when its paths changed since the last green night (all of them when there is none), or on its seventh of the week, at most nightly_walk_max= (3) a night
+    And   the journeys left out by the cap are listed, and a passing agent walk is proposed for conversion into a replay script
+
+  @S-nightly-006
+  Scenario: the fix agent works on a branch, under a cap, and merges nothing
+    Given nightly_fix=on, a per-night cap and a fix entry
+    When  a night is red
+    Then  the fix command runs once with ANT_NIGHTLY_BRIEF (FIX-BRIEF.md: the red layers, the last green commit to bisect from, the rules), ANT_NIGHTLY_BRANCH=nightly-fix/D, ANT_NIGHTLY_CAP_TOKENS and ANT_NIGHTLY_CAP_USD
+    And   the report names its branch for a human to merge; any ref other than nightly-fix/* it changed (branches, tags, remote-tracking refs), a remote's branch or tag it pushed, HEAD, the tracked files or .ant/config and .ant/nightly.conf makes the night red, named -- detected after the fact, not prevented
+    And   a nightly_merge= other than nobody refuses to run
+```
+
+## Must NOT
+- @N-nightly-001 the nightly module lowers, skips or replaces any per-merge or per-deploy gate
+
+## Revisions
+- 2026-11-28 · created · decision: none -- every feature runs inside one change; nothing schedules checks that no change's gate runs, nor reports a night that did not run
+- 2026-11-28 · +S-nightly-001..006 +N-nightly-001 · decision: none -- operator (2026-11-27): optional, default off, first-use interview, a report every night; the additive shape (nightly runs only what no gate runs) chosen over a lighter merge gate for tier 1-2, because most merges are tier 3-4 and need the full verdict anyway; nobody merges a nightly fix automatically
+- 2026-11-28 · ~S-nightly-002 ~S-nightly-003 ~S-nightly-004 ~S-nightly-006 · decision: none -- tier 4 review round 1 (sonnet, opus security lens): a layer reading stdin ate the entries after it; outcomes matched anywhere in the line; nights not run before a green one were never sent; a symlinked or committed VERDICT put a secret or repo text into the session; OTHER_NOTIFY_CMD was on argv; the fix agent could push, tag, or turn its own notification off unseen

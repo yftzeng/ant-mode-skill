@@ -1,0 +1,6 @@
+features=specs/features
+# No generated index here: specs/features is the index.
+index=
+tests=^(test|kit/scripts)/
+review_tier3=sonnet
+review_tier4=sonnet

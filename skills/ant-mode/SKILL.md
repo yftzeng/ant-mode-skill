@@ -17,7 +17,7 @@ Commands: `ant` is at the path session start printed. Every command's last line 
 
 - **Tier 1**: a typo, config value, one obvious file. Gate + lint; no spec change, no report. Say why it is untestable or already covered.
 - **Tier 2**: bug fix, small feature. Full loop. A bug fix starts with a RED test that reproduces it; a cause not yet known is found first (`references/workflow.md`, unknown cause).
-- **Tier 3**: can break or lose data: concurrency, deletion, data loss, public API, migrations. Full loop, plus a failure model (how it can hurt: race, partial write, hostile input, overflow, unbounded growth, failed rollback, an implicit state machine's illegal or unreachable state), one gauntlet layer per failure mode, and an adversarial review by models other than the author (`references/review.md`). Uncovered modes are listed as known limits.
+- **Tier 3**: can break or lose data: concurrency, deletion, data loss, public API, migrations. Full loop, plus a failure model (`.ant/work/<name>/failure-model.md`: the one fact it is safe because of, how sure -- said, read, traced, tested, reproduced -- and the command that proves it; then how it can hurt: race, partial write, hostile input, overflow, unbounded growth, failed rollback, an implicit state machine's illegal or unreachable state), one gauntlet layer per failure mode, and an adversarial review by models other than the author (`references/review.md`). Uncovered modes are listed as known limits.
 - **Tier 4**: trust boundaries: authn, authz, money, tenant isolation, secrets, audit integrity, personal data. Tier 3.
 
 Reviewers: exactly the ones `ant review plan --tier N --author <you>` names (`.ant/config`); add none.
@@ -32,7 +32,7 @@ Reviewers: exactly the ones `ant review plan --tier N --author <you>` names (`.a
 6. **GAUNTLET + EVIDENCE**: `ant evidence <name> --tier N`, after the last edit; reply with its numbers. Layers: `ant gauntlet suggest`, `references/gauntlet.md`.
 7. **Commit**: `scripts/commit.sh --change <name> -F - -- <paths>`, features and decisions included.
 
-Before a multi-step task, state the plan one line per step: `1. <step> -> verify: <check>`. The check comes first: new feature -> unit and/or scenario test; validation -> tests on illegal input; bug -> a reproducing test; refactor -> green before and after. A test that fails during development gets a test of its own.
+Before a multi-step task, trace every system it touches (callers, data, wire formats, jobs, other readers of the same bytes), then state the plan one line per step: `1. <step> -> verify: <check>`. The check comes first: new feature -> unit and/or scenario test; validation -> tests on illegal input; bug -> a reproducing test; refactor -> green before and after. A test that fails during development gets a test of its own.
 
 **Surgical**: the least code that solves it, no speculative abstraction or extra feature; touch only the files and lines the goal needs, in the surrounding style; do not refactor neighbours; remove only what your change orphaned.
 
@@ -57,6 +57,9 @@ A rule enforced by nothing is prose. When a rule here is broken a second time, s
 | Changed dependency manifests are audited | `ant evidence` (`deps_layer`) |
 | Manual mutants are proven run and restored | `scripts/mutants.sh` |
 | Tier 3-4: the reviewers `.ant/config` names, none added (else self); author-run security lens; round floor | `ant review plan`, `ant evidence` |
+| A finding blocks only as a user-hit bug, failed gate or wrong doc, shown by a run or trace; a dismissal has a disproof; trust-boundary findings are never author-dismissed | `ant evidence` |
+| A reused verdict is for the exact tree, rc 0, still fresh; any doubt runs the layer | `ant verdict` |
+| Nightly is optional and additive: asked first (`references/nightly.md`), reported every night, lowers no gate | `ant nightly` |
 | A tier below the changed files' floor is named; `unskippable=` layers run | `ant evidence` |
 | Evidence: one fresh run, one source state; scenarios mapped to tests; a layer not run states its kind | `ant evidence` |
 | Before stating a backlog item or comment as fact, check it is not already fixed and deployed | `ant stale` |
@@ -76,6 +79,8 @@ A rule enforced by nothing is prose. When a rule here is broken a second time, s
 | A subagent's conclusion is re-checked in the current code before acting; "no caller" and "not guarded" first | judgment |
 | A fact that would change the user's instruction and an irreversible step: stop and ask first | judgment |
 | Two fixes on one premise failed the same check: test each condition of the premise before a third | judgment |
+| A bug's symptom is reproduced twice through the real path before the fix; preconditions may be seeded, the symptom never injected | judgment |
+| A constraint comment is offered as a test or lint and keeps a pointer to it; narration, dead code and banners are review LOWs | judgment |
 <!-- rules:end -->
 
 ## 4. Trade-offs: two tracks, with units
@@ -94,7 +99,7 @@ Before code, list each touch point as enter -> act -> feedback -> leave, who alr
 2. Reachable: name the path the target role takes to the control.
 3. Permission-honest, where roles exist: the UI shows exactly what the backend grants.
 4. I18n, where the product is localized: every user-visible string in every locale.
-5. Verified: the gate green, the gate for this change green, and the UI path walked, or "UI unverified" and why. A gate that did not run is not green.
+5. Verified: the gate green, the gate for this change green, and each UI journey walked: VERIFIED, NOT VERIFIED or INCONCLUSIVE in `.ant/work/<name>/walk`, the last two naming what they need (listed debt). A gate that did not run is not green.
 6. Compliance, where it applies: supply chain audit, the audit and accounting view, logs + metrics + traces, and every new signal has a reader.
 7. Synced: spec, glossary and lessons updated when behaviour or terms change.
 

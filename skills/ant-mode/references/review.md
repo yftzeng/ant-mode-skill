@@ -1,8 +1,8 @@
 # Review: models other than the author on one diff
 
-Tier 3 and 4 end with an adversarial review of your own change. One model reviewing its own code shares the blind spots it wrote them with; the signal comes from model diversity, not from assigned personas. Adapted from pstack's `interrogate` (MIT, (c) 2026 Lauren Tan and Cursor).
+Tier 3 and 4 end with an adversarial review of your own change. One model reviewing its own code shares the blind spots it wrote them with; the signal comes from model diversity, not from assigned personas. Adapted from pstack's `interrogate` (MIT, (c) 2026 Lauren Tan and Cursor), first in its Claude Code version and, for the blocking rule and the Dropped list, in its current one; the failure model's safety fact and certainty ladder are adapted from pstack's `blast-radius`.
 
-`ant evidence <name> --tier 3|4` reads `.ant/work/<name>/review.md`. It names the author (`- author: <model>`, the model that wrote the change, which never counts) and needs one reviewer besides it at tier 3 and 4 -- at tier 4 one from another vendor counts when `.ant/config` names one (Claude: fable, opus, sonnet, haiku; OpenAI: sol, astra, luna, gpt-*; Google: gemini*; any other name is its own vendor), and without one the run passes with a warning -- and the four buckets below. `- cross-vendor: unavailable <reason>`, when given, is counted as not run. A passing review is a row of the report's layer table (`reviewed: fable, sonnet (author opus)`), the file is quoted under `## Review`, and the commit carries `Evidence-review: fable, sonnet (author opus)`. The file is your record: the check proves it was written in full, not that the reviewers ran. When a second model cannot be had, write a skip line instead: `review unavailable <why>` or `review substituted <what ran, and what it cannot see>`; it is counted as not run and leaves an `Evidence-not-run` trailer. `review` is therefore not a layer name.
+`ant evidence <name> --tier 3|4` reads `.ant/work/<name>/review.md`. It names the author (`- author: <model>`, the model that wrote the change, which never counts) and needs one reviewer besides it at tier 3 and 4 -- at tier 4 one from another vendor counts when `.ant/config` names one (Claude: fable, opus, sonnet, haiku; OpenAI: sol, astra, luna, gpt-*; Google: gemini*; any other name is its own vendor), and without one the run passes with a warning -- and the five buckets below. `- cross-vendor: unavailable <reason>`, when given, is counted as not run. A passing review is a row of the report's layer table (`reviewed: fable, sonnet (author opus)`), the file is quoted under `## Review`, and the commit carries `Evidence-review: fable, sonnet (author opus)`. The file is your record: the check proves it was written in full, not that the reviewers ran. When a second model cannot be had, write a skip line instead: `review unavailable <why>` or `review substituted <what ran, and what it cannot see>`; it is counted as not run and leaves an `Evidence-not-run` trailer. `review` is therefore not a layer name.
 
 ## When no model besides the author is at hand
 
@@ -26,6 +26,44 @@ the /security-review checklist to the diff>. Source review only; run no target c
 "classes: <the classes you checked>".
 ```
 
+## The failure model (tier 3-4)
+
+Written before the review, by the author, in `.ant/work/<name>/failure-model.md`; `ant evidence` refuses a tier 3-4 run until it is filled in. Most changes that look risky are safe because of one fact ("this call only drops cache entries that are already dead"); find it and prove it, rather than list maybes. Its certainty is how far down this ladder it got, and where it stopped:
+
+1. **said** -- you said so; worth nothing on its own
+2. **read** -- you pointed at the line (`file:line`, or the library's own source)
+3. **traced** -- you walked the bad case step by step and it does not reach
+4. **tested** -- a script or test calls the real code and fails loud if you are wrong
+5. **reproduced** -- seen in the running system
+
+```markdown
+- safe because: the reset runs under the bucket's row lock, so two resets serialise
+- certainty: tested
+- proved by: bash tests/race_reset.sh (two resets 1 ms apart; the counter ends at 0)
+
+## Modes
+- two resets interleave -- race layer (tests/race_reset.sh)
+- a reset during a deploy hits the old schema -- known limit: the migration is additive
+```
+
+`proved by: none -- <why>` is allowed below tested, and the report warns that the fact is unproven. The reviewers get the file with the diff: the fact is the first thing to attack.
+
+## What blocks, and what is dropped
+
+A finding is **Act on** (it blocks the change) only when it is a bug a user can hit, a gate that fails, or a shipped document that is wrong, **and** a run shows it: a failing test, a repro script, a command and its output. A race or a design flaw that no cheap run can show needs a `file:line` trace instead. Without either it is **Consider**, for the user or the backlog -- however severe it sounds. `ant evidence` checks each Act on item for `blocks:` and `shown by:` or `trace:`.
+
+**Dismissed** carries the disproof: the run, or the `file:line`, that shows it is not a problem. A finding about security, authorisation, tenant isolation, billing or money, data loss, privacy or secrets is never dismissed by the author alone: it goes to Consider, or carries the user's words (`dismissed by user: "<words>"`). `ant evidence` reads the class from the finding's text (a keyword floor; `review_never_dismiss=` adds words), so name the class plainly.
+
+**Dropped** lists, per reviewer, how many findings were dropped for want of a run or a trace and why ("sonnet: 3 -- style; one needs a future change"). It is how the next reader sees what the review did not keep.
+
+## Comments in the diff
+
+Not pstack's no-comments: a comment that states a constraint stays, but it is not where the constraint is enforced. Review checks:
+
+- a **constraint comment** ("do not remove", "keep this order", "talk to X first") is offered as a test, type or lint, and once encoded keeps a one-line pointer to that guard;
+- a changed line under a **load-bearing comment** ("safe because", "deliberately not", "do not remove") still makes the comment true -- the comment is a claim, and the diff may have broken it;
+- **narration** ("increment the counter"), **commented-out code** and **banners** are LOW findings, never blocking.
+
 ## What a review may cost
 
 `ant review plan` prints the round minimum and the budget. A round costs a reviewer about 200-350k tokens; there is no round cap, and no token ceiling unless `review_budget_tier<N>=` sets one -- the review ends when a round leads to no behavioural fix.
@@ -44,7 +82,7 @@ the /security-review checklist to the diff>. Source review only; run no target c
 2. **Intent**: one paragraph from the request, the spec diff and the failure model. Unsure of the intent: ask before spawning.
 3. **Spawn** the reviewers `ant review plan --tier N --author <your model>` names, read-only, in one message (Claude Code: the Agent tool's `model`; OpenAI models through a CLI that can read the repo and run its tests, such as Codex in a read-only sandbox, not the diff alone; Gemini through the Gemini CLI with a Gemini API key: `gemini -m gemini-3.1-pro-preview --approval-mode plan -o json -p "<prompt>" > <file>`, where plan mode reads the repo but cannot run its tests, so say so in the review; its Login with Google for individual accounts was ended). Same prompt for all, from the template below. `ant review setup` (or the reviewer step of `ant setup`) chooses them per tier, starting from the current choice; its defaults spread over vendors: reviewers are ranked the strongest of each other vendor (Claude, OpenAI, Google), then the strongest of the author's own, then the rest; tier 1-2 take none, tier 3 and tier 4 the first. Setup also shows one optional reviewer per tier 2-4, the next in that ranking (`tier N nice to have: ...`), for the operator choosing the config; plan, which you follow, names only the configured ones. Spawn exactly those: a reviewer the config does not name, another vendor included, is the operator's to add to `.ant/config`, not yours to add to a run (operator, 2026-11-01). Google counts as available with `GEMINI_API_KEY` or `GOOGLE_API_KEY`. Sending code to another vendor is the repo owner's decision.
 4. **Synthesize**: merge findings that describe one issue, and note which models raised each. Two models raising it independently is the strongest signal; a lone finding is read, and weighted accordingly. Note where one model contradicts another.
-5. **Judge** as lead, not as an aggregator, and re-check every finding in the current code before acting on it: trace the call site of a "what if null", read the caller of a "no guard".
+5. **Judge** as lead, not as an aggregator (the blocking rule above decides Act on), and re-check every finding in the current code before acting on it: trace the call site of a "what if null", read the caller of a "no guard".
    - Nitpick gravity: reviewers fill their review. All nits means the code is probably fine; say so.
    - "I would have done it differently" is not a finding without a concrete failure.
    - Findings about code the change did not touch, or patterns the codebase uses everywhere, are missing context.
@@ -58,7 +96,8 @@ You are an adversarial code reviewer. Find real problems in the change below:
 bugs, security issues, design flaws, maintainability risks. Do not praise.
 
 Intent (assume it is right; challenge the execution): <INTENT>
-Failure model (tier 3): <the modes the author listed>
+Failure model (tier 3-4): <failure-model.md: the fact it is safe because of,
+its certainty, the command that proves it, the modes> -- attack the fact first.
 
 <DIFF AND CONTEXT FILES>
 
@@ -79,10 +118,17 @@ one place instead of reconstructing them). Prefer the fix that improves all
 three; name the trade-off when one would get worse.
 Only state this diff touches; say "no implicit state" if it touches none.
 
+Comments: a constraint comment that could be a test or lint; a changed line
+under a load-bearing comment ("safe because", "deliberately not", "do not
+remove") that makes the comment false; narration, commented-out code and
+banners (LOW).
+
 For each finding: severity (critical | warning | nit), location (file:line),
-what is wrong, the evidence (a concrete input or path, not "this could"), and
-optionally what to do instead. Report what this diff breaks, not everything
-wrong in the files it touches. No findings is a valid answer: say "no findings".
+what is wrong, and the evidence: the command you ran and what it printed, or
+for a race or a design flaw a file:line trace. A finding you did not run or
+trace is at most a warning, listed as such. Optionally what to do instead.
+Report what this diff breaks, not everything wrong in the files it touches.
+No findings is a valid answer: say "no findings".
 ```
 
 ## review.md
@@ -96,7 +142,7 @@ wrong in the files it touches. No findings is a valid answer: say "no findings".
 - unverified fixes: none
 
 ## Act on
-- <finding> -- raised by fable, astra -- <why it matters> -- <the fix, or the commit>
+- <finding> -- raised by fable, astra -- blocks: user-hit bug -- shown by: <command, and what it printed> -- <the fix, or the commit>
 
 ## Consider
 - <finding> -- <model> -- <the trade-off, for the user>
@@ -105,7 +151,10 @@ wrong in the files it touches. No findings is a valid answer: say "no findings".
 none
 
 ## Dismissed
-- <finding> -- <model> -- <why: missing context, preference, hypothetical>
+- <finding> -- <model> -- disproof: <the run or the file:line that shows it is not a problem>
+
+## Dropped
+- astra: 2 -- one style preference, one needs a future change to matter
 ```
 
 **Usage.** End each reviewer line with `· usage: <text>`, the line `ant review usage <model> --codex-json <file>` (a Codex `exec --json` run), `--gemini-json <file>` (a `gemini -o json` run: tokens by kind) or `--tokens <n>` (a Claude Code subagent's total) prints: a cost when `.ant/config` has `review_price_<model>=in,cached,cache_write,out,<date>` (US$ per 1M tokens, read from the vendor's price page on that date) or `blended:<US$>,<date>`, else tokens, else unknown. The cost is an estimate at flat list price: Codex sums every call in a turn, so a per-request long-context tier cannot be recovered; the bill is the authority. A plan's quota percentage is not readable from here; the vendor's console or `/usage` holds it. `ant evidence` reports the usage and commits it as `Evidence-review-usage`; a missing one never fails.

@@ -26,7 +26,7 @@ Feature: evidence per old-coder's report
   @S-evidence-006
   Scenario: a tier 3 run needs a reviewer other than the author
     Given --tier 3
-    Then  .ant/work/<change>/review.md must name the author in "- author: <model>" and list "- reviewer: <model>" lines naming at least one model other than the author (keys and models case-insensitive, CR stripped), and the four buckets Act on, Consider, Noted, Dismissed; no author, no reviewer but the author, or a missing bucket fails the run
+    Then  .ant/work/<change>/review.md must name the author in "- author: <model>" and list "- reviewer: <model>" lines naming at least one model other than the author (keys and models case-insensitive, CR stripped), and the five buckets Act on, Consider, Noted, Dismissed, Dropped; no author, no reviewer but the author, or a missing bucket fails the run
     And   the review is a row of the layer table naming its reviewers and the author ("reviewed: fable, sonnet (author opus)"), and the file is quoted ("> ") under "## Review", so no line of it reads as part of the report
     And   tier 1 and 2 runs need no review, and their reports carry none
   @S-evidence-007
@@ -120,6 +120,26 @@ Feature: evidence per old-coder's report
     And   a run on another source tree reports no reruns; the first run on a tree has no "- reruns:" line; only the latest five runs are listed, the older ones counted
     And   every layer that ran is appended to .ant/work/<change>/runs.tsv (tree, run, layer, pass, FAIL or interrupted, rc, seconds, red line count, red lines), which no later report overwrites; it is read back cleaned again (any character of a layer name outside [A-Za-z0-9._-] becomes "_", so "make ci" reads "make_ci" and a CJK name a run of "_"; times and numbers to digits), because a layer can write to it: the line is advisory, reported by the layers themselves, not a vouched record
     And   known limits: the tier is not part of the rerun key (a tier 2 and a tier 4 run on one tree count as reruns of each other); two runs of one change at once count each other as reruns; runs.tsv is never pruned (one short row per layer run); a row written before the red-line count column (7 columns) reads as no red lines; cut() counts characters by skipping UTF-8 continuation bytes in an awk run under LC_ALL=C, checked with gawk only (BSD and one-true-awk untested); a layer runs in a background process group, so one that opens /dev/tty can stop on SIGTTIN or SIGTTOU (its stdin is /dev/null); a layer child that starts its own session or process group, or a container started through docker exec or docker run, survives the group kill; a signal that lands between starting a layer and recording its pid finds no pid and leaves that layer running (one statement wide)
+  @S-evidence-025
+  Scenario: a finding blocks only with what it blocks and what shows it; a dismissal carries its disproof
+    Given a tier 3-4 review.md (one item per "- " line; an indented line continues it)
+    Then  each Act on item says "blocks: user-hit bug", "blocks: failed gate" or "blocks: wrong shipped doc", and carries "shown by: <the run and what it printed>" or, for a race or a design flaw, "trace: <file:line> ..."; one without either fails the run before anything runs (it belongs under Consider)
+    And   each Dismissed item carries "disproof: <the run or the file:line>"; one whose finding text (before its first " -- ") names security, authorisation, tenant isolation, billing or money, data loss or deletion, privacy, secrets or an injection class -- or a word review_never_dismiss= adds -- also carries the user's words, dismissed by user: "<words>"
+    And   the Dropped bucket lists, per reviewer, the findings dropped for want of a run or a trace and why ("none" when there were none)
+  @S-evidence-026
+  Scenario: tier 3-4 names the one fact the change is safe because of
+    Given --tier 3 or 4
+    Then  .ant/work/<change>/failure-model.md says "- safe because: <the fact>", "- certainty: said | read | traced | tested | reproduced", "- proved by: <command>" (or "none -- <why>" below tested), and lists under "## Modes" each failure mode as "<how it can hurt> -- <its layer, or known limit: why>"
+    And   a missing file, an empty fact, a certainty off the ladder, tested or reproduced with no command, an unproven fact with no reason, a mode with no layer or limit, or no mode fails the run before anything runs; an unproven fact passes with a warning
+    And   the report has the row "| failure model | N | failure-model.md | safe because: <fact> (certainty: <c>; proved by: <cmd>; <n> mode(s)) |" and quotes the file under "## Failure model"; scripts/commit.sh --change carries it as "Evidence-safe-because: <the same text>"
+  @S-evidence-027
+  Scenario: a UI walk's outcome is one of three words, and what is not verified is listed debt
+    Given .ant/work/<change>/walk, one journey per line: "VERIFIED <journey> -- <what was seen>", "NOT VERIFIED <journey> -- needs: <the concrete prerequisite>", "INCONCLUSIVE <journey> -- needs: <what would decide it>"
+    Then  each is a row "| walk | N | walk | <outcome>: <journey> -- <text> |" and the run still passes; a line outside the three, a NOT VERIFIED or INCONCLUSIVE without "needs:", or a vague one (none, tbd, unknown, later) fails before anything runs
+    And   scripts/commit.sh --change carries "Evidence-walk: <v> verified, <n> not verified, <i> inconclusive" and one "Evidence-walk-debt: <journey> -- needs: ... (<outcome>)" per journey not verified, from the layer table only; ant push-scope names and counts every commit carrying UI walk debt, without changing its verdict
+  @S-evidence-028
+  Scenario: the report names the ant that judged it
+    Then  the report's header says "- ant: <VERSION> (code <12 hex>)", the hash of its bin, libexec and kit files whatever the install path, and scripts/commit.sh --change carries it as "Evidence-ant: <the same text>"
 ```
 
 ## Revisions
@@ -155,3 +175,4 @@ Feature: evidence per old-coder's report
 - 2026-11-24 · ~S-evidence-024 · decision: none -- tier 4 review round 2 (sonnet; opus security lens): round 1 made TERM wait for the running layer (kill and timeout no longer stopped a make ci); the evidence=commit copy committed the red lines; C1, LRM/RLM, ALM, zero-width and line-separator characters passed cell; layer names are mapped to "_", not dropped
 - 2026-11-24 · ~S-evidence-024 · decision: none -- tier 4 review round 3 (sonnet; opus security lens): HUP and QUIT ended the run and left the layer, now in its own process group, running; a signal in the fork window could stop a stale group
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
+- 2026-11-28 · ~S-evidence-006 +S-evidence-025 +S-evidence-026 +S-evidence-027 +S-evidence-028 · decision: none -- operator (2026-11-27, QA uplift from pstack): a review blocks only on a user-hit bug, a failed gate or a wrong shipped doc, shown by a run or a file:line trace (pstack's interrogate keeps only findings a run proves), else Consider; a Dropped list; a dismissal needs a disproof and trust-boundary findings are never dismissed by the author; the tier 3-4 failure model names its one safety fact with a certainty ladder and the proving command (pstack's blast-radius); walk outcomes VERIFIED / NOT VERIFIED / INCONCLUSIVE with "UI unverified" turned into listed debt; reports record which ant ran (the move-out review found they did not)

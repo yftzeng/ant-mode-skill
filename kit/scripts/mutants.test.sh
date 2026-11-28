@@ -87,6 +87,31 @@ check "a suite red after restoring is refused (exit 2)" \
   '"$M" -f "$T/killed.list" -- bash "$T/flaky.sh" "$T/count" > "$T/o8" 2>&1; [ $? -eq 2 ] && grep -q "red after restoring" "$T/o8"'
 check "no list is refused (exit 2)" '"$M" -f "$T/nope.list" -- bash test.sh >/dev/null 2>&1; [ $? -eq 2 ]'
 
+# @S-mutants-006
+# A runner that exits 4 (pytest: usage error) or 2 (interrupted) under a
+# mutant did not say "tests failed": no kill, and the run proves nothing.
+cat > "$T/rc.sh" <<'S'
+. src/clamp.sh
+[ "$(clamp 10)" = 9 ] || exit "${FAIL_RC:-1}"
+S
+printf '@@ src/clamp.sh\n- echo 9\n+ echo 8\n' > "$T/one.list"
+check "a status outside --kill-rc under a mutant is an error, not a kill (exit 2)" \
+  'FAIL_RC=4 "$M" -f "$T/one.list" -- bash "$T/rc.sh" > "$T/k1" 2>&1; [ $? -eq 2 ] && grep -q "ended rc 4" "$T/k1" && ! grep -q "killed   (rc 4)" "$T/k1" && cmp -s src/clamp.sh "$T/orig"'
+check "--kill-rc names the runner's failure code (cargo test: 101)" \
+  'FAIL_RC=101 "$M" -f "$T/one.list" --kill-rc 1,101 -- bash "$T/rc.sh" > "$T/k2" 2>&1 && last "$T/k2" | grep -q "^mutants: 1/1 killed"'
+check "--kill-rc reads 007 as 7" \
+  'FAIL_RC=7 "$M" -f "$T/one.list" --kill-rc 007 -- bash "$T/rc.sh" > "$T/k2b" 2>&1 && last "$T/k2b" | grep -q "^mutants: 1/1 killed"'
+check "--kill-rc refuses 0, 126-255 and words" \
+  '! "$M" -f "$T/one.list" --kill-rc 0 -- bash test.sh >/dev/null 2>&1 && ! "$M" -f "$T/one.list" --kill-rc 1,127 -- bash test.sh >/dev/null 2>&1 && ! "$M" -f "$T/one.list" --kill-rc any -- bash test.sh >/dev/null 2>&1'
+cat > "$T/setup.sh" <<'S'
+. src/clamp.sh
+if [ "$(clamp 10)" != 9 ]; then echo "${SAY:-ERROR collecting tests}"; exit 1; fi
+S
+check "--kill-match: rc 1 whose output does not say a test failed is an error" \
+  '"$M" -f "$T/one.list" --kill-match "FAILED" -- bash "$T/setup.sh" > "$T/k3" 2>&1; [ $? -eq 2 ] && grep -q "does not match --kill-match" "$T/k3"'
+check "--kill-match: rc 1 with the failure line is a kill" \
+  'SAY="FAILED test_clamp" "$M" -f "$T/one.list" --kill-match "FAILED" -- bash "$T/setup.sh" > "$T/k4" 2>&1 && last "$T/k4" | grep -q "^mutants: 1/1 killed"'
+
 # Interrupted mid-run (the first mutant's test sleeps): the original is back
 # and the run says it was interrupted. Without the INT/TERM trap bash's EXIT
 # trap still restores the file, so the message is what proves on_signal ran.

@@ -78,6 +78,9 @@ dir="$ROOT/.ant/work/$name"
 conf_file="$ROOT/.ant/gauntlet.conf"
 [ -f "$conf_file" ] || { echo "ant evidence: no $conf_file" >&2; exit 2; }
 cd "$ROOT" || exit 2
+# S-evidence-028: which ant ran -- its version and a hash of its code (bin,
+# libexec, kit), so a report says what judged it whatever the install path.
+ant_id="$(cat "$ANT_HOME/VERSION" 2>/dev/null || echo unknown) (code $( (cd "$ANT_HOME" && find bin libexec kit -type f ! -name '*.pyc' 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(git hash-object "$f")"; done) | git hash-object --stdin | cut -c1-12))"
 
 st="$(bash "$ANT_HOME/libexec/ant-change.sh" status "$name" 2>&1)"
 case "$st" in
@@ -446,6 +449,57 @@ rounds_ok() {
   fi
   rd_n="$n"
 }
+# S-evidence-025: the items of one bucket of review.md, one per "- " line
+# (an indented line continues the item above it).
+# Any other list marker (* + 1.) is an item too, and any other text at the
+# margin is printed as "!<line>" so the caller can refuse it: a finding that is
+# not an item must not skip the checks (review r1, sonnet M4).
+bucket_items() {  # <text> <bucket>
+  awk -v b="## $2" '/^## / { if (cur != "") print cur; cur = ""; inb = ($0 == b || index($0, b " ") == 1); next }
+    !inb { next }
+    /^([-*+]|[0-9]+[.)])[[:space:]]/ { if (cur != "") print cur; cur = $0; sub(/^([-*+]|[0-9]+[.)])[[:space:]]+/, "", cur); next }
+    /^[[:space:]]+[^[:space:]]/ { if (cur != "") { sub(/^[[:space:]]+/, " "); cur = cur $0 }; next }
+    /^[[:space:]]*$/ { next }
+    { if (cur != "") print cur; cur = ""; t = $0; sub(/[[:space:]]+$/, "", t); if (tolower(t) != "none" && tolower(t) != "none.") print "!" $0 }
+    END { if (cur != "") print cur }' <<<"$1"
+}
+# A finding blocks (Act on) only when it is a bug a user can hit, a gate that
+# fails or a shipped document that is wrong, and a run shows it -- or, for a
+# race or a design flaw, a file:line trace does; anything else is Consider.
+# A Dismissed finding carries its disproof, and one about security, data,
+# authorisation or money is never dismissed by the author alone: the user's
+# words go with it. The class is read from the finding's own text, before its
+# first " -- " (a keyword floor; review_never_dismiss= adds words). Sets items_bad.
+TRUST_ERE='secur|auth|permission|privilege|tenant|isolation|billing|payment|money|invoice|refund|data loss|lose data|losing data|corrupt|delet|privacy|personal data|pii|secret|credential|password|injection|xss|csrf|ssrf|traversal'
+review_items_ok() {  # <review.md text>
+  local it l f ere extra rc=0
+  items_bad=""
+  extra="$(conf review_never_dismiss)"
+  grep -qE -- "${extra:-x}" </dev/null 2>/dev/null || rc=$?
+  [ "$rc" -lt 2 ] || { items_bad="review_never_dismiss= in .ant/config does not compile"; return 1; }
+  ere="$TRUST_ERE${extra:+|$extra}"
+  while IFS= read -r it; do
+    l="$(tr '[:upper:]' '[:lower:]' <<<"$(trim "$it")")"
+    case "$l" in ""|none|none.) continue ;; esac
+    case "$it" in '!'*) items_bad="review.md: write each Act on finding as a list item (\"- <finding> -- ...\"): '$(cell "${it:1:80}")'"; return 1 ;; esac
+    case "$l" in *"blocks: user-hit bug"*|*"blocks: failed gate"*|*"blocks: wrong shipped doc"*) ;; *)
+      items_bad="review.md: an Act on finding says what it blocks -- \"blocks: user-hit bug\", \"failed gate\" or \"wrong shipped doc\"; anything else goes to Consider: '$(cell "${it:0:80}")'"; return 1 ;; esac
+    case "$l" in *"shown by: "[![:space:]]*|*"trace: "[![:space:]]*) ;; *)
+      items_bad="review.md: an Act on finding carries the run that shows it (\"shown by: <command, and what it printed>\") or, for a race or a design flaw, \"trace: <file:line> ...\"; without one it goes to Consider: '$(cell "${it:0:80}")'"; return 1 ;; esac
+  done < <(bucket_items "$1" "Act on")
+  while IFS= read -r it; do
+    l="$(tr '[:upper:]' '[:lower:]' <<<"$(trim "$it")")"
+    case "$l" in ""|none|none.) continue ;; esac
+    case "$it" in '!'*) items_bad="review.md: write each Dismissed finding as a list item (\"- <finding> -- ...\"): '$(cell "${it:1:80}")'"; return 1 ;; esac
+    case "$l" in *"disproof: "[![:space:]]*) ;; *)
+      items_bad="review.md: a Dismissed finding carries its disproof -- \"disproof: <the run, or the file:line, that shows it is not a problem>\": '$(cell "${it:0:80}")'"; return 1 ;; esac
+    f="${it%% -- *}"
+    if grep -qiE -- "$ere" <<<"$f" && ! grep -qiE 'dismissed by user: *"[^"]+"' <<<"$it"; then
+      items_bad="review.md: a security, data, authorisation or billing finding is never dismissed by the author alone -- add the user's words (dismissed by user: \"<their words>\") or move it to Consider: '$(cell "${it:0:80}")'"; return 1
+    fi
+  done < <(bucket_items "$1" Dismissed)
+  return 0
+}
 review_bad="" review_text="" review_usage=""
 if [ "$tier" -ge 3 ]; then
   rrow="| review | $tier | review.md |"
@@ -491,12 +545,13 @@ if [ "$tier" -ge 3 ]; then
     for m in $found; do [ "$(model_vendor "$m")" != "$(model_vendor "$author")" ] && cross=1; done
     xv="$(grep -iE '^- cross-vendor:' <<<"$hdr" | head -1 | sed -E 's/^- [^:]*: *//')"
     missing=""
-    for b in "Act on" Consider Noted Dismissed; do grep -qx "## $b *" <<<"$text" || missing="${missing:+$missing, }$b"; done
+    for b in "Act on" Consider Noted Dismissed Dropped; do grep -qx "## $b *" <<<"$text" || missing="${missing:+$missing, }$b"; done
     if [ -n "$self_bad" ]; then review_bad="review.md: a self review is the author's model in a fresh context -- '$self_bad' is not the author ($author)"
     elif [ "$(grep -c . <<<"$authors")" -gt 1 ]; then review_bad="review.md names more than one author ($(paste -sd, - <<<"$authors")) -- one model wrote the change"
     elif [ -z "$author" ]; then review_bad="review.md names no author -- add \"- author: <model>\": the model that wrote the change never counts as its reviewer"
     elif [ "$n_models" -lt "$need" ]; then review_bad="review.md names no reviewer other than the author ($author)"
     elif [ -n "$missing" ]; then review_bad="review.md has no bucket for: $missing"
+    elif ! review_items_ok "$text"; then review_bad="$items_bad"
     elif [ "$tier" -eq 4 ] && [ -z "$cross" ] && [ -n "$xv" ] && ! { [ "${xv%% *}" = unavailable ] && record_skip cross-vendor "$xv"; }; then
       review_bad="a cross-vendor review not done says \"unavailable\" and a reason"
     elif ! rounds_ok "$hdr"; then
@@ -553,6 +608,70 @@ if [ "$tier" -ge 3 ]; then
     fi
   fi
   [ -z "$review_bad" ] || echo "  ✗ $review_bad"
+fi
+# S-evidence-026: tier 3-4 states the one fact the change is safe because of,
+# how far it got on the certainty ladder, and the command that proves it, and
+# lists the failure modes, each with its layer or as a known limit
+# (.ant/work/<name>/failure-model.md). Checked filled in, before anything runs.
+fm_text="" fm_row=""
+none_word() { case "$(tr '[:upper:]' '[:lower:]' <<<"$(trim "$1")" | tr -d '[:punct:]')" in ""|none|na|nothing|tbd|todo|nil|no|unknown|later|"see above") return 0 ;; esac; return 1; }
+if [ "$tier" -ge 3 ] && [ -z "$review_bad" ]; then
+  fm="$dir/failure-model.md"
+  if [ ! -f "$fm" ]; then
+    review_bad="no .ant/work/$name/failure-model.md -- tier $tier names the one fact the change is safe because of, its certainty, the command that proves it, and the failure modes (references/review.md)"
+  else
+    fm_text="$(tr -d '\r' < "$fm")"
+    fmh="$(awk '/^## /{ exit } { print }' <<<"$fm_text")"
+    fmv() { grep -iE "^- $1:" <<<"$fmh" | head -1 | sed -E 's/^- [^:]*: *//'; }
+    fm_safe="$(trim "$(fmv "safe because")")" fm_cert="$(tr '[:upper:]' '[:lower:]' <<<"$(trim "$(fmv certainty)")")" fm_proof="$(trim "$(fmv "proved by")")"
+    fm_modes="$(bucket_items "$fm_text" Modes | grep -c ' -- [^[:space:]]')"
+    fm_badmode="$(bucket_items "$fm_text" Modes | grep -v ' -- [^[:space:]]' | sed 's/^!//' | head -1)"
+    if none_word "$fm_safe"; then review_bad="failure-model.md: \"- safe because: <the one fact the change is safe because of>\" -- not empty, not none"
+    elif ! [[ "$fm_cert" =~ ^(said|read|traced|tested|reproduced)$ ]]; then
+      review_bad="failure-model.md: \"- certainty: <said | read | traced | tested | reproduced>\" -- how far that fact got (said so, read the line, traced the bad case, a test of the real code, reproduced in the running system)"
+    elif [ -z "$fm_proof" ]; then review_bad="failure-model.md: \"- proved by: <the command that proves it>\", or \"none -- <why>\" below tested"
+    elif none_word "${fm_proof%% -- *}" && case "$fm_cert" in tested|reproduced) true ;; *) false ;; esac; then
+      review_bad="failure-model.md: certainty $fm_cert names the command that proves it -- \"- proved by: <command>\""
+    elif none_word "${fm_proof%% -- *}" && none_word "${fm_proof#* -- }"; then
+      review_bad="failure-model.md: \"- proved by: none -- <why no command proves it>\" -- the reason is not optional"
+    elif [ -n "$fm_badmode" ]; then review_bad="failure-model.md: each mode under ## Modes is \"<how it can hurt> -- <the layer that covers it, or known limit: why>\": '$(cell "${fm_badmode:0:80}")'"
+    elif [ "$fm_modes" -eq 0 ]; then review_bad="failure-model.md has no ## Modes item -- how can it hurt (race, partial write, hostile input, overflow, unbounded growth, failed rollback, an illegal state)?"
+    else
+      fm_row="safe because: $(cell "${fm_safe:0:200}") (certainty: $fm_cert; proved by: $(cell "${fm_proof:0:120}"); $fm_modes mode(s))"
+      echo "  ✓ failure model: $fm_row"
+      if none_word "${fm_proof%% -- *}"; then echo "  ! warning: the safety fact is unproven (certainty: $fm_cert) -- no command proves it"; fi
+    fi
+  fi
+  [ -z "$review_bad" ] || echo "  ✗ $review_bad"
+fi
+# S-evidence-027: a UI walk's outcome per journey (.ant/work/<name>/walk), any
+# tier: "VERIFIED <journey> -- <what was seen>", "NOT VERIFIED <journey> --
+# needs: <the concrete prerequisite>", "INCONCLUSIVE <journey> -- needs: <what
+# would decide it>". The last two are debt the commit carries and push-scope
+# lists; they do not fail the run.
+walk_rows=""
+if [ -z "$review_bad" ] && [ -f "$dir/walk" ]; then
+  wn=0
+  while IFS= read -r wl || [ -n "$wl" ]; do
+    wl="$(trim "${wl%$'\r'}")"; [ -n "$wl" ] || continue
+    case "$wl" in '#'*) continue ;; esac
+    wn=$((wn + 1))
+    if [[ "$wl" =~ ^(VERIFIED|NOT\ VERIFIED|INCONCLUSIVE)\ (.+[^[:space:]])\ --\ (.*[^[:space:]])$ ]]; then
+      wv="${BASH_REMATCH[1]}" wj="$(trim "${BASH_REMATCH[2]}")" wt="$(trim "${BASH_REMATCH[3]}")"
+      if [ "$wv" != VERIFIED ]; then
+        case "$(tr '[:upper:]' '[:lower:]' <<<"$wt")" in "needs: "*) ;; *)
+          review_bad="walk: a $wv journey names its concrete prerequisite -- \"$wv <journey> -- needs: <what would make it verifiable>\": '$(cell "${wl:0:80}")'"; break ;; esac
+        if none_word "${wt#*: }"; then review_bad="walk: \"needs:\" names a concrete prerequisite, not '$(cell "${wt#*: }")'"; break; fi
+      elif none_word "$wt"; then review_bad="walk: a VERIFIED journey says what was seen: '$(cell "${wl:0:80}")'"; break
+      fi
+      walk_rows="$walk_rows| walk | $tier | walk | $wv: $(cell "${wj:0:80}") -- $(cell "${wt:0:160}") | | | |\n"
+    else
+      review_bad="walk: each line is \"VERIFIED|NOT VERIFIED|INCONCLUSIVE <journey> -- <what was seen | needs: ...>\": '$(cell "${wl:0:80}")'"; break
+    fi
+  done < "$dir/walk"
+  [ -n "$review_bad" ] || [ "$wn" -gt 0 ] || review_bad="walk: .ant/work/$name/walk names no journey -- remove it, or say how each journey came out"
+  [ -z "$review_bad" ] || echo "  ✗ $review_bad"
+  [ -n "$review_bad" ] || printf '%b' "$walk_rows" | sed -E 's/^\| walk \| [1-4] \| walk \| /  - walk: /; s/ \| \| \| \|$//'
 fi
 if [ -n "$review_bad" ]; then
   rm -f "$dir/EVIDENCE.md"  # a report from an earlier run must not outlive this verdict
@@ -635,6 +754,8 @@ while IFS='|' read -r l_name l_tier l_expect l_cmd || [ -n "$l_name" ]; do
   inflight=""
 done < "$conf_file"
 rows="$rows$rrows"
+[ -z "$fm_row" ] || rows="$rows| failure model | $tier | failure-model.md | $fm_row | | | |\n"
+rows="$rows$walk_rows"
 after="$(source_tree)" || after="unreadable"
 reruns="$(cell "$(reruns_of head)")" reruns_body="$(reruns_of body)"
 [ -z "$reruns" ] || echo "  ! reruns: $reruns"
@@ -667,6 +788,7 @@ if [ "$(evidence_mode)" = commit ]; then report="$(evidence_dir)/$(date -u +%Y-%
   echo "- run: $(date -u +%Y-%m-%dT%H:%M:%SZ), tier $tier, \`ant evidence $name --tier $tier\`"
   echo "- source tree $before (HEAD $(git rev-parse -q --verify HEAD || echo none))"
   echo "- gauntlet $(gauntlet_hash) (.ant/gauntlet.conf)"
+  echo "- ant: $ant_id"
   echo "- $approval"
   echo "- scenarios: ${scen_lines:-none}"
   [ "$floor" -eq 0 ] || echo "- tier floor: $floor by $floor_file"
@@ -720,6 +842,12 @@ if [ "$(evidence_mode)" = commit ]; then report="$(evidence_dir)/$(date -u +%Y-%
     echo "## Review"
     echo
     sed 's/^/> /' <<<"$review_text"
+    echo
+  fi
+  if [ -n "$fm_row" ]; then
+    echo "## Failure model"
+    echo
+    sed 's/^/> /' <<<"$fm_text"
     echo
   fi
   echo "## Honest notes"

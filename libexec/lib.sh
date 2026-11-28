@@ -400,9 +400,12 @@ test_files() {
   # A vendored copy of the kit (scripts/*.test.sh from `ant init`) tests
   # ant-mode, not this repo: its tags are ant-mode's ids. Only the plugin's
   # own copy, when the plugin lives in this repo, counts.
+  # The plugin's own repository (ANT_HOME is the root) is all its own copy.
   local home="${ANT_HOME#"$ROOT"/}"
+  [ "$ANT_HOME" != "$ROOT" ] || home=""
   ( cd "$ROOT" && git ls-files --cached --others --exclude-standard ) | sort -u |
     grep -E -- "$re" | grep -vE -- "$skip" | while IFS= read -r f; do
+      [ -n "$home" ] || { echo "$f"; continue; }
       case "$f" in "$home"/*) echo "$f"; continue ;; esac
       grep -q 'Part of the ant-mode kit' "$ROOT/$f" 2>/dev/null || echo "$f"
     done

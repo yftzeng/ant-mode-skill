@@ -1,6 +1,6 @@
 {
   "name": "ant-mode",
-  "version": "0.9.3",
+  "version": "0.10.0",
   "description": "Evidence-first engineering: versioned Gherkin feature specs, a gauntlet run in one fresh pass, and scripts that make the wrong way impossible instead of discouraged.",
   "author": {
     "name": "Yi-Feng Tzeng",

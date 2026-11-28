@@ -45,6 +45,7 @@ Feature: Rate limit per API key
 
 ## One requirement or one bug
 
+0. **Trace every system it touches** before the plan (adapted from pstack's `architect`): the callers and what they assume, the data and its migrations, wire formats and the other languages or services reading the same bytes, jobs and workers, feature flags, the UI that shows it. The plan's steps name them; one the plan does not name is how a change breaks something nobody tested.
 1. **`ant change new <name>`** records the base commit.
 2. **Find before creating.** Run `ant spec find <the requirement's words>` and revise what it lists.
    - A bug is a missing or wrong scenario: add or correct the scenario that reproduces it, then go RED. When its cause is not yet known, find it first (next section).
@@ -65,14 +66,34 @@ Feature: Rate limit per API key
 
 ## A bug whose cause is unknown
 
-Adapted from pstack's bug-fix playbook and `principle-attack-the-premise` (MIT, (c) 2026 Lauren Tan and Cursor). Every line of the fix traces to something a run showed; a change that "might help" is a hypothesis, and it does not ship.
+Adapted from pstack's bug-fix playbook and `principle-attack-the-premise` (MIT, (c) 2026 Lauren Tan and Cursor), the playbook read again in its current version. Every line of the fix traces to something a run showed; a change that "might help" is a hypothesis, and it does not ship.
 
 1. **Reproduce it on the surface where it was reported**: the same page, endpoint, job or host. A unit test that passes says how one branch behaves; it is not a repro. When it will not fire, tighten the conditions, synthesize the trigger or add logging until it does; ask the user only for what you cannot reach, and say why.
+   - **Twice, through the real path**: the symptom shows two times, each through the path a user or caller takes (the UI, the API, the job), so a one-off is not taken for the bug.
+   - **Preconditions may be seeded, the symptom never injected**: create the account, the row, the clock state that the bug needs; never write the wrong value, the error or the broken state itself -- that reproduces your injection, not the bug.
 2. **Narrow by checks, not by reading.** List the candidate causes, then run the check that rules out the most of them; repeat until one survives. Unclear state gets logging read during a run, not a guess.
 3. **A regression is bisected with the repro**: `git bisect start <bad> <good>`, then `git bisect run <the repro as a script that exits non-zero on the bug>`. The first bad commit names the change; the repro must be the one from step 1, or the bisect finds something else.
 4. **Confirm the mechanism from a run before the fix**: the log line, the value, the trace that shows it. A cause read off the code is still a candidate.
 5. **Two fixes that shared one premise and failed the same check: test the premise before a third.** Write it down as one sentence, list every condition it needs, and run an observation that would come out differently were it false, covering all of them. An experiment that covers half the conditions says nothing about the premise.
 6. **Verify on the same repro**: the step 1 repro now passes. A green unit test or a different surface is not the verification; say so if that is all there is. The RED test then holds it (the loop above).
+
+## UI walk outcomes
+
+A walk of a user-visible change ends in one of three words per journey, written to `.ant/work/<name>/walk`:
+
+- `VERIFIED <journey> -- <what was seen>`: walked through the real UI as the target role, the outcome observed;
+- `NOT VERIFIED <journey> -- needs: <the concrete prerequisite>`: not reachable here -- a role account, a seed company, a mail sink; "no time" is not a prerequisite;
+- `INCONCLUSIVE <journey> -- needs: <what would decide it>`: walked, but what was seen does not settle it.
+
+`ant evidence` refuses any other line and a vague `needs:`; the last two are not failures but debt: they leave as `Evidence-walk-debt` trailers, and `ant push-scope` lists them before the push and the deploy. "UI unverified" written in the notes is no longer an outcome.
+
+## Reusing a verdict: `ant verdict`
+
+A slow layer that passed on exactly this tree need not run again in a later step (a push hook after the deploy chain's audit, a deploy after `make ci`): the step that ran it records `ant verdict record <layer> <tree> --rc $? --cmd "<command>"` with the tree it measured *before* running, and the later step asks `ant verdict check <layer> [<tree>]`. Anything but rc 0 from check means "run it". The rules -- exact tree, rc 0, younger than `verdict_max_age_hours=` (24), one line per field, no symlink, no variable that moves the store -- are in `libexec/ant-verdict.sh`'s header. `--equiv --build <id>` also accepts another tree when every path between the two matches `verdict_neutral_<layer>=` in both the working and HEAD's `.ant/config` and the build is the same: for a rebase that brought in only docs, say. A test path is neutral only for a layer that does not run it. Trees, not patch-ids: two branches with the same patch-id can still differ in what their base brought in.
+
+## Comments
+
+A comment that states a constraint is a claim nothing checks. Offer it as a test, a type or a lint; once encoded, keep a one-line pointer to that guard ("enforced by tests/test_order.py"). Narration, commented-out code and banners are noise a reviewer flags as LOW. `references/review.md` has the review side.
 
 ## Delegating: a fresh agent with a brief, not a fork
 
