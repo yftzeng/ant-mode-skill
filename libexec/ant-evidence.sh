@@ -1,0 +1,743 @@
+#!/usr/bin/env bash
+# ant evidence <name> --tier 1|2|3|4 -- run every layer of .ant/gauntlet.conf up
+# to the tier, in one fresh run, and write .ant/work/<name>/EVIDENCE.md.
+# The tier has a floor: a file changed since the base that matches tier4_paths=
+# or tier3_paths= (.ant/config) raises it; a lower --tier stops the run before
+# anything runs unless --because "<why>" names the override, which the report
+# and the commit keep. A layer in unskippable= fails the run when skipped.
+# Every layer run is appended to .ant/work/<name>/runs.tsv; the report counts
+# the earlier runs on the same source tree ("- reruns:", S-evidence-024).
+#
+# .ant/gauntlet.conf, one layer per line:   name | tier | expect | command
+#   expect = pass        the command must exit 0
+#   expect = fail:<ERE>  a negative control: the command must exit non-zero,
+#                        not 126/127 or a signal (it could not run), and its
+#                        log must match <ERE> (it failed for the reason it
+#                        claims to catch). <ERE> cannot contain `|`.
+# .ant/work/<name>/skip, one per line:      <layer> <kind> <reason>
+#   kind = n-a          this project has no such surface
+#          unavailable  the tool is missing; nothing ran in its place
+#          substituted  something else ran; the reason says what it cannot see
+# .ant/work/<name>/notes.md                 the report's "Honest notes"
+# .ant/work/<name>/review.md                tier 3-4: "- author: <model>" (never a
+#                                           reviewer), "- reviewer: <model>" lines --
+#                                           one besides the author at tier 3 and 4,
+#                                           another vendor recommended at tier 4
+#                                           ("- cross-vendor: unavailable <reason>"
+#                                           optional) --
+#                                           and the buckets Act on, Consider, Noted,
+#                                           Dismissed (or a skip line for `review`);
+#                                           a row of the layer table, quoted in the report.
+#                                           "- reviewer: <author> (self, fresh context)"
+#                                           counts once, never cross-vendor; "- security:
+#                                           <tool> -- classes: <what>" names the lens
+#                                           (S-evidence-013/014). Every declaration is read
+#                                           from the header, before the first "## "
+#
+# The change (ant change new <name>) gives the base: every scenario a feature
+# spec added or changed since then must be named by a test (UNMAPPED fails),
+# and the report lists the ids added (+), changed (~) and removed (-). With
+# approval=auto an unapproved change is approved as "auto" first; with
+# approval=human it runs and says approval was not obtained. With
+# evidence=commit the report is also written to the evidence directory, to be
+# committed with the change.
+#
+# Fails closed: a gauntlet that fails `ant gauntlet lint` (nothing runs), a red
+# layer, a negative control that passes or fails for another reason, a layer
+# not run without its kind and reason, a spec or gauntlet changed since
+# approval, an added or changed scenario no test names, nothing to run,
+# changed dependency manifests with no deps layer, a tier 3-4 run without the
+# review its tier needs, or a source tree that changed during the run. Numbers come from this run only: the report is
+# overwritten, never merged with an earlier one.
+#
+# Dependency manifests are diffed against the same base. When one changed, the
+# layer named by `deps_layer=` in .ant/config (default deps) runs whatever its
+# tier, or is skipped with a reason.
+set -uo pipefail
+# shellcheck source=./lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+name="${1:-}"
+[[ "$name" =~ $NAME_ERE ]] || { echo "ant evidence: '$name' is not a plain name" >&2; exit 2; }
+tier="" because="" because_set=0
+shift
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --tier) tier="${2:-}"; shift 2 || shift ;;
+    --because) because="${2-}"; because_set=1; shift 2 || shift ;;
+    *) echo "ant evidence: unknown argument '$1' -- ant evidence <name> --tier N [--because \"<why>\"]" >&2; exit 2 ;;
+  esac
+done
+case "$tier" in 1|2|3|4) ;; *) echo "ant evidence: --tier 1|2|3|4 is required" >&2; exit 2 ;; esac
+if [ "$because_set" = 1 ]; then
+  case "$because" in *$'\n'*|*$'\r'*) echo "ant evidence: --because takes one line" >&2; exit 2 ;; esac
+  [ -n "${because//[[:space:]]/}" ] || { echo "ant evidence: --because needs a reason" >&2; exit 2; }
+fi
+dir="$ROOT/.ant/work/$name"
+[ -f "$dir/base" ] || { echo "ant evidence: no change $name -- ant change new $name" >&2; exit 2; }
+conf_file="$ROOT/.ant/gauntlet.conf"
+[ -f "$conf_file" ] || { echo "ant evidence: no $conf_file" >&2; exit 2; }
+cd "$ROOT" || exit 2
+
+st="$(bash "$ANT_HOME/libexec/ant-change.sh" status "$name" 2>&1)"
+case "$st" in
+  *drifted*)
+    # An auto approval says no one reviewed the spec, so recording it again
+    # hides nothing. A human approval that drifted is never replaced by auto.
+    if [ "$(approval_mode)" = auto ] && [ "$(sed -n 's/^mode //p' "$dir/approval" 2>/dev/null)" = auto ]; then
+      bash "$ANT_HOME/libexec/ant-change.sh" approve "$name" >/dev/null || { echo "ant evidence: FAILED (could not record the auto approval)"; exit 1; }
+    else
+      echo "  ✗ $st"; echo "ant evidence: FAILED (a feature spec or the gauntlet changed since approval)"; exit 1
+    fi ;;
+  *unapproved*)
+    if [ "$(approval_mode)" = auto ]; then
+      bash "$ANT_HOME/libexec/ant-change.sh" approve "$name" >/dev/null || { echo "ant evidence: FAILED (could not record the auto approval)"; exit 1; }
+    fi ;;
+  *approved*) ;;
+  *) echo "  ✗ $st"; exit 1 ;;
+esac
+if [ -f "$dir/approval" ]; then
+  if [ "$(sed -n 's/^mode //p' "$dir/approval")" = human ]; then
+    approval="approval: human \"$(sed -n 's/^by //p' "$dir/approval")\""
+  else
+    approval="approval: auto -- no one reviewed the spec; review it after the fact (ant push-scope lists the commit)"
+  fi
+else
+  approval="approval: not obtained -- claim correspondingly less"
+fi
+
+trim() { local s="$1"; s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"; printf '%s' "$s"; }
+skip_reason() {  # <layer> -> "<kind> <reason>", or nothing; exit 1 when not skipped
+  [ -f "$dir/skip" ] || return 1
+  local l r
+  while read -r l r; do [ "$l" = "$1" ] && { printf '%s' "$r"; return 0; }; done < "$dir/skip"
+  return 1
+}
+# <name> "<kind> <reason>" -> lists it under its kind and sets s_kind/s_reason;
+# exit 1 when the kind is not one of the three or the reason is empty.
+# Text from review.md, the skip file or a layer's log goes into the report's
+# table, which is printed with %b and read by scripts/commit.sh: no backslash,
+# no "|"; and onto the reader's screen: no control character (a tab becomes a
+# space; ESC goes, so no OSC 52 clipboard write or cursor sequence works), no
+# C1 control (U+0080-009F, such as the 8-bit CSI U+009B), and no character
+# that reorders, hides or breaks what is read: bidi controls (U+061C, U+200E-
+# 200F, U+202A-202E, U+2066-2069), zero-width ones (U+200B-200D, U+FEFF) and
+# the line and paragraph separators (U+2028-2029). Matched as UTF-8 bytes.
+cell() {
+  printf '%s' "$1" | LC_ALL=C tr '\t' ' ' | LC_ALL=C tr -d '\\[:cntrl:]' | LC_ALL=C tr '|' '/' |
+    LC_ALL=C sed -e $'s/\xc2[\x80-\x9f]//g' -e $'s/\xd8\x9c//g' -e $'s/\xe2\x80[\x8b-\x8f]//g' \
+      -e $'s/\xe2\x80[\xa8-\xae]//g' -e $'s/\xe2\x81[\xa6-\xa9]//g' -e $'s/\xef\xbb\xbf//g'
+}
+# S-evidence-024: cut(s, n) cuts to n characters, not bytes, in any locale:
+# the awk runs under LC_ALL=C, where every awk counts bytes, and counts the
+# bytes that do not continue a UTF-8 character. "…" marks a cut.
+AWK_CUT='BEGIN { for (i = 128; i < 192; i++) cont[sprintf("%c", i)] = 1 }
+function cut(s, n,   i, c, len) {
+  len = length(s); c = 0
+  for (i = 1; i <= len; i++) if (!(substr(s, i, 1) in cont) && ++c > n) return substr(s, 1, i - 1) "…"
+  return s
+}'
+# S-evidence-024: a red layer's log -> "<count>\t<lines>": how many distinct
+# lines start (after leading space and terminal escape sequences) with ✗,
+# FAIL, ERROR or "not ok", and the first three, each cut to 120 characters,
+# " · "-joined, "+<k> more" for the rest. The caller passes them through cell.
+red_lines() {
+  LC_ALL=C awk -v esc="$(printf '\033')" -v bel="$(printf '\007')" "$AWK_CUT"'
+    { gsub(esc "\\][^" bel esc "]*(" bel "|" esc "\\\\)?", "")
+      gsub(esc "\\[[0-9;?]*[A-Za-z]", "")
+      gsub(/[\t\r\v\f]/, " "); sub(/^ +/, ""); sub(/ +$/, "") }
+    /^(✗|FAIL|ERROR|not ok)/ && !seen[$0]++ { n++; if (n <= 3) out = out (n > 1 ? " · " : "") cut($0, 120) }
+    END { if (n > 3) out = out " · +" (n - 3) " more"; printf "%d\t%s\n", n, out }' "$1" 2>/dev/null
+}
+# S-evidence-024: the earlier runs on this source tree in runs.tsv, oldest
+# first, the latest five listed. head: one line of counts, layer names,
+# results and times -- the trailer's text, so no log line -- cut to 500
+# characters; body: "<time> <layer> red: <red lines>" per red layer. A layer
+# can write runs.tsv, so every field is cleaned again here.
+reruns_of() {  # head|body
+  [ -f "$runs_file" ] || return 0
+  LC_ALL=C awk -F'\t' -v t="$before" -v me="$run_id" -v mode="$1" "$AWK_CUT"'
+  function when(r,   w) { w = r; sub(/\/.*/, "", w); gsub(/[^0-9TZ:-]/, "", w); return w }
+  $1 == t && $2 != me {
+    r = $2; if (!(r in secs)) { order[++k] = r; secs[r] = 0 }
+    s = int($6 + 0); if (s > 0) secs[r] += s
+    if ($4 == "pass") next
+    l = $3; gsub(/[^A-Za-z0-9._-]/, "_", l); l = cut(l, 40)
+    w = ($4 == "interrupted") ? "interrupted" : "red"
+    nr = int($7 + 0)
+    what[r] = what[r] (what[r] == "" ? "" : ", ") l " " w (w == "red" && nr > 0 ? " (" nr " red line" (nr > 1 ? "s" : "") ")" : "")
+    if (w == "red" && $8 != "") body[r] = body[r] when(r) " " l " red: " cut($8, 500) "\n"
+  }
+  END {
+    if (!k) exit
+    from = (k > 5 ? k - 4 : 1)
+    if (mode == "body") { for (i = from; i <= k; i++) printf "%s", body[order[i]]; exit }
+    for (i = 1; i <= k; i++) total += secs[order[i]]
+    line = sprintf("%d earlier run%s on this source tree, %ds in all:", k, (k > 1 ? "s" : ""), total)
+    if (from > 1) line = line sprintf(" (%d older not listed)", from - 1)
+    for (i = from; i <= k; i++) { r = order[i]; line = line sprintf("%s %s %ds %s", (i > from ? ";" : ""), when(r), secs[r], ((r in what) ? what[r] : "pass")) }
+    print cut(line, 500)
+  }' "$runs_file"
+}
+record_skip() {
+  s_kind="${2%% *}" s_reason=""; [ "$s_kind" != "$2" ] && s_reason="$(cell "${2#* }")"
+  case "$s_kind" in n-a|unavailable|substituted) ;; *) return 1 ;; esac
+  [ -n "$(trim "$s_reason")" ] || return 1
+  case "$s_kind" in
+    n-a) na="$na- $1: $s_reason\n" ;;
+    unavailable) unavail="$unavail- $1: $s_reason\n" ;;
+    substituted) subst="$subst- $1: $s_reason\n" ;;
+  esac
+}
+
+if ! bash "$ANT_HOME/libexec/ant-gauntlet.sh" lint; then
+  echo "ant evidence: FAILED (.ant/gauntlet.conf failed lint; nothing ran)"; exit 1
+fi
+
+# Dependency manifests changed since the work began: tracked changes against
+# the base, plus new untracked files.
+MANIFESTS='package.json package-lock.json npm-shrinkwrap.json pnpm-lock.yaml yarn.lock bun.lockb
+pyproject.toml setup.py setup.cfg poetry.lock uv.lock Pipfile Pipfile.lock requirements*.txt
+go.mod go.sum Cargo.toml Cargo.lock pom.xml build.gradle build.gradle.kts gradle.lockfile build.sbt
+Gemfile Gemfile.lock composer.json composer.lock Package.swift Package.resolved *.csproj packages.lock.json
+mix.exs mix.lock pubspec.yaml pubspec.lock'
+base="$(cat "$dir/base" 2>/dev/null)" || base=""
+[ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null || base="$(git rev-parse -q --verify HEAD)" || base=""
+
+# The tier floor (S-evidence-011): a file this change has not committed yet
+# (against HEAD, both ends of a rename, untracked) that matches a floor key in
+# the working or HEAD's .ant/config sets the lowest tier this run may claim.
+# Below it nothing runs, unless --because says why. Committed files are
+# checked again by scripts/commit.sh over exactly what it commits.
+floor_out="$({ git -c core.quotePath=false diff -z --name-only --no-renames HEAD -- 2>/dev/null
+  git -c core.quotePath=false ls-files -z --others --exclude-standard; } | sort -zu | tier_floor)" || {
+  echo "  ✗ ${floor_out#! } does not compile (.ant/config) -- fix it; a floor that matches nothing is no floor"
+  echo "ant evidence: FAILED (${floor_out#! } does not compile)"; exit 1; }
+floor=0 floor_file="" floor_key="" tier_override=""
+[ -z "$floor_out" ] || IFS=$'\t' read -r floor floor_key floor_file <<<"$floor_out"
+[ "$floor" -eq 0 ] || echo "  - tier floor: $floor by $floor_file ($floor_key)"
+if [ "$because_set" = 1 ] && [ "$tier" -ge "$floor" ]; then
+  echo "  - --because not needed: tier $tier is at or above the floor $floor; nothing recorded"
+fi
+if [ "$tier" -lt "$floor" ]; then
+  if [ "$because_set" = 1 ]; then
+    tier_override="$tier below floor $floor ($floor_file): $(trim "$because")"
+    echo "  ! tier override: $tier_override"
+  else
+    echo "  ✗ tier $tier is below the floor $floor set by $floor_file ($floor_key) -- run --tier $floor, or --because \"<why>\""
+    echo "ant evidence: FAILED (tier below its floor; nothing ran)"; exit 1
+  fi
+fi
+# unskippable= (S-evidence-012): names separated by spaces, tabs or commas,
+# from the working .ant/config and HEAD's, each a layer of the gauntlet or
+# "review"; a misspelt one fails the run.
+unskippable=" $( { conf unskippable; git show HEAD:.ant/config 2>/dev/null | sed -n 's/^unskippable=//p' | head -1; } | tr ',[:space:]' '  ' | tr -s ' ') "
+# Only the working names are checked against the working gauntlet: a name only
+# HEAD holds is no layer now, so it cannot be skipped now (a rename lands).
+for u in $(conf unskippable | tr ',[:space:]' '  '); do
+  [ "$u" = review ] || awk -F'|' -v n="$u" '{ gsub(/^[ \t]+|[ \t]+$/, "", $1) } $1 == n { f = 1 } END { exit !f }' "$conf_file" || {
+    echo "  ✗ unskippable names '$u', which is not a layer of .ant/gauntlet.conf (nor review)"
+    echo "ant evidence: FAILED (unskippable names an unknown layer)"; exit 1; }
+done
+
+# Scenarios the change added (+), changed (~) or removed (-), and for each
+# added or changed one the test files that name it.
+scen_lines="" map_rows="" unmapped=0
+# One pass over the test files: "<path>\t<id>" for every tag they name.
+tag_index="$(test_files | while IFS= read -r t; do test_tags "$t" | sed "s|^|$t$(printf '\t')|"; done)"
+if [ -n "$base" ]; then
+  # By id across every changed feature, not file by file: a feature moved to
+  # another directory or renamed keeps its scenarios.
+  nowscan="" oldscan=""
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    [ -f "$f" ] && nowscan="$nowscan$(feature_scan "$f" | awk -F'\t' '$1 == "S" && $2 != "-"')
+"
+    oldscan="$oldscan$(git show "$base:$f" 2>/dev/null | feature_scan - | awk -F'\t' '$1 == "S" && $2 != "-"')
+"
+  done < <(changed_features "$base")
+  while IFS="$(printf '\t')" read -r _ id _ title text; do
+    [ -n "$id" ] || continue
+    was="$(awk -F'\t' -v i="$id" '$2 == i { print $5 }' <<<"$oldscan")"
+    if [ -z "$(awk -F'\t' -v i="$id" '$2 == i' <<<"$oldscan")" ]; then sign="+"
+    elif [ "$was" != "$text" ]; then sign="~"
+    else continue; fi
+    scen_lines="${scen_lines:+$scen_lines }$sign$id"
+    named="$(awk -F'\t' -v i="$id" '$2 == i { print $1 }' <<<"$tag_index" | tr '\n' ' ' | sed 's/ $//')"
+    if [ -n "$named" ]; then map_rows="$map_rows| $id | $title | $named | mapped |\n"
+    else map_rows="$map_rows| $id | $title | | UNMAPPED |\n"; unmapped=$((unmapped + 1)); fi
+  done <<<"$nowscan"
+  while IFS="$(printf '\t')" read -r _ id _ _ _; do
+    [ -n "$id" ] || continue
+    [ -n "$(awk -F'\t' -v i="$id" '$2 == i' <<<"$nowscan")" ] || scen_lines="${scen_lines:+$scen_lines }-$id"
+  done <<<"$oldscan"
+fi
+changed_manifests=""
+if [ -n "$base" ]; then
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    b="${f##*/}"
+    for m in $MANIFESTS; do
+      # shellcheck disable=SC2254
+      case "$b" in $m) changed_manifests="${changed_manifests:+$changed_manifests }$f"; break ;; esac
+    done
+  done < <({ git diff --name-only "$base" --; git ls-files --others --exclude-standard; } | sort -u)
+fi
+deps_layer="$(conf deps_layer)"; deps_layer="${deps_layer:-deps}"
+deps_seen=0
+
+logs="$(logs_abs)/ant/$name"
+rm -rf "$logs"; mkdir -p "$logs"
+# S-evidence-023: the spec index is generated from the feature files, so it is
+# written here, before the source state is read -- a run never goes red for a
+# file nobody edits by hand, and the tree it records carries the index its
+# specs produce. (An operator, 2026-11-19, after the third run in one
+# day failed its specs layer on a stale index and had to start over.)
+bash "$ANT_HOME/libexec/ant-spec.sh" index >/dev/null 2>&1 || true
+before="$(source_tree)" || { echo "ant evidence: FAILED (cannot read the source state)"; exit 1; }
+rows="" ran=0 skipped=0 bad=0 recorded=0 na="" unavail="" subst=""
+# S-evidence-024: one line per layer run, appended and never overwritten, so a
+# rerun on the same source tree (after a flaky red) is counted with its cost.
+runs_file="$dir/runs.tsv" run_id="$(date -u +%Y-%m-%dT%H:%M:%SZ)/$$" inflight="" start=$SECONDS
+# A layer stopped by Ctrl-C or TERM is a cost too: its row says interrupted,
+# not a run that never was. The layer runs in its own process group and the
+# run waits on it, so the trap fires at once (TERM to this process alone, or
+# `timeout`, still stops a 12-minute layer) and stops the whole group: TERM,
+# then KILL for what is left after 5 s.
+layer_pid=""
+on_signal() {  # <rc>
+  local n=0
+  if [ -n "$inflight" ] && [ -n "$layer_pid" ]; then
+    kill -TERM -- "-$layer_pid" 2>/dev/null
+    wait "$layer_pid" 2>/dev/null
+    while kill -0 -- "-$layer_pid" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+    kill -KILL -- "-$layer_pid" 2>/dev/null
+  fi
+  [ -z "$inflight" ] || printf '%s\t%s\t%s\tinterrupted\t%s\t%s\t0\t\n' "$before" "$run_id" "$inflight" "$1" "$((SECONDS - start))" >> "$runs_file"
+  echo "ant evidence: FAILED (interrupted${inflight:+ during $inflight})"
+  exit "$1"
+}
+# HUP (terminal closed, ssh dropped) and QUIT too: the layer is in a group of
+# its own, so an untrapped signal would end this run and leave it running.
+trap 'on_signal 129' HUP
+trap 'on_signal 130' INT
+trap 'on_signal 131' QUIT
+trap 'on_signal 143' TERM
+
+# S-evidence-022: the review is checked before any layer runs -- it needs no
+# layer's result, and a record found wrong after a green make ci cost the whole
+# run again. Its rows wait in rrows and follow the layers', as before.
+rrows=""
+# Tier 3-4: a review in review.md by models other than the author, or a skip
+# line for `review` with its kind and reason. One model reviewing its own code
+# shares the blind spots it wrote them with, so the author never counts. Tier 4
+# crosses a trust boundary: one reviewer, from another vendor if one is reachable
+# (operator, 2026-10-27).
+# The file is the author's record: this checks that it was written in full,
+# not that the reviewers ran.
+# S-evidence-014: the security lens a tier 3-4 review used. "- security: <tool>
+# [, <tool>] -- classes: <what>" and "- security: unavailable <tool> <reason>";
+# the tools are security-audit (Cloudflare's skill) and security-review (Claude
+# Code's /security-review). Tier 3 needs one accounted for, tier 4 both. Sets
+# sec_used, sec_classes, sec_unav ("<tool>\t<reason>" lines) or sec_bad.
+security_lens() {
+  local l rest tool why tools cls t raw lc
+  local -a parts=()
+  sec_used="" sec_classes="" sec_unav="" sec_bad=""
+  while IFS= read -r raw; do
+    l="$(trim "$raw")"; lc="$(tr '[:upper:]' '[:lower:]' <<<"$l")"
+    [ -n "$l" ] || continue
+    case "$lc" in
+      unavailable*)
+        rest="$(trim "${l:11}")"; tool="$(tr '[:upper:]' '[:lower:]' <<<"${rest%%[[:space:]]*}")"; why=""
+        [ "${rest%%[[:space:]]*}" = "$rest" ] || why="$(cell "$(trim "${rest#*[[:space:]]}")")"
+        case "$tool" in
+          security-audit) ;;
+          security-review) sec_bad="review.md: security-review cannot be unavailable -- it is a checklist any reviewer applies to the diff"; return 1 ;;
+          *) sec_bad="review.md names an unknown security tool '$(cell "$tool")' (security-audit, security-review)"; return 1 ;;
+        esac
+        [ -n "$why" ] || { sec_bad="review.md: an unavailable security tool ($tool) names a reason"; return 1; }
+        grep -q "^$tool$(printf '\t')" <<<"$sec_unav" || sec_unav="$sec_unav$tool$(printf '\t')$why
+" ;;
+      *)
+        tools="${l%% -- *}" cls=""
+        [ "$tools" = "$l" ] || cls="$(trim "${l#* -- }")"
+        case "$(tr '[:upper:]' '[:lower:]' <<<"$cls")" in classes:*) cls="$(cell "$(trim "${cls:8}")")" ;; *) cls="" ;; esac
+        # Every class listed names something checked: not empty, and not a way of
+        # saying none ("none, n/a", "none -- see above", "nil").
+        local item w
+        local -a items=()
+        IFS=',;' read -r -a items <<<"$cls"
+        [ "${#items[@]}" -gt 0 ] || items=("")
+        for item in "${items[@]}"; do
+          w="$(tr '[:upper:]' '[:lower:]' <<<"$(trim "$item")")"; w="${w%%[[:space:]]*}"; w="$(tr -d '[:punct:]' <<<"$w")"
+          case "$w" in
+            ""|none|na|nothing|tbd|todo|nil|no|skipped|unchecked)
+              sec_bad="review.md: each class on a security line names something checked -- \"- security: <tool> -- classes: <what>\""; return 1 ;;
+          esac
+        done
+        IFS=',' read -r -a parts <<<"$tools"
+        for t in ${parts[@]+"${parts[@]}"}; do
+          t="$(tr '[:upper:]' '[:lower:]' <<<"$(trim "$t")")"
+          case "$t" in security-audit|security-review) ;; *)
+            sec_bad="review.md names an unknown security tool '$(cell "$t")' (security-audit, security-review)"; return 1 ;; esac
+          case ", $sec_used, " in *", $t, "*) ;; *) sec_used="${sec_used:+$sec_used, }$t" ;; esac
+        done
+        sec_classes="${sec_classes:+$sec_classes; }$cls" ;;
+    esac
+  done < <(grep -iE '^- security:' <<<"$1" | sed -E 's/^- [^:]*: *//')
+  case ", $sec_used, " in *", security-audit, "*)
+    if grep -q "^security-audit$(printf '\t')" <<<"$sec_unav"; then
+      sec_bad="review.md names security-audit both used and unavailable"; return 1; fi ;; esac
+  if [ -z "$sec_used" ]; then
+    sec_bad="review.md names no security lens it used -- tier $tier: \"- security: <tool> -- classes: <what>\" (security-review is always at hand; security-audit when installed)"
+    return 1
+  fi
+  if [ "$tier" -eq 4 ]; then
+    case ", $sec_used, " in *", security-review, "*) ;; *)
+      sec_bad="review.md: tier 4 uses security-review -- a checklist any reviewer applies -- besides security-audit"; return 1 ;; esac
+  fi
+  # Tier 3 and 4: security-audit first; security-review stands in only when it
+  # is unavailable (operator, 2026-10-27).
+  case ", $sec_used, " in *", security-audit, "*) ;; *)
+    grep -q "^security-audit$(printf '\t')" <<<"$sec_unav" ||
+      { sec_bad="review.md: tier $tier uses security-audit, or says \"- security: unavailable security-audit <reason>\" and names security-review"; return 1; } ;; esac
+  # The lens is one pass by the author's model in a fresh context, not a
+  # reviewer's: "- security by: <author> (fresh context)".
+  local by
+  by="$(grep -iE '^- security by:' <<<"$1" | head -1 | sed -E 's/^- [^:]*: *//')"
+  if [ -z "$by" ]; then
+    sec_bad="review.md: say who ran the security lens -- \"- security by: $author (fresh context)\", the author's model in a fresh context"; return 1
+  fi
+  if [ "$(tr '[:upper:]' '[:lower:]' <<<"${by%%[^A-Za-z0-9._-]*}")" != "$author" ]; then
+    sec_bad="review.md: the security lens is run by the author's model ($author) in a fresh context -- \"- security by: $(cell "$by")\" names another"; return 1
+  fi
+  case "$(tr '[:upper:]' '[:lower:]' <<<"$by")" in "$author (fresh context"*) ;; *)
+    sec_bad="review.md: \"- security by: $author (fresh context)\" -- the lens runs in a fresh context, not the author's own"; return 1 ;; esac
+}
+# S-evidence-017 (old-coder): "- unverified fixes: none" or what was fixed after
+# the last round, which no reviewer saw. Sets uv (empty for none) or uv_bad.
+unverified_ok() {
+  local l
+  uv="" uv_bad=""
+  l="$(grep -iE '^- unverified fixes:' <<<"$1" | head -1 | sed -E 's/^- [^:]*: *//')"
+  l="$(trim "$l")"
+  if [ -z "$l" ]; then
+    uv_bad="review.md: say what was fixed after the last round -- \"- unverified fixes: none\", or what it was (a behavioural fix no reviewer saw)"; return 1
+  fi
+  case "$(tr '[:upper:]' '[:lower:]' <<<"$l")" in none|none.) ;; *) uv="$(cell "$l")" ;; esac
+}
+# S-evidence-016: "- rounds: <n>", 1-999 (so [ -lt ] never overflows); no cap and,
+# unless review_budget_tier<N>= sets one, no token ceiling. The minimum, review_rounds_min_tier<N>=
+# (3: 2, 4: 3; operator, 2026-10-27), binds only while the last round led to
+# a fix, so it is judged with the unverified fixes. Sets rd_n, rd_min or rd_bad.
+rounds_ok() {
+  local l n
+  rd_bad="" rd_n="" rd_min="$(round_min "$tier")"
+  l="$(grep -iE '^- rounds:' <<<"$1" | head -1 | sed -E 's/^- [^:]*: *//')"
+  n="$(trim "$l")"
+  # The count alone: a suffix such as the retired "-- over the cap: <reason>"
+  # would otherwise be read and dropped without a word.
+  if [[ "$n" == *" -- over the cap"* ]]; then
+    rd_bad="review.md: \"-- over the cap\" is retired -- there is no cap; say \"- rounds: <n>\" alone"; return 1
+  fi
+  if ! [[ "$n" =~ ^[1-9][0-9]{0,2}$ ]]; then
+    rd_bad="review.md: say how many review rounds ran -- \"- rounds: <n>\" (tier $tier: at least $rd_min while a round leads to a fix)"; return 1
+  fi
+  rd_n="$n"
+}
+review_bad="" review_text="" review_usage=""
+if [ "$tier" -ge 3 ]; then
+  rrow="| review | $tier | review.md |"
+  need=1  # tier 3 and 4 alike (operator, 2026-10-27); another vendor recommended at 4
+  if kr="$(skip_reason review)"; then
+    if [ "${unskippable#* review }" != "$unskippable" ]; then
+      review_bad="review is unskippable (.ant/config unskippable=) -- its skip line says: $kr"
+    elif record_skip review "$kr"; then
+      echo "  - review: $s_kind: $s_reason"; skipped=$((skipped + 1))
+      rrows="$rrows$rrow $s_kind: $s_reason | | | |\n"
+      # No review, no lens: say so rather than leave it unaccounted.
+      record_skip security "$s_kind review not run" >/dev/null
+      echo "  - security: $s_kind: review not run"; skipped=$((skipped + 1))
+      rrows="$rrows| security | $tier | review.md | $s_kind: review not run | | | |\n"
+    else review_bad="a review not done names its kind -- n-a, unavailable or substituted -- and a reason"; fi
+  elif [ ! -f "$dir/review.md" ]; then
+    review_bad="no .ant/work/$name/review.md -- tier $tier needs a review by $need model(s) other than the author (ant-mode skill: references/review.md)"
+  else
+    # CR stripped: a file written on Windows or pasted from a terminal.
+    text="$(tr -d '\r' < "$dir/review.md")"
+    # The declarations are the header: the lines before the first "## ". A
+    # finding that quotes a reviewer or security line declares nothing.
+    hdr="$(awk '/^## /{ exit } { print }' <<<"$text")"
+    # A model is the leading [A-Za-z0-9._-] run after the key, any case; a
+    # "(self" line is not an ordinary reviewer (S-evidence-013).
+    is_self_re='^- [^:]*: *[A-Za-z0-9._-]+ *\([Ss][Ee][Ll][Ff]'
+    lead() { grep -iE "^- $1:" <<<"$hdr" | grep -vE "$is_self_re" | sed -E "s/^- [^:]*: *//; s/[^A-Za-z0-9._-].*\$//" | tr '[:upper:]' '[:lower:]'; }
+    selfs="$(grep -iE '^- reviewer:' <<<"$hdr" | grep -E "$is_self_re" | sed -E "s/^- [^:]*: *//; s/[^A-Za-z0-9._-].*\$//" | tr '[:upper:]' '[:lower:]' | sort -u)"
+    authors="$(lead author | grep . | sort -u)"
+    author="$(head -1 <<<"$authors")"
+    found="$(lead reviewer | grep -vxF -e "${author:-.}" | grep . | sort -u)"
+    n_models="$(grep -c . <<<"$found")"
+    models="$(grep . <<<"$found" | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 }')"
+    # S-evidence-013: the author's model as a new agent that saw only the diff
+    # and the prompt counts once -- never twice, never as another vendor.
+    self_ok="" self_bad=""
+    for m in $selfs; do [ "$m" = "$author" ] || self_bad="$m"; done
+    if [ -n "$author" ] && awk -v a="- reviewer: $author (self, fresh context)" \
+         'tolower(substr($0, 1, length(a))) == tolower(a) { f = 1 } END { exit !f }' <<<"$hdr"; then
+      self_ok=1; n_models=$((n_models + 1)); models="${models:+$models, }$author (self)"
+    fi
+    cross="" m=""
+    for m in $found; do [ "$(model_vendor "$m")" != "$(model_vendor "$author")" ] && cross=1; done
+    xv="$(grep -iE '^- cross-vendor:' <<<"$hdr" | head -1 | sed -E 's/^- [^:]*: *//')"
+    missing=""
+    for b in "Act on" Consider Noted Dismissed; do grep -qx "## $b *" <<<"$text" || missing="${missing:+$missing, }$b"; done
+    if [ -n "$self_bad" ]; then review_bad="review.md: a self review is the author's model in a fresh context -- '$self_bad' is not the author ($author)"
+    elif [ "$(grep -c . <<<"$authors")" -gt 1 ]; then review_bad="review.md names more than one author ($(paste -sd, - <<<"$authors")) -- one model wrote the change"
+    elif [ -z "$author" ]; then review_bad="review.md names no author -- add \"- author: <model>\": the model that wrote the change never counts as its reviewer"
+    elif [ "$n_models" -lt "$need" ]; then review_bad="review.md names no reviewer other than the author ($author)"
+    elif [ -n "$missing" ]; then review_bad="review.md has no bucket for: $missing"
+    elif [ "$tier" -eq 4 ] && [ -z "$cross" ] && [ -n "$xv" ] && ! { [ "${xv%% *}" = unavailable ] && record_skip cross-vendor "$xv"; }; then
+      review_bad="a cross-vendor review not done says \"unavailable\" and a reason"
+    elif ! rounds_ok "$hdr"; then
+      review_bad="$rd_bad"
+    elif ! unverified_ok "$hdr"; then
+      review_bad="$uv_bad"
+    elif ! security_lens "$hdr"; then
+      review_bad="$sec_bad"
+      [ -n "$(grep -iE '^- security:' <<<"$hdr")" ] || [ -z "$(grep -iE '^- security:' <<<"$text")" ] ||
+        review_bad="$review_bad -- a security line was found below the first \"## \": declarations are read from the header only"
+    else
+      # Recorded once, in the checks above; here it is reported.
+      if [ "$tier" -eq 4 ] && [ -z "$cross" ]; then
+        echo "  ! warning: tier 4 has no reviewer from another vendor than the author's ($author) -- .ant/config names none; the operator's choice, not a gap for this run to fill"
+        if [ -n "$xv" ]; then
+          xk="${xv%% *}" xw="$(cell "$(trim "${xv#* }")")"
+          echo "  - cross-vendor: $xk: $xw"; skipped=$((skipped + 1)); rrows="$rrows| cross-vendor | 4 | review.md | $xk: $xw | | | |\n"
+        fi
+      fi
+      if [ -n "$uv" ]; then
+        echo "  ! warning: fixed after the last review round, seen by no reviewer: $uv"
+        rrows="$rrows| unverified fixes | $tier | review.md | unverified: $uv | | | |\n"
+      fi
+      # A round that led to no behavioural fix ends the review (converged); with
+      # one, judged by the unverified-fixes line, the minimum binds.
+      if [ -n "$uv" ] && [ "$rd_n" -lt "$rd_min" ]; then
+        echo "  ! warning: rounds: $rd_n, under the minimum of $rd_min at tier $tier -- fixes after the last round were not re-reviewed"
+        rrows="$rrows| rounds | $tier | review.md | under the minimum ($rd_n < $rd_min): fixes after the last round were not re-reviewed | | | |\n"
+      fi
+      # Usage: each reviewer's "usage: <text>" up to its first " (", or unknown.
+      # Reported, never required: it is visibility, not a gate.
+      for m in $found; do
+        u="$(grep -iE "^- reviewer: *$m([^A-Za-z0-9._-]|\$)" <<<"$hdr" | grep -vE "$is_self_re" | head -1 | sed -nE 's/.*usage: *//p' | sed 's/ (.*//')"
+        review_usage="${review_usage:+$review_usage; }$m ${u:-unknown}"
+      done
+      if [ -n "$self_ok" ]; then
+        u="$(awk -v a="- reviewer: $author (self, fresh context)" 'tolower(substr($0, 1, length(a))) == tolower(a) { print; exit }' <<<"$hdr" | sed -nE 's/.*usage: *//p' | sed 's/ (.*//')"
+        review_usage="${review_usage:+$review_usage; }$author ${u:-unknown}"
+      fi
+      echo "  ✓ review ($models; author $author)"
+      echo "  - review usage: $review_usage"
+      rrows="$rrows$rrow reviewed: $models (author $author) | | | |\n"
+      if [ -n "$sec_used" ]; then
+        echo "  ✓ security ($sec_used; classes: $sec_classes)"
+        rrows="$rrows| security | $tier | review.md | checked: $sec_used (classes: $sec_classes) | | | |\n"
+      fi
+      while IFS="$(printf '\t')" read -r st sw; do
+        [ -n "$st" ] || continue
+        record_skip "$st" "unavailable $sw" >/dev/null
+        echo "  - $st: unavailable: $sw"; skipped=$((skipped + 1))
+        rrows="$rrows| $st | $tier | review.md | unavailable: $sw | | | |\n"
+      done <<<"$sec_unav"
+      review_text="$text"
+    fi
+  fi
+  [ -z "$review_bad" ] || echo "  ✗ $review_bad"
+fi
+if [ -n "$review_bad" ]; then
+  rm -f "$dir/EVIDENCE.md"  # a report from an earlier run must not outlive this verdict
+  today=""; [ "$(evidence_mode)" != commit ] || today="$(evidence_dir)/$(date -u +%Y-%m-%d)-$name.md"
+  [ -z "$today" ] || rm -f "$today"  # nor today's copy
+  for f in "$dir/EVIDENCE.md" ${today:+"$today"}; do [ ! -e "$f" ] || echo "  ✗ the earlier $f could not be removed -- remove it by hand"; done
+  echo "ant evidence: FAILED ($review_bad; nothing ran)"; exit 1
+fi
+
+# The layers the conf names: the report must account for every one of them
+# before it may say PASS.
+expected="$(grep -cvE '^[[:space:]]*(#|$)' "$conf_file")"
+# `|| [ -n ... ]`: a last line with no newline is still a layer.
+while IFS='|' read -r l_name l_tier l_expect l_cmd || [ -n "$l_name" ]; do
+  l_name="$(trim "$l_name")"
+  case "$l_name" in ""|\#*) continue ;; esac
+  recorded=$((recorded + 1))
+  l_tier="$(trim "$l_tier")" l_expect="$(trim "$l_expect")" l_cmd="$(trim "$l_cmd")"
+  # The format was checked by `ant gauntlet lint` above: one set of rules.
+  required=""
+  if [ "$l_name" = "$deps_layer" ]; then
+    deps_seen=1
+    [ -n "$changed_manifests" ] && required=" (required: dependency manifests changed)"
+  fi
+  if [ "${l_tier%-*}" -gt "$tier" ] && [ -z "$required" ]; then
+    rows="$rows| $l_name | $l_tier | $l_expect | not required (tier $l_tier) | | | |\n"; continue
+  fi
+  # A range lo-hi: a higher tier's layer covers this one above hi.
+  if [ "$l_tier" != "${l_tier#*-}" ] && [ "${l_tier#*-}" -lt "$tier" ] && [ -z "$required" ]; then
+    rows="$rows| $l_name | $l_tier | $l_expect | not required (tiers $l_tier) | | | |\n"; continue
+  fi
+  if kr="$(skip_reason "$l_name")"; then
+    if [ "${unskippable#* "$l_name" }" != "$unskippable" ]; then
+      echo "  ✗ $l_name is unskippable (.ant/config unskippable=) -- run it; its skip line says: $kr"; bad=$((bad + 1))
+      rows="$rows| $l_name | $l_tier | $l_expect | FAIL: unskippable, not run ($kr) | | | |\n"
+    elif ! record_skip "$l_name" "$kr"; then
+      echo "  ✗ $l_name: a layer not run names its kind -- n-a, unavailable or substituted -- and a reason"; bad=$((bad + 1))
+      rows="$rows| $l_name | $l_tier | $l_expect | FAIL: not run without a kind and a reason | | | |\n"
+    else
+      echo "  - $l_name: $s_kind: $s_reason"; skipped=$((skipped + 1))
+      rows="$rows| $l_name | $l_tier | $l_expect | $s_kind: $s_reason | | | |\n"
+    fi
+    continue
+  fi
+  # layer_pid is empty until the fork returns: a signal before that has no
+  # group to stop, and must not stop a stale one.
+  start=$SECONDS inflight="$l_name" layer_pid=""
+  # No stdin: the loop reads the conf from it, and a layer that reads stdin
+  # (make, a test runner, cat) would swallow every layer after it.
+  # In the background, under set -m: its own process group, which on_signal
+  # can stop whole, and a wait that a signal interrupts at once.
+  set -m
+  ( exec < /dev/null > "$logs/$l_name.log" 2>&1; gate_env_run bash -c "$l_cmd" ) & layer_pid=$!
+  set +m
+  wait "$layer_pid"; rc=$?; layer_pid=""
+  secs=$((SECONDS - start)); ran=$((ran + 1))
+  result="pass"
+  case "$l_expect" in
+    pass) [ "$rc" -eq 0 ] || result="FAIL" ;;
+    fail:*)
+      want="${l_expect#fail:}"
+      if [ "$rc" -eq 0 ]; then result="FAIL: the negative control passed -- it cannot see the defect"
+      elif [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ] || [ "$rc" -gt 128 ]; then
+        result="FAIL: the control could not run (rc $rc) -- that is not a catch"
+      elif ! grep -qE -- "$want" "$logs/$l_name.log"; then
+        result="FAIL: the control failed for another reason (rc $rc; its log does not match /$want/)"
+      fi ;;
+  esac
+  if [ "$result" = pass ]; then
+    echo "  ✓ $l_name (rc=$rc, ${secs}s)$required"
+  else
+    bad=$((bad + 1))
+    echo "  ✗ $l_name (rc=$rc, ${secs}s)$required -- ${result#FAIL: } -- ${logs#"$ROOT"/}/$l_name.log"
+    tail -n 10 "$logs/$l_name.log" | sed 's/^/    /'
+  fi
+  rows="$rows| $l_name | $l_tier | $l_expect | $result | $rc | ${secs}s | ${logs#"$ROOT"/}/$l_name.log |\n"
+  red_n=0 red=""
+  if [ "$result" != pass ]; then red="$(red_lines "$logs/$l_name.log")"; red_n="${red%%$'\t'*}"; red="$(cell "${red#*$'\t'}")"; fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$before" "$run_id" "$l_name" "${result%%:*}" "$rc" "$secs" "${red_n:-0}" "$red" >> "$runs_file"
+  inflight=""
+done < "$conf_file"
+rows="$rows$rrows"
+after="$(source_tree)" || after="unreadable"
+reruns="$(cell "$(reruns_of head)")" reruns_body="$(reruns_of body)"
+[ -z "$reruns" ] || echo "  ! reruns: $reruns"
+
+reasons=""
+[ "$bad" -gt 0 ] && reasons="$bad layer(s) failed"
+if [ -n "$changed_manifests" ] && [ "$deps_seen" -eq 0 ]; then
+  echo "  ✗ dependency manifests changed ($changed_manifests) and there is no layer named $deps_layer -- add one (ant gauntlet suggest), or set deps_layer= in .ant/config"
+  reasons="${reasons:+$reasons; }dependency manifests changed ($changed_manifests) and no layer named $deps_layer"
+fi
+if [ "$recorded" -ne "$expected" ]; then
+  echo "  ✗ the report accounts for $recorded of the $expected layers in .ant/gauntlet.conf"
+  reasons="${reasons:+$reasons; }$recorded of $expected layers accounted for"
+fi
+if [ "$unmapped" -gt 0 ]; then
+  echo "  ✗ $unmapped added or changed scenario(s) no test names -- tag the test with the id"
+  reasons="${reasons:+$reasons; }$unmapped scenario(s) UNMAPPED"
+fi
+[ "$ran" -eq 0 ] && reasons="${reasons:+$reasons; }nothing ran at tier $tier"
+if [ "$before" != "$after" ]; then
+  echo "  ✗ the source changed during the run ($before -> $after): its numbers describe no single state"
+  reasons="${reasons:+$reasons; }source changed during the run"
+fi
+
+report="" 
+if [ "$(evidence_mode)" = commit ]; then report="$(evidence_dir)/$(date -u +%Y-%m-%d)-$name.md"; fi
+{
+  echo "# EVIDENCE: $name"
+  echo
+  echo "- run: $(date -u +%Y-%m-%dT%H:%M:%SZ), tier $tier, \`ant evidence $name --tier $tier\`"
+  echo "- source tree $before (HEAD $(git rev-parse -q --verify HEAD || echo none))"
+  echo "- gauntlet $(gauntlet_hash) (.ant/gauntlet.conf)"
+  echo "- $approval"
+  echo "- scenarios: ${scen_lines:-none}"
+  [ "$floor" -eq 0 ] || echo "- tier floor: $floor by $floor_file"
+  [ -z "$tier_override" ] || echo "- tier override: $tier_override"
+  [ -z "$report" ] || echo "- report: $report"
+  [ -z "$review_usage" ] || echo "- review usage: $review_usage"
+  [ -z "$reruns" ] || echo "- reruns: $reruns"
+  if [ -z "$base" ]; then
+    echo "- dependency manifests: not checked (no commit to compare with)"
+  elif [ -z "$changed_manifests" ]; then
+    echo "- dependency manifests: unchanged since ${base:0:12}"
+  else
+    echo "- dependency manifests changed since ${base:0:12}, audited by \`$deps_layer\`:"
+    for f in $changed_manifests; do
+      if git ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
+        echo "  - $f: $(git diff --shortstat "$base" -- "$f" | sed 's/^ *//')"
+      else
+        echo "  - $f: new, untracked"
+      fi
+    done
+  fi
+  echo
+  echo "| layer | tier | expect | result | rc | time | log |"
+  echo "|---|---|---|---|---|---|---|"
+  printf '%b' "$rows"
+  echo
+  echo "## Spec -> test"
+  echo
+  if [ -z "$map_rows" ]; then echo "No scenario was added or changed since ${base:0:12}."
+  else
+    echo "| scenario | title | tests | status |"
+    echo "|---|---|---|---|"
+    printf '%b' "$map_rows"
+  fi
+  echo
+  if [ -n "$reruns_body" ]; then
+    echo "## Earlier runs on this source tree"
+    echo
+    echo "Red lines from the layers' logs; they stay in this report and never reach the commit trailer."
+    while IFS= read -r l; do [ -z "$l" ] || echo "- $(cell "$l")"; done <<<"$reruns_body"
+    echo
+  fi
+  echo "## Layers not run"
+  echo
+  echo "### N-A"; printf '%b' "${na:-none\n}"
+  echo "### UNAVAILABLE"; printf '%b' "${unavail:-none\n}"
+  echo "### SUBSTITUTED"; printf '%b' "${subst:-none\n}"
+  echo
+  # Quoted: no line of it can read as a heading, a row or the verdict.
+  if [ -n "$review_text" ]; then
+    echo "## Review"
+    echo
+    sed 's/^/> /' <<<"$review_text"
+    echo
+  fi
+  echo "## Honest notes"
+  echo
+  if [ -s "$dir/notes.md" ]; then cat "$dir/notes.md"; else echo "none written (.ant/work/$name/notes.md)"; fi
+  echo
+  if [ -z "$reasons" ]; then echo "verdict: PASS ($ran run, $skipped not run${tier_override:+, tier override $tier<$floor})"
+  else echo "verdict: FAILED ($reasons)"; fi
+} > "$dir/EVIDENCE.md"
+# The committed copy leaves out the red lines (S-evidence-024): log text can
+# carry a secret, and that section is for this machine only.
+if [ -n "$report" ]; then
+  mkdir -p "$(dirname "$report")"
+  awk -v w=".ant/work/$name/EVIDENCE.md" '/^## Earlier runs on this source tree$/ {
+      print; print ""; print "Left out of this copy: the red lines stay in " w "."; print ""; skip = 1; next }
+    /^## / { skip = 0 } !skip' "$dir/EVIDENCE.md" > "$report"
+fi
+
+echo "  report: $dir/EVIDENCE.md${report:+ (and $report)}"
+if [ -z "$reasons" ]; then echo "ant evidence: PASS ($ran run, $skipped not run${tier_override:+, tier override $tier<$floor})"
+else echo "ant evidence: FAILED ($reasons)"; exit 1; fi

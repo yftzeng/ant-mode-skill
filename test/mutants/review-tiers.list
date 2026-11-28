@@ -1,0 +1,157 @@
+# Mutants for reviewers by tier (specs evidence S-006/008/009, review-setup, commit S-004).
+# Run: kit/scripts/mutants.sh -f test/mutants/review-tiers.list -- bash -c 'bash test/review.test.sh && bash test/workflow.test.sh && bash test/ant.test.sh && bash kit/scripts/commit.test.sh'
+
+# the author counts as its own reviewer
+@@ libexec/ant-evidence.sh
+-     found="$(lead reviewer | grep -vxF -e "${author:-.}" | grep . | sort -u)"
++     found="$(lead reviewer | grep . | sort -u)"
+
+# tier 4 needs only one reviewer
+@@ libexec/ant-evidence.sh
+-   need=1; [ "$tier" -eq 4 ] && need=2
++   need=1
+
+# any reviewer counts as another vendor
+@@ libexec/ant-evidence.sh
+-     for m in $found; do [ "$(model_vendor "$m")" != "$(model_vendor "$author")" ] && cross=1; done
++     for m in $found; do cross=1; done
+
+# no author line is accepted
+@@ libexec/ant-evidence.sh
+-     elif [ -z "$author" ]; then review_bad=
++     elif false; then review_bad=
+
+# cross-vendor unavailable without a reason passes
+@@ libexec/ant-evidence.sh
+-     elif [ "$tier" -eq 4 ] && [ -z "$cross" ] && ! { [ "${xv%% *}" = unavailable ] && record_skip cross-vendor "$xv"; }; then
++     elif false; then
+
+# gpt-* names are not OpenAI
+@@ libexec/lib.sh
+-     sol*|astra*|luna*|gpt*) echo openai ;;
++     sol*|astra*|luna*) echo openai ;;
+
+# tier 5 is a tier
+@@ libexec/ant-gauntlet.sh
+-     case "$l_tier" in 1|2|3|4) ;;
++     case "$l_tier" in 1|2|3|4|5) ;;
+
+# tier 3 default ignores the other vendor
+@@ libexec/ant-review.sh
+-     3) echo "${cross:-$same}" ;;
++     3) echo "$same" ;;
+
+# tier 4 default without another vendor drops the second same-vendor model
+@@ libexec/ant-review.sh
+-     4) if [ -n "$cross" ]; then echo "$same $cross"; else echo "$same $same2"; fi ;;
++     4) if [ -n "$cross" ]; then echo "$same $cross"; else echo "$same"; fi ;;
+
+# every vendor counts as available
+@@ libexec/ant-review.sh
+-   case " $available " in *" $v "*) return 0 ;; esac
++   return 0
+
+# the plan keeps the author
+@@ libexec/ant-review.sh
+-   if [ "$m" = "$author" ]; then echo "  $m is the author: not its own reviewer"; continue; fi
++   :
+
+# no terminal is a silent accept
+@@ libexec/ant-review.sh
+-   if [ -z "$YES" ] && ! { [ -t 0 ] || [ "${ANT_TTY:-}" = 1 ]; }; then
++   if false; then
+
+# the author is not labelled
+@@ libexec/ant-review.sh
+-           [ "$m" = "$author" ] && note=" (current model; you are choosing reviewers, skip it)"
++           :
+
+# a tier 4 review leaves no trailer
+@@ kit/scripts/commit.sh
+-   review="$(sed -nE 's/^\| review \| [34] \| review\.md
++   review="$(sed -nE 's/^\| review \| 3 \| review\.md
+
+# versioned Claude names fall out of the family
+@@ libexec/lib.sh
+-     fable*|opus*|sonnet*|haiku*|claude*) echo claude ;;
++     fable|opus|sonnet|haiku|claude*) echo claude ;;
+
+# the author compared as a pattern
+@@ libexec/ant-evidence.sh
+-     found="$(lead reviewer | grep -vxF -e "${author:-.}" | grep . | sort -u)"
++     found="$(lead reviewer | grep -vx "${author:-.}" | grep . | sort -u)"
+
+# two author lines accepted
+@@ libexec/ant-evidence.sh
+-     if [ "$(grep -c . <<<"$authors")" -gt 1 ]; then review_bad=
++     if false; then review_bad=
+
+# cross-vendor unavailable leaves no table row
+@@ libexec/ant-evidence.sh
+- skipped=$((skipped + 1)); rows="$rows| cross-vendor | 4 | review.md | $s_kind: $s_reason | | | |\n"; }
++ skipped=$((skipped + 1)); }
+
+# commit.sh reads tiers 1-3 for the run line
+@@ kit/scripts/commit.sh
+-   etier="$(sed -n 's/^- run: .*, tier \([1234]\),.*/\1/p' "$E" | head -1)"
++   etier="$(sed -n 's/^- run: .*, tier \([123]\),.*/\1/p' "$E" | head -1)"
+
+# commit.sh reads tiers 1-3 for not-run rows
+@@ kit/scripts/commit.sh
+-   notrun="$(sed -nE 's/^\| ([^|]+) \| [1234] \|
++   notrun="$(sed -nE 's/^\| ([^|]+) \| [123] \|
+
+# cross-vendor is not reserved
+@@ libexec/ant-gauntlet.sh
+-     case "$l_name" in review|cross-vendor) bad
++     case "$l_name" in review) bad
+
+# a flag missing its value is not caught
+@@ libexec/ant-review.sh
+-       --author|--available|--tier) [ $# -ge 2 ] || { echo "ant review: $1 needs a value" >&2; return 2; } ;;
++       --author|--available|--tier) : ;;
+
+# input ending mid-way accepts the rest
+@@ libexec/ant-review.sh
+-         IFS= read -r line || fail
++         IFS= read -r line || break; false && fail
+
+# any token is a model number
+@@ libexec/ant-review.sh
+-           case "$n" in [1-6]) m=
++           case "$n" in *) m=
+
+# plan does not top up to the tier count
+@@ libexec/ant-review.sh
+- [ $((need - n_kept)) -gt "$want" ] && want=$((need - n_kept))
++ :
+
+# tier 4 plan does not say the config names no other vendor (S-review-setup-005, 2026-11-01)
+@@ libexec/ant-review.sh
+- [ -n "$cross" ] || echo
++ [ -n "$cross" ] || true || echo
+
+# setup does not warn below the minimum
+@@ libexec/ant-review.sh
+-     [ "$others" -lt "$min" ] && echo
++     false && echo
+
+# setup does not flag another vendor
+@@ libexec/ant-review.sh
+-       [ "$(model_vendor "$m")" != "$(model_vendor "$author")" ] && echo "  note:
++       false && echo "  note:
+
+# a third-vendor author gets one reviewer at tier 4
+@@ libexec/ant-review.sh
+-     [ -n "$same" ] || { same="$cross"; cross=""; }
++     same=""
+
+# --available is case-sensitive
+@@ libexec/ant-review.sh
+-       --available) available="$(tr ',' ' ' <<<"${2:-}" | tr '[:upper:]' '[:lower:]')"; shift 2 ;;
++       --available) available="$(tr ',' ' ' <<<"${2:-}")"; shift 2 ;;
+
+# an installed codex counts as OpenAI without a login
+@@ libexec/ant-review.sh
+-   { [ -n "${OPENAI_API_KEY:-}" ] || codex login status >/dev/null 2>&1; } && v="$v openai"
++   { [ -n "${OPENAI_API_KEY:-}" ] || command -v codex >/dev/null 2>&1; } && v="$v openai"

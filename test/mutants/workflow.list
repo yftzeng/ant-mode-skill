@@ -1,0 +1,55 @@
+# The guards ant spec, ant change, ant evidence, ant record and push-scope
+# added for bdd-workflow (2026-10-18). Each must make test/workflow.test.sh
+# or test/ant.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/workflow.list -- bash -c 'bash test/workflow.test.sh && bash test/ant.test.sh'
+@@ libexec/ant-spec.sh
+- if [ -n "$related" ] && [ -z "$because" ]; then
++ if false; then
+- if [ "$id" = "-" ]; then
++ if false; then
+- [[ "$id" =~ ^[SN]-$slug-[0-9]{3,}$ ]] ||
++ true ||
+- for id in $(awk -F'\t' '$3 != "-" { print $3 }' "$scan" | sort | uniq -d); do
++ for id in ; do
+- [ "$(printf '%s\n' "$now" | head -n "$n_old")" = "$old" ] ||
++ true ||
+- awk -F'\t' -v i="$id" '$3 == i { found = 1 } END { exit !found }' "$scan" &&
++ false &&
+- { ls "$ddir/$d-"*.md >/dev/null 2>&1 || [ -f "$ddir/$d.md" ]; } ||
++ true ||
+- awk -F'\t' -v i="$id" '$2 == i { found = 1 } END { exit !found }' "$tests_ids" ||
++ true ||
+- awk -F'\t' -v i="$id" '$3 == i { found = 1 } END { exit !found }' "$scan" ||
++ true ||
+- grep -q "/$slug\.md$" <<<"$feats" ||
++ true ||
+- elif [ "$(render_index)" != "$(cat "$idx")" ]; then
++ elif false; then
+@@ libexec/ant-change.sh
+- elif [ "$mode" = human ]; then
++ elif false; then
+- if [ "$now" != "$was" ]; then
++ if false; then
+@@ libexec/ant-evidence.sh
+- if [ "$(approval_mode)" = auto ] && [ "$(sed -n 's/^mode //p' "$dir/approval" 2>/dev/null)" = auto ]; then
++ if [ "$(approval_mode)" = auto ]; then
+- else map_rows="$map_rows| $id | $title | | UNMAPPED |\n"; unmapped=$((unmapped + 1)); fi
++ else map_rows="$map_rows| $id | $title | | UNMAPPED |\n"; fi
+- case "$kind" in n-a|unavailable|substituted) ;; *) kind="" ;; esac
++ :
+- if [ -n "$report" ]; then mkdir -p "$(dirname "$report")"; cp "$dir/EVIDENCE.md" "$report"; fi
++ :
+@@ libexec/ant-record.sh
+- if [ -n "$related" ] && [ -z "$because" ]; then
++ if false; then
+@@ libexec/ant-push-scope.sh
+- if grep -q '^Spec-approval: auto' <<<"$(git log -1 --format=%B "$c")"; then
++ if false; then
+@@ libexec/lib.sh
+- grep -q 'Part of the ant-mode kit' "$ROOT/$f" 2>/dev/null || echo "$f"
++ echo "$f"
+- grep -E '^[[:space:]]*(#|//|--|;|\*|/\*)[[:space:]]*@[SN]-' "$1" 2>/dev/null |
++ cat "$1" |
+@@ libexec/lib.sh
+- for d in $({ features_dirs; base_features_dirs "$1"; } | sort -u); do
++ for d in $(features_dirs); do

@@ -1,0 +1,10 @@
+local	source	repo	path	commit	basis	recorded	license
+skills/ant-mode/references/review.md	interrogate	https://github.com/michael-denyer/pstack-claude	plugins/pstack/skills/interrogate/SKILL.md	d56fdb02770f53a42e5101e3dd9daa4f96dde92c	inferred	2026-10-24	MIT
+skills/ant-mode/references/measure.md	benchmark-checklist	https://github.com/michael-denyer/pstack-claude	plugins/pstack/skills/benchmark-checklist/SKILL.md	d56fdb02770f53a42e5101e3dd9daa4f96dde92c	inferred	2026-10-24	MIT
+skills/ant-mode/references/measure.md	principle-explain-the-number	https://github.com/michael-denyer/pstack-claude	plugins/pstack/skills/principle-explain-the-number/SKILL.md	d56fdb02770f53a42e5101e3dd9daa4f96dde92c	inferred	2026-10-24	MIT
+skills/ant-mode/references/measure.md	hillclimb	https://github.com/michael-denyer/pstack-claude	plugins/pstack/skills/poteto-mode/playbooks/hillclimb.md	d56fdb02770f53a42e5101e3dd9daa4f96dde92c	inferred	2026-10-24	MIT
+skills/ant-mode/references/workflow.md	bug-fix	https://github.com/michael-denyer/pstack-claude	plugins/pstack/skills/poteto-mode/playbooks/bug-fix.md	d56fdb02770f53a42e5101e3dd9daa4f96dde92c	inferred	2026-10-24	MIT
+skills/ant-mode/references/workflow.md	principle-attack-the-premise	https://github.com/michael-denyer/pstack-claude	plugins/pstack/skills/principle-attack-the-premise/SKILL.md	d56fdb02770f53a42e5101e3dd9daa4f96dde92c	inferred	2026-10-24	MIT
+skills/ant-mode/references/gauntlet.md	old-coder	https://github.com/AmazingAng/old-coder	skills/old-coder/references/gauntlet.md	a0eb529d393a1cb3ccc564e32b2104e7e75c7a29	inferred	2026-10-24	MIT
+README.md	old-coder	https://github.com/AmazingAng/old-coder	-	a0eb529d393a1cb3ccc564e32b2104e7e75c7a29	inferred	2026-10-24	MIT
+README.md	pstack	https://github.com/michael-denyer/pstack-claude	-	d56fdb02770f53a42e5101e3dd9daa4f96dde92c	inferred	2026-10-24	MIT

@@ -1,0 +1,476 @@
+# shellcheck shell=bash
+# Shared by libexec/ant-*.sh. Sourced, never executed.
+
+ANT_HOME="${ANT_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+
+# The repo the command runs in. Every subcommand needs one.
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
+  echo "ant: not inside a git repository" >&2; exit 2; }
+
+# One value from .ant/config (`key=value`, first match wins). Empty if absent.
+conf() {
+  [ -f "$ROOT/.ant/config" ] || return 0
+  sed -n "s/^$1=//p" "$ROOT/.ant/config" | head -1
+}
+# S-evidence-016 / S-review-setup-016: the review round minimum for tier $1,
+# review_rounds_min_tier<N>= (1-999), else two at tier 3 and three at tier 4
+# (operator, 2026-10-27). One place, so the plan and evidence agree.
+round_min_default() { if [ "$1" = 4 ]; then echo 3; else echo 2; fi; }
+round_min() {
+  local m; m="$(conf "review_rounds_min_tier$1")"
+  [[ "$m" =~ ^[1-9][0-9]{0,2}$ ]] || m="$(round_min_default "$1")"
+  echo "$m"
+}
+# S-review-setup-016/017: the review token budget for tier $1,
+# review_budget_tier<N>= (1-9999999999), else "none": no ceiling, the review
+# ends when a round leads to no behavioural fix (operator 2026-11-20 -- the old
+# 600000 / 650000 stopped a tier 4 review with medium findings still arriving).
+# One place, for the plan and ant setup.
+review_budget_default() { echo none; }
+review_budget() {
+  local b; b="$(conf "review_budget_tier$1")"
+  [[ "$b" =~ ^[1-9][0-9]{0,9}$ ]] || b="$(review_budget_default "$1")"
+  echo "$b"
+}
+# The reviewers in force for tier $1 as one reading for ant setup, ant review
+# setup and plan: review_tier<N> lower-cased, models it does not know dropped,
+# duplicates dropped, comma-separated. Dropped names go to stderr.
+review_tier_models() {
+  local m out=" "
+  set -f
+  for m in $(conf "review_tier$1" | tr ',' ' ' | tr '[:upper:]' '[:lower:]'); do
+    case " $REVIEW_MODELS " in
+      *" $m "*) case "$out" in *" $m "*) ;; *) out="$out$m " ;; esac ;;
+      *) echo "  tier $1: '$m' in .ant/config is not a model ant review knows -- dropped" >&2 ;;
+    esac
+  done
+  set +f
+  tr ' ' '\n' <<<"$out" | grep . | paste -sd, -
+}
+# The reviewer models ant review and ant setup know.
+# shellcheck disable=SC2034  # read by ant-review.sh, ant-setup.sh
+REVIEW_MODELS="fable opus sonnet haiku sol astra gemini"
+# The Cloudflare security-audit skill (S-review-setup-013/014): its directory,
+# relative to the repo or under ~, when a SKILL.md there says "name:
+# security-audit"; nothing when it is not installed. Using it is optional.
+# shellcheck disable=SC2034  # read by ant-review.sh, ant-doctor.sh, ant-init.sh
+SECURITY_SKILL_INSTALL="npx skills add https://github.com/cloudflare/security-audit-skill --skill security-audit"
+# A directory holds the skill when its SKILL.md is a regular file (no symlink),
+# its frontmatter says "name: security-audit", and its real path is inside the
+# root it was looked for in.
+skill_dir_ok() {  # <dir> <root>
+  local real rr
+  [ -f "$1/SKILL.md" ] && [ ! -L "$1/SKILL.md" ] || return 1
+  real="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
+  rr="$(cd "$2" 2>/dev/null && pwd -P)" || return 1
+  case "$real/" in "$rr"/*) ;; *) return 1 ;; esac
+  awk 'NR == 1 && $0 != "---" { exit 1 }
+       NR > 1 && $0 == "---" { exit }
+       NR > 1 && /^name:[[:space:]]*security-audit[[:space:]]*$/ { f = 1 }
+       END { exit !f }' "$1/SKILL.md"
+}
+security_skill_path() {
+  local home="${HOME:-}" d f
+  for d in "$ROOT/.claude/skills/security-audit" "$ROOT/.agents/skills/security-audit"; do
+    skill_dir_ok "$d" "$ROOT" && { echo "repo copy: ${d#"$ROOT"/}"; return 0; }
+  done
+  [ -n "$home" ] || return 1
+  for d in "$home/.claude/skills/security-audit" "$home/.agents/skills/security-audit"; do
+    # shellcheck disable=SC2088  # a label for the reader, not a path to expand
+    skill_dir_ok "$d" "$home" && { echo "your copy: ~/${d#"$home"/}"; return 0; }
+  done
+  while IFS= read -r f; do
+    d="$(dirname "$f")"
+    # shellcheck disable=SC2088  # a label for the reader, not a path to expand
+    skill_dir_ok "$d" "$home/.claude/plugins" && { echo "your copy: ~/${d#"$home"/}"; return 0; }
+  done < <(find "$home/.claude/plugins" -maxdepth 9 -path '*/security-audit/SKILL.md' 2>/dev/null | sort)
+  return 1
+}
+
+# S-commit-007: a commit made before a security review existed is covered
+# when .ant/security-reviewed.tsv (as committed at HEAD) lists it and a commit
+# that added that line carries Evidence-security. Here-strings, not pipes into
+# grep -q: under pipefail an early match SIGPIPEs the writer.
+security_covered() {  # <full 40-character sha> -- rc 0 covered, 1 not, 2 the ledger cannot be read
+  local f=.ant/security-reviewed.tsv c p sz
+  git -C "$ROOT" cat-file -e "HEAD:$f" 2>/dev/null || return 1
+  sz="$(git -C "$ROOT" cat-file -s "HEAD:$f" 2>/dev/null)" || return 2
+  # A ledger with a NUL byte is not text: it covers nothing.
+  [ "$(git -C "$ROOT" cat-file -p "HEAD:$f" | tr -d '\000' | wc -c | tr -d ' ')" = "$sz" ] || return 1
+  ledger_ids() { git -C "$ROOT" cat-file -p "$1:$f" 2>/dev/null | awk -F'\t' '{ print $1 }'; }
+  grep -qxF -- "$1" <<<"$(ledger_ids HEAD)" || return 1
+  # The commit that added it: walking the first-parent chain from HEAD, the
+  # newest commit whose ledger lists the sha while its first parent's does
+  # not. Content, not patch text: a merge that re-adds a line is its adder,
+  # a commit that only rewrites a line's reason is not, and nothing depends on
+  # how git renders a diff.
+  for c in $(git -C "$ROOT" rev-list --first-parent HEAD -- "$f" 2>/dev/null); do
+    grep -qxF -- "$1" <<<"$(ledger_ids "$c")" || continue
+    p="$(git -C "$ROOT" rev-parse -q --verify "$c^1" 2>/dev/null)" || p=""
+    if [ -n "$p" ] && grep -qxF -- "$1" <<<"$(ledger_ids "$p")"; then continue; fi
+    grep -q '^Evidence-security: ' <<<"$(git -C "$ROOT" log -1 --format=%B "$c")"; return
+  done
+  return 1
+}
+# The floor of what one commit changed: a merge by the paths that differ from
+# any parent, content read from the commit's own tree and its parents'.
+# "<floor>\t<key>\t<file>", nothing for none; returns 2 on a key that does not
+# compile. The policy is the current one (working and HEAD's .ant/config) and
+# the one each parent carried: a commit that narrows the keys is judged by the
+# keys it narrowed, so it cannot clear itself or the files it changed with it.
+commit_floor() {  # <sha>
+  local parents out rc=0 p po prc fo fp
+  parents="$(git -C "$ROOT" rev-list --parents -n 1 "$1" | cut -d' ' -f2-)"
+  [ "$parents" != "$(git -C "$ROOT" rev-parse "$1")" ] || parents=""
+  # A merge: every path that differs from any parent (-m), so one that takes an
+  # older side and drops a guard is judged; its parents' work is in the range too.
+  _ff=()
+  if [ "$(wc -w <<<"$parents")" -gt 1 ]; then
+    mapfile -d '' -t _ff < <(git -C "$ROOT" -c core.quotePath=false diff-tree -m --no-commit-id --name-only -r -z --no-renames "$1" | sort -zu)
+  else
+    mapfile -d '' -t _ff < <(git -C "$ROOT" -c core.quotePath=false diff-tree --no-commit-id --name-only -r -z --no-renames --root "$1")
+  fi
+  # shellcheck disable=SC2086  # the parents, one word each
+  out="$( [ "${#_ff[@]}" -eq 0 ] || printf '%s\0' "${_ff[@]}" | tier_floor "$1" $parents)" || rc=$?
+  [ "$rc" -lt 2 ] || { echo "$out"; return 2; }
+  fo=0; [ -z "$out" ] || fo="${out%%$'\t'*}"
+  for p in $parents; do
+    prc=0
+    # shellcheck disable=SC2086
+    po="$(floor_under "$(git -C "$ROOT" show "$p:.ant/config" 2>/dev/null)" "$1" $parents)" || prc=$?
+    [ "$prc" -lt 2 ] || { echo "$po"; return 2; }
+    fp=0; [ -z "$po" ] || fp="${po%%$'\t'*}"
+    if [ "$fp" -gt "$fo" ]; then out="$po"; fo="$fp"; fi
+  done
+  [ -z "$out" ] || echo "$out"
+  return 0
+}
+# S-commit-007 / S-hotfix-005: whether a commit's work needs a security review
+# -- "tier N" by its Evidence trailer or "floor N by <file>" -- printed, rc 0;
+# rc 1 when it does not; rc 2 when a floor key does not compile.
+needs_security() {  # <sha>
+  local body t fl f
+  body="$(git -C "$ROOT" log -1 --format=%B "$1")"
+  t="$(sed -n 's/^Evidence: PASS tier \([1234]\).*/\1/p' <<<"$body" | head -1)"
+  fl="$(commit_floor "$1")" || { echo "$fl"; return 2; }
+  f="${fl%%$'\t'*}"; [ -n "$f" ] || f=0
+  if [ "${t:-0}" -ge 3 ]; then echo "tier $t"; return 0; fi
+  if [ "$f" -ge 3 ]; then echo "floor $f by $(tr -d '[:cntrl:]' <<<"${fl##*$'\t'}")"; return 0; fi
+  return 1
+}
+# S-commit-008: a red commit is covered by its change's evidence commit when
+# it is not a merge, its subject says "(red)", every file it changed is one a
+# red commit may carry under its own .ant/config and its parent's (the rule
+# scripts/commit.sh applies to the working and HEAD's), the Change of its trailer
+# block names the change, and a commit on HEAD's first-parent
+# chain that descends from it carries the same Change and Evidence-security --
+# the review that saw its tests. Prints that commit's short sha.
+red_allow_ere() {  # <config text> -> the ERE of what a red commit may carry (scripts/commit.sh's rule)
+  local cfg="$1" v a d
+  v="$(sed -n 's/^red_paths=//p' <<<"$cfg" | head -1)"
+  [ -n "$v" ] || v="$(sed -n 's/^tests=//p' <<<"$cfg" | head -1)"
+  a="${v:-[Tt][Ee][Ss][Tt]|[Ss][Pp][Ee][Cc]}"
+  v="$(sed -n 's/^features=//p' <<<"$cfg" | head -1)"; for d in ${v:-specs/features}; do a="$a|^${d%/}/"; done
+  v="$(sed -n 's/^decisions=//p' <<<"$cfg" | head -1)"; for d in ${v:-specs/decisions}; do a="$a|^${d%/}/"; done
+  v="$(sed -n 's/^index=//p' <<<"$cfg" | head -1)"; a="$a|^${v:-specs/README.md}\$"
+  printf '%s' "$a"
+}
+red_covered() {  # <sha>
+  local body name c b parents p f
+  local -a eres=()
+  # A merge is never a red commit: it lists no files without -m, and it can
+  # bring in anything (round 2, fable).
+  parents="$(git -C "$ROOT" rev-list --parents -n 1 "$1" | cut -d' ' -f2-)"
+  [ "$parents" != "$(git -C "$ROOT" rev-parse "$1")" ] || parents=""
+  [ "$(wc -w <<<"$parents")" -le 1 ] || return 1
+  body="$(git -C "$ROOT" log -1 --format=%B "$1")"
+  grep -q '(red)' <<<"$(head -1 <<<"$body")" || return 1
+  grep -q '^Evidence: ' <<<"$body" && return 1
+  # The Change of git's trailer block, not a line anywhere in the body.
+  name="$(git -C "$ROOT" log -1 --format='%(trailers:key=Change,valueonly,unfold)' "$1" | sed '/^$/d' | tail -1)"
+  [ -n "$name" ] || return 1
+  # Each file passes under the commit's own .ant/config and its parent's: a red
+  # commit that widens red_paths cannot clear itself (as commit.sh reads the
+  # working and HEAD's config).
+  eres+=("$(red_allow_ere "$(git -C "$ROOT" show "$1:.ant/config" 2>/dev/null || true)")")
+  for p in $parents; do eres+=("$(red_allow_ere "$(git -C "$ROOT" show "$p:.ant/config" 2>/dev/null || true)")"); done
+  while IFS= read -r -d '' f; do
+    for b in "${eres[@]}"; do grep -zqE -- "$b" < <(printf '%s\0' "$f") || return 1; done
+  done < <(git -C "$ROOT" -c core.quotePath=false diff-tree --no-commit-id --name-only -r -z --no-renames --root "$1")
+  for c in $(git -C "$ROOT" rev-list --first-parent "$1..HEAD"); do
+    git -C "$ROOT" merge-base --is-ancestor "$1" "$c" || continue
+    b="$(git -C "$ROOT" log -1 --format=%B "$c")"
+    if grep -qxF "Change: $name" <<<"$b" && grep -q '^Evidence-security: ' <<<"$b"; then
+      git -C "$ROOT" rev-parse --short "$c"; return 0
+    fi
+  done
+  return 1
+}
+# Whether the hotfix ledger has an open, well-formed row for a commit.
+hotfix_open() {  # <full sha>
+  local hl; hl="$(logs_abs)/hotfix.tsv"
+  # Five fields, a UTC timestamp, a reason, "open": anything else exempts nothing.
+  [ -f "$hl" ] && awk -F'\t' -v s="$1" 'NF == 5 && $1 == s && $2 ~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z$/ && $3 ~ /[^[:space:]]/ && $5 == "open" { f = 1 } END { exit !f }' "$hl"
+}
+
+# The tier floor (S-evidence-011). scripts/commit.sh holds the same two
+# functions (the kit calls nothing from the plugin); a test runs both.
+# Whether a file's content matches: the working copy or HEAD's (the commit
+# being made: removing a guard keeps the floor), or -- for a past commit --
+# the revisions given (that commit and its parents). Arguments, never an
+# inherited variable: nothing outside can switch the content floor off.
+floor_holds() {  # <ere> <file> [rev...]
+  local r e="$1" f="$2"
+  shift 2
+  if [ "$#" -gt 0 ]; then
+    for r in "$@"; do
+      git -C "$ROOT" cat-file -e "$r:$f" 2>/dev/null &&
+        grep -qE -- "$e" <<<"$(git -C "$ROOT" show "$r:$f" 2>/dev/null)" && return 0
+    done
+    return 1
+  fi
+  { [ -f "$ROOT/$f" ] && grep -qE -- "$e" "$ROOT/$f" 2>/dev/null; } ||
+    { git -C "$ROOT" cat-file -e "HEAD:$f" 2>/dev/null &&
+      grep -qE -- "$e" <<<"$(git -C "$ROOT" show "HEAD:$f" 2>/dev/null)"; }
+}
+# floor_under <config text>: the floor of the files in _ff (NUL-free paths)
+# under that one config, whole: its own keys and its own content_scope (unset
+# = every file). Prints "<floor>\t<key>\t<file>", nothing for no floor; an ERE
+# that does not compile prints "! <key>" and returns 2.
+floor_under() {  # <config text> [rev...]
+  local cfg="$1" k ere t f sc rc
+  shift
+  local -a inscope=()
+  for k in tier4_paths tier4_content tier3_paths tier3_content content_scope; do
+    ere="$(sed -n "s/^$k=//p" <<<"$cfg" | head -1 | sed 's/[[:space:]]*$//')"
+    [ -n "$ere" ] || continue
+    rc=0; grep -qE -- "$ere" </dev/null 2>/dev/null || rc=$?
+    [ "$rc" -lt 2 ] || { echo "! $k"; return 2; }
+  done
+  [ "${#_ff[@]}" -gt 0 ] || return 0
+  sc="$(sed -n 's/^content_scope=//p' <<<"$cfg" | head -1 | sed 's/[[:space:]]*$//')"
+  if [ -n "$sc" ]; then
+    while IFS= read -r -d '' f; do inscope+=("$f"); done < <(printf '%s\0' "${_ff[@]}" | grep -zE -- "$sc")
+  else inscope=("${_ff[@]}"); fi
+  for t in 4 3; do
+    ere="$(sed -n "s/^tier${t}_paths=//p" <<<"$cfg" | head -1 | sed 's/[[:space:]]*$//')"
+    if [ -n "$ere" ]; then
+      f="$(printf '%s\0' "${_ff[@]}" | grep -zE -m 1 -- "$ere" | tr -d '\0')"
+      [ -z "$f" ] || { printf '%s\t%s\t%s\n' "$t" "tier${t}_paths" "$f"; return 0; }
+    fi
+    ere="$(sed -n "s/^tier${t}_content=//p" <<<"$cfg" | head -1 | sed 's/[[:space:]]*$//')"
+    [ -n "$ere" ] || continue
+    for f in ${inscope[@]+"${inscope[@]}"}; do
+      if floor_holds "$ere" "$f" "$@"; then
+        printf '%s\t%s\t%s\n' "$t" "tier${t}_content" "$f"; return 0
+      fi
+    done
+  done
+}
+# The floor of the files named on stdin (NUL-separated): computed under the
+# working .ant/config and under HEAD's, each whole, the higher one counts --
+# editing the file cannot lift the committed policy, and narrowing a scope
+# waits for the commit that does it.
+# shellcheck disable=SC2120  # scripts/commit.sh passes no revisions; lib.sh's commit_floor does
+tier_floor() {  # [rev...] -- files on stdin; revs: read content from those, not the tree
+  local w h rw=0 rh=0 fw=0 fh=0 f
+  _ff=()
+  while IFS= read -r -d '' f; do _ff+=("$f"); done
+  w="$(floor_under "$(cat "$ROOT/.ant/config" 2>/dev/null)" "$@")" || rw=$?
+  h="$(floor_under "$(git -C "$ROOT" show HEAD:.ant/config 2>/dev/null)" "$@")" || rh=$?
+  [ "$rw" -lt 2 ] || { echo "$w"; return 2; }
+  [ "$rh" -lt 2 ] || { echo "$h"; return 2; }
+  [ -z "$w" ] || fw="${w%%$'\t'*}"
+  [ -z "$h" ] || fh="${h%%$'\t'*}"
+  if [ "$fh" -gt "$fw" ]; then echo "$h"; elif [ -n "$w" ]; then echo "$w"; fi
+}
+# Whether the key is set at all (an empty value is a deliberate "off").
+# The environment a gate or an evidence layer runs in: an allow-list, never
+# the caller's whole environment -- MAKEFLAGS=i / GNUMAKEFLAGS=i made a failing
+# make gate pass, a `?=` make variable (or a command-line variable smuggled in
+# GNUMAKEFLAGS) could empty a recipe, BASH_ENV runs code first (retroactive
+# security review, 2026-10-27). gate_env= in .ant/config names more to keep.
+# PATH stays: it is how the gate finds its tools.
+gate_env_run() {  # <command...>
+  local v a=() keep
+  keep="PATH HOME USER LOGNAME LANG LC_ALL TERM TMPDIR $(conf gate_env)"
+  for v in $keep; do
+    case "$v" in *[!A-Za-z0-9_]*|MAKEFLAGS|GNUMAKEFLAGS|MFLAGS|MAKEFILES|MAKELEVEL|BASH_ENV|ENV) continue ;; esac
+    [ -z "${!v+x}" ] || a+=("$v=${!v}")
+  done
+  env -i "${a[@]}" "$@"
+}
+conf_has() { [ -f "$ROOT/.ant/config" ] && grep -q "^$1=" "$ROOT/.ant/config"; }
+# Set a key, replacing its first line or appending one.
+conf_set() {  # <key> <value>
+  local f="$ROOT/.ant/config" t
+  mkdir -p "$ROOT/.ant"; [ -f "$f" ] || : > "$f"
+  t="$(mktemp)"
+  # Through the environment, not -v: awk expands escapes in -v values, so a
+  # literal "\n" read back from .ant/config became a new line (a new key).
+  ANT_CONF_K="$1" ANT_CONF_V="$2" awk 'BEGIN { k = ENVIRON["ANT_CONF_K"]; v = ENVIRON["ANT_CONF_V"]; done = 0 }
+    index($0, k "=") == 1 { if (!done) { print k "=" v; done = 1 }; next }
+    { print } END { if (!done) print k "=" v }' "$f" > "$t" && cat "$t" > "$f"
+  rm -f "$t"
+}
+
+# Where a repo keeps its specs. Every path is a setting, so an existing repo
+# maps its own layout instead of moving files.
+features_dirs() { local v; v="$(conf features)"; printf '%s\n' ${v:-specs/features}; }
+decisions_dir() { local v; v="$(conf decisions)"; printf '%s\n' "${v:-specs/decisions}"; }
+evidence_dir()  { local v; v="$(conf evidence_dir)"; printf '%s\n' "${v:-specs/evidence}"; }
+index_path()    { if conf_has index; then conf index; else echo specs/README.md; fi; }
+# The one root every sink writes under, relative to ROOT unless absolute.
+logs_dir()      { local v; v="$(conf logs_dir)"; printf '%s\n' "${v:-.ant/work/logs}"; }
+logs_abs()      { local d; d="$(logs_dir)"; case "$d" in /*) echo "$d" ;; *) echo "$ROOT/$d" ;; esac; }
+# A model's vendor, for "a reviewer from another vendor". Families match by
+# prefix, so a versioned name (sonnet-4.5, gpt-6-astra) stays in its family. A
+# name not listed is its own vendor: a third vendor's reviewer is another vendor.
+model_vendor() {  # <model, lower case>
+  case "$1" in
+    fable*|opus*|sonnet*|haiku*|claude*) echo claude ;;
+    sol*|astra*|luna*|gpt*) echo openai ;;
+    gemini*) echo google ;;
+    *) echo "$1" ;;
+  esac
+}
+APPROVAL_DEFAULT=auto EVIDENCE_DEFAULT=trailer
+approval_mode() { local v; v="$(conf approval)"; printf '%s\n' "${v:-$APPROVAL_DEFAULT}"; }
+evidence_mode() { local v; v="$(conf evidence)"; printf '%s\n' "${v:-$EVIDENCE_DEFAULT}"; }
+
+# A feature spec is a .md file in a features directory that holds a
+# ```gherkin block; the rest are prose specs and are left alone.
+is_feature() { [ -f "$1" ] && grep -q '^```gherkin' "$1"; }
+feature_files() {
+  local d
+  for d in $(features_dirs); do
+    [ -d "$ROOT/$d" ] || continue
+    ( cd "$ROOT" && find "$d" -name '*.md' -type f ) | sort |
+      while IFS= read -r f; do is_feature "$ROOT/$f" && echo "$f"; done
+  done
+  return 0
+}
+
+# The scenarios and Must NOT items of one feature, read from a file or stdin
+# ("-"), as TAB-separated: kind (S|N) id line title text. id is "-" for an
+# untagged scenario. text is the whole block, so a change to any step shows.
+feature_scan() {
+  awk 'function flush() { if (cur != "") { printf "%s\t%s\t%d\t%s\t%s\n", kind, cur, at, title, text } cur = ""; text = "" }
+    /^```gherkin/ { inf = 1; next }
+    inf && /^```[[:space:]]*$/ { flush(); inf = 0; next }
+    inf {
+      line = $0; sub(/^[[:space:]]+/, "", line)
+      if (line ~ /^@/) {
+        flush(); tag = "-"
+        n = split(line, w, /[[:space:]]+/)
+        for (i = 1; i <= n; i++) if (w[i] ~ /^@S-/) tag = substr(w[i], 2)
+        pend = tag; pendat = NR; next
+      }
+      if (line ~ /^Scenario( Outline)?:/) {
+        flush(); kind = "S"; cur = (pend != "" ? pend : "-"); pend = ""
+        at = NR; title = line; sub(/^Scenario( Outline)?:[[:space:]]*/, "", title); text = line; next
+      }
+      if (line ~ /^(Feature|Background|Rule):/) { flush(); pend = ""; next }
+      if (cur != "") text = text " " line
+      next
+    }
+    /^## / { sec = $0 }
+    sec ~ /^## Must NOT/ && /^- / {
+      line = $0; id = "-"
+      if (match(line, /@N-[a-z0-9-]+-[0-9]+/)) id = substr(line, RSTART + 1, RLENGTH - 1)
+      t = line; sub(/^- /, "", t); sub(/@N-[a-z0-9-]+-[0-9]+[[:space:]]*/, "", t)
+      printf "N\t%s\t%d\t%s\t%s\n", id, NR, t, line
+    }' "$1"
+}
+
+# The Revisions lines of a feature (file or stdin "-"), in order.
+feature_revisions() {
+  awk '/^## / { r = ($0 ~ /^## Revisions/); next } r && /^- / { print }' "$1"
+}
+
+# Files that may name scenario ids: the `tests=` extended regex over tracked
+# and untracked (not ignored) paths, default any path saying test or spec --
+# minus the specs themselves, the decisions, the evidence and the index.
+test_files() {
+  local re skip d
+  re="$(conf tests)"; re="${re:-[Tt][Ee][Ss][Tt]|[Ss][Pp][Ee][Cc]}"
+  skip="^\.ant/"
+  for d in $(features_dirs) "$(decisions_dir)" "$(evidence_dir)"; do skip="$skip|^$d/"; done
+  [ -n "$(index_path)" ] && skip="$skip|^$(index_path)\$"
+  # A vendored copy of the kit (scripts/*.test.sh from `ant init`) tests
+  # ant-mode, not this repo: its tags are ant-mode's ids. Only the plugin's
+  # own copy, when the plugin lives in this repo, counts.
+  local home="${ANT_HOME#"$ROOT"/}"
+  ( cd "$ROOT" && git ls-files --cached --others --exclude-standard ) | sort -u |
+    grep -E -- "$re" | grep -vE -- "$skip" | while IFS= read -r f; do
+      case "$f" in "$home"/*) echo "$f"; continue ;; esac
+      grep -q 'Part of the ant-mode kit' "$ROOT/$f" 2>/dev/null || echo "$f"
+    done
+  return 0
+}
+
+# The ids a test file names: tags in a comment line (# // -- ; * /*), so a
+# fixture string that happens to hold a tag is not a reference.
+test_tags() {  # <file>
+  grep -E '^[[:space:]]*(#|//|--|;|\*|/\*)[[:space:]]*@[SN]-' "$1" 2>/dev/null |
+    grep -oE '@[SN]-[a-z0-9-]+-[0-9]{3,}' | sed 's/^@//' | sort -u
+  return 0
+}
+
+# Changed feature files since <base>: every .md in a features directory that
+# is a feature now or was one at <base>. The directories are the ones
+# features= names now AND the ones it named at <base>: a change that moves
+# specs and repoints features= must still see the files it moved away.
+base_features_dirs() {  # <base>
+  local v
+  v="$(git -C "$ROOT" show "$1:.ant/config" 2>/dev/null | sed -n 's/^features=//p' | head -1)"
+  printf '%s\n' ${v:-specs/features}
+}
+changed_features() {  # <base>
+  local d f
+  for d in $({ features_dirs; base_features_dirs "$1"; } | sort -u); do
+    ( cd "$ROOT" && { git diff --name-only "$1" -- "$d"; if [ -d "$d" ]; then git ls-files --others --exclude-standard -- "$d"; fi; } )
+  done | sort -u | while IFS= read -r f; do
+    case "$f" in *.md) ;; *) continue ;; esac
+    # A here-string, not `git show | grep -q`: a spec over the pipe buffer
+    # would SIGPIPE git when grep stops early, and read as "not a feature".
+    if is_feature "$ROOT/$f" || grep -q '^```gherkin' <<<"$(git -C "$ROOT" show "$1:$f" 2>/dev/null)"; then echo "$f"; fi
+  done
+}
+
+# The state of the working tree as a git tree id: HEAD plus every tracked and
+# untracked (not ignored) file as it is now. .ant/work/, logs_dir and the
+# evidence directory are left out: the run writes them, and a state that changes because it was measured
+# cannot say whether anything else changed.
+source_tree() {
+  local idx rc=0
+  idx="$(mktemp)"
+  if git -C "$ROOT" rev-parse -q --verify HEAD >/dev/null; then
+    GIT_INDEX_FILE="$idx" git -C "$ROOT" read-tree HEAD
+  else
+    GIT_INDEX_FILE="$idx" git -C "$ROOT" read-tree --empty
+  fi
+  # Add everything, then drop the run's own outputs from the index. An exclude
+  # pathspec cannot do it: naming an ignored path makes `git add` fail.
+  GIT_INDEX_FILE="$idx" git -C "$ROOT" add -A -- . || rc=$?
+  # logs_dir only when it is inside the repo (an absolute one is not in the tree).
+  local rel=""
+  case "$(logs_dir)" in /*) ;; *) rel="$(logs_dir)" ;; esac
+  [ "$rc" -eq 0 ] && { GIT_INDEX_FILE="$idx" git -C "$ROOT" rm -r -q --cached --ignore-unmatch -- \
+      .ant/work "$(evidence_dir)" ${rel:+"$rel"} >/dev/null || rc=$?; }
+  [ "$rc" -eq 0 ] && { GIT_INDEX_FILE="$idx" git -C "$ROOT" write-tree || rc=$?; }
+  rm -f "$idx"
+  return "$rc"
+}
+
+# The approved gauntlet's identity: the content hash of .ant/gauntlet.conf,
+# or "none" when the repo has none.
+gauntlet_hash() {
+  if [ -f "$ROOT/.ant/gauntlet.conf" ]; then git hash-object "$ROOT/.ant/gauntlet.conf"
+  else echo none; fi
+}
+
+# A work item's name: what goes under .ant/work/. No slashes, no dots.
+# Read by the subcommands that source this file.
+# shellcheck disable=SC2034
+NAME_ERE='^[a-z0-9][a-z0-9-]*$'

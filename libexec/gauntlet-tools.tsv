@@ -1,0 +1,91 @@
+# ecosystem	kind	...
+# The data `ant gauntlet suggest` prints from; references/gauntlet.md explains
+# each layer. Columns are TAB-separated:
+#   <eco>	marker	<file-name glob> ...         a tracked file with this name makes <eco> present in its directory
+#   <eco>	layer	<name>	<tier>	<command>	[<if>]
+# {dir} is the directory of the marker file, {manifest} the marker itself.
+# <if>: unsafe = only when the directory has Rust `unsafe`; file:<glob> = only when a tracked file
+#   in the marker's directory matches (the tool's own config); grep:<glob>:<ERE> = only when a
+#   tracked file under it matching <glob> has that code; any other glob = only when the marker matched it.
+# A coverage layer carries its threshold: `ant gauntlet lint` refuses one without.
+python	marker	pyproject.toml setup.py setup.cfg
+python	layer	tests	1	cd {dir} && pytest -q
+python	layer	lint	1	cd {dir} && ruff check . && ruff format --check .
+python	layer	types	2	cd {dir} && mypy .
+python	layer	coverage	2	cd {dir} && pytest -q --cov=. --cov-branch --cov-fail-under=90
+python	layer	deps	2	cd {dir} && pip-audit
+python	layer	mutants	3	cd {dir} && mutmut run
+javascript	marker	package.json
+javascript	layer	tests	1	cd {dir} && npx vitest run
+javascript	layer	types	1	cd {dir} && npx tsc --noEmit
+javascript	layer	lint	1	cd {dir} && npx eslint .
+javascript	layer	format	1	cd {dir} && npx prettier --check .	file:*prettier*
+javascript	layer	format	1	cd {dir} && npx biome ci .	file:biome.json*
+javascript	layer	coverage	2	cd {dir} && npx vitest run --coverage --coverage.thresholds.lines=90
+javascript	layer	deps	2	cd {dir} && npm audit --audit-level=high
+javascript	layer	mutants	3	cd {dir} && npx stryker run
+go	marker	go.mod
+go	layer	tests	1	cd {dir} && go test ./... -race
+go	layer	types	1	cd {dir} && go build ./...
+go	layer	lint	1	cd {dir} && go vet ./... && staticcheck ./...
+go	layer	format	1	cd {dir} && out="$(gofmt -l .)" && { [ -z "$out" ] || { echo "not gofmt-ed: $out"; exit 1; }; }
+go	layer	deps	2	cd {dir} && govulncheck ./...
+rust	marker	Cargo.toml
+rust	layer	tests	1	cargo test --manifest-path {manifest}
+rust	layer	types	1	cargo check --manifest-path {manifest} --all-targets
+rust	layer	lint	1	cargo fmt --manifest-path {manifest} --check && cargo clippy --manifest-path {manifest} --all-targets -- -D warnings
+rust	layer	coverage	2	cargo llvm-cov --manifest-path {manifest} --branch --fail-under-lines 90
+rust	layer	deps	2	cd {dir} && cargo deny check advisories
+rust	layer	licenses	2	cd {dir} && cargo deny check licenses bans sources	file:deny.toml
+rust	layer	mutants	3	cargo mutants --dir {dir}
+rust	layer	miri	3	cargo +nightly miri test --manifest-path {manifest}	unsafe
+rust	layer	asan	3	RUSTFLAGS=-Zsanitizer=address cargo +nightly test --manifest-path {manifest} --target "$(rustc -vV | sed -n 's/^host: //p')"	grep:*.rs:extern "C"
+java	marker	pom.xml build.gradle build.gradle.kts
+java	layer	tests	1	cd {dir} && ./mvnw test	pom.xml
+java	layer	lint	1	cd {dir} && ./mvnw checkstyle:check spotless:check	pom.xml
+java	layer	mutants	3	cd {dir} && ./mvnw test-compile org.pitest:pitest-maven:mutationCoverage	pom.xml
+java	layer	tests	1	cd {dir} && ./gradlew test	build.gradle*
+java	layer	lint	1	cd {dir} && ./gradlew check spotlessCheck	build.gradle*
+java	layer	mutants	3	cd {dir} && ./gradlew pitest	build.gradle*
+scala	marker	build.sbt
+scala	layer	tests	1	cd {dir} && sbt test
+scala	layer	lint	1	cd {dir} && sbt scalafmtCheckAll "scalafixAll --check"
+scala	layer	coverage	2	cd {dir} && sbt clean coverage test coverageReport  # threshold: coverageMinimumStmtTotal + coverageFailOnMinimum in build.sbt
+scala	layer	mutants	3	cd {dir} && sbt stryker
+sql	marker	dbt_project.yml .sqlfluff
+sql	layer	tests	1	cd {dir} && dbt test	dbt_project.yml
+sql	layer	lint	1	cd {dir} && sqlfluff lint .
+elisp	marker	Eask Cask
+elisp	layer	tests	1	cd {dir} && emacs -Q --batch -L . -l ert -l <test-file> -f ert-run-tests-batch-and-exit
+elisp	layer	compile	1	cd {dir} && emacs -Q --batch -L . --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile *.el
+c	marker	CMakeLists.txt meson.build
+c	layer	tests	1	rm -rf {dir}/build-ant && cmake -S {dir} -B {dir}/build-ant && cmake --build {dir}/build-ant && ctest --test-dir {dir}/build-ant --output-on-failure	CMakeLists.txt
+c	layer	tests	1	rm -rf {dir}/build-ant && meson setup {dir}/build-ant {dir} && meson test -C {dir}/build-ant	meson.build
+c	layer	lint	1	cppcheck --enable=warning,performance,portability --error-exitcode=1 --inline-suppr --quiet {dir}
+c	layer	format	1	cd {dir} && git ls-files -z -- '*.c' '*.h' '*.cc' '*.cpp' '*.hpp' | xargs -0 -r clang-format --dry-run --Werror	file:.clang-format
+c	layer	sanitize	2	rm -rf {dir}/build-asan && cmake -S {dir} -B {dir}/build-asan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS='-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer' -DCMAKE_CXX_FLAGS='-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer' -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined && cmake --build {dir}/build-asan && ctest --test-dir {dir}/build-asan --output-on-failure	CMakeLists.txt
+c	layer	sanitize	2	rm -rf {dir}/build-asan && meson setup {dir}/build-asan {dir} -Db_sanitize=address,undefined -Dc_args=-fno-sanitize-recover=all -Dcpp_args=-fno-sanitize-recover=all && meson test -C {dir}/build-asan	meson.build
+ruby	marker	Gemfile
+ruby	layer	tests	1	cd {dir} && bundle exec rspec	file:.rspec
+ruby	layer	minitest	1	cd {dir} && bundle exec rake test	file:test/test_helper.rb
+ruby	layer	lint	1	cd {dir} && bundle exec rubocop	file:.rubocop.yml
+ruby	layer	lint	1	cd {dir} && bundle exec standardrb	file:.standard.yml
+ruby	layer	types	2	cd {dir} && bundle exec srb tc	file:sorbet/config
+ruby	layer	types	2	cd {dir} && bundle exec steep check	file:Steepfile
+ruby	layer	deps	2	cd {dir} && bundle-audit check --update
+ruby	layer	zeitwerk	1	cd {dir} && bin/rails zeitwerk:check	file:bin/rails
+ruby	layer	brakeman	2	cd {dir} && bundle exec brakeman --quiet --no-pager	file:bin/rails
+ruby	layer	i18n	2	cd {dir} && bundle exec i18n-tasks missing	file:config/i18n-tasks.yml
+ruby	layer	mutants	3	cd {dir} && bundle exec mutant run	file:.mutant.yml
+php	marker	composer.json
+php	layer	tests	1	cd {dir} && vendor/bin/phpunit	file:phpunit.xml*
+php	layer	pest	1	cd {dir} && vendor/bin/pest	file:tests/Pest.php
+php	layer	types	1	cd {dir} && vendor/bin/phpstan analyse --no-progress	file:phpstan.neon*
+php	layer	psalm	1	cd {dir} && vendor/bin/psalm --no-progress	file:psalm.xml*
+php	layer	format	1	cd {dir} && vendor/bin/pint --test	file:artisan
+php	layer	cs-fixer	1	cd {dir} && vendor/bin/php-cs-fixer fix --dry-run --diff	file:.php-cs-fixer*.php
+php	layer	deps	2	cd {dir} && composer validate --strict && composer audit
+php	layer	container	1	cd {dir} && php bin/console lint:container && php bin/console lint:yaml config	file:bin/console
+php	layer	rector	2	cd {dir} && vendor/bin/rector process --dry-run	file:rector.php
+php	layer	mutants	3	cd {dir} && vendor/bin/infection --min-msi=80 --threads=max	file:infection.json*
+any	layer	secrets	2	gitleaks detect --no-banner

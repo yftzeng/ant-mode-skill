@@ -1,0 +1,18 @@
+# The guards of kit/scripts/mutants.sh. Each must make its own test red. Run
+# a copy, never the file being mutated:
+#   cp kit/scripts/mutants.sh "$TMP/m" && "$TMP/m" -f test/mutants/mutants-sh.list -- bash kit/scripts/mutants.test.sh
+@@ kit/scripts/mutants.sh
+- $(tail -1 "$T/baseline.log")"; exit 2
++ $(tail -1 "$T/baseline.log")"; exit 0
+- [ "$c" = 1 ] ||
++ [ "$c" -ge 0 ] ||
+- [ "$new" != "$old" ] ||
++ true ||
+- trap on_signal INT TERM
++ trap - INT TERM
+- 0) echo "  SURVIVED
++ 0|1) echo "  SURVIVED
+- run_tests "$T/after.log" "$@" ||
++ true ||
+- *) say_error "the suite is red before any mutant
++ *) : "the suite is red before any mutant

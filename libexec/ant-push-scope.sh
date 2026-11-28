@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# ant push-scope [<upstream>] -- what a push would carry, and which of those
+# commits no green gate ever cleared.
+#
+# A push carries the branch, not "my commits": in a shared working tree another
+# session's commits are on it too, and a commit made after the last green gate
+# was never checked. scripts/commit.sh writes <logs_dir>/ant/last-gate on every green
+# commit; a commit that is not an ancestor of that one is flagged.
+#
+# A commit whose spec was approved by no one (trailer "Spec-approval: auto",
+# approval=auto) is named too, with the command that shows its spec diff:
+# with auto approval this is where a human reviews the spec, after the fact.
+# It does not change the verdict. Nor does a Floor-override or
+# Evidence-tier-override trailer, which is named and counted the same way.
+set -uo pipefail
+# shellcheck source=./lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+cd "$ROOT" || exit 2
+
+# Not "${1:-@{u}}": the "}" of @{u} ends the expansion early, so a named
+# upstream became "<name>}" and never resolved.
+# -v prints every commit in full; by default a commit with nothing to say is
+# its short sha and subject (S-commit-007).
+verbose="" up=""
+for a in "$@"; do case "$a" in -v) verbose=1 ;; *) up="$a" ;; esac; done
+[ -n "$up" ] || up='@{u}'
+if ! git rev-parse -q --verify "$up" >/dev/null; then
+  branch="$(git symbolic-ref -q --short HEAD || true)"
+  if [ -n "$branch" ] && git rev-parse -q --verify "origin/$branch" >/dev/null; then up="origin/$branch"
+  else echo "ant push-scope: no upstream for this branch -- name one" >&2; exit 2; fi
+fi
+
+gate="" lg="$(logs_abs)/ant/last-gate"
+[ -f "$lg" ] && gate="$(sed -n 's/^commit //p' "$lg")"
+if [ -n "$gate" ] && ! git cat-file -e "$gate^{commit}" 2>/dev/null; then gate=""; fi
+[ -n "$gate" ] || echo "  (no record of a green gate in ${lg#"$ROOT"/} -- every commit is unchecked)"
+
+fdirs="$(features_dirs | tr '\n' ' ' | sed 's/ $//')"
+total=0 flagged=0 unreviewed=0 overridden=0 nosec=0
+while IFS= read -r c; do
+  [ -n "$c" ] || continue
+  total=$((total + 1))
+  line="$(git log -1 --format='%h %cI %an  %s' "$c")"
+  note=""
+  # A here-string: `git log | grep -q` under pipefail can SIGPIPE the writer.
+  if grep -q '^Spec-approval: auto' <<<"$(git log -1 --format=%B "$c")"; then
+    note="  -- spec approved by no one; review: git show $(git rev-parse --short "$c") -- $fdirs"
+    unreviewed=$((unreviewed + 1))
+  fi
+  # A floor the author went below (S-commit-006): named, so the reason is read
+  # before it leaves, the way an auto-approved spec is.
+  ov="$(git log -1 --format=%B "$c" | sed -n 's/^Floor-override: /floor override: /p; s/^Evidence-tier-override: /tier override: /p' | paste -sd ';' -)"
+  if [ -n "$ov" ]; then note="$note  -- $ov"; overridden=$((overridden + 1)); fi
+  # S-commit-007: tier 3-4 work, by its trailer or by its files' floor, leaves
+  # with a security review: its own Evidence-security, or a recorded one.
+  need_rc=0; why="$(needs_security "$c")" || need_rc=$?
+  [ "$need_rc" -lt 2 ] || { echo "ant push-scope: ${why#! } in .ant/config does not compile" >&2; exit 2; }
+  cov_rc=0
+  if [ "$need_rc" -eq 0 ] && ! grep -q '^Evidence-security: ' <<<"$(git log -1 --format=%B "$c")"; then
+    cov_rc=0; security_covered "$c" || cov_rc=$?
+    [ "$cov_rc" -lt 2 ] || { echo "ant push-scope: .ant/security-reviewed.tsv cannot be read at HEAD -- an error, not \"no review\"" >&2; exit 2; }
+  fi
+  # S-commit-008: a red commit is covered by its change's evidence commit.
+  if [ "$cov_rc" -eq 1 ] && by="$(red_covered "$c")"; then
+    cov_rc=0; note="$note  -- red: covered by $by"
+  fi
+  # S-evidence-017: a fix no reviewer saw is named, like an override.
+  uvf="$(sed -n 's/^Evidence-unverified: //p' <<<"$(git log -1 --format=%B "$c")" | head -1)"
+  [ -z "$uvf" ] || note="$note  -- unverified fix: $(tr -d '[:cntrl:]' <<<"$uvf")"
+  if [ "$cov_rc" -eq 1 ]; then
+    if hotfix_open "$c"; then
+      note="$note  -- hotfix: security review owed at ant hotfix clear ($why)"
+    else
+      note="$note  -- no security review ($why; record one in .ant/security-reviewed.tsv)"; nosec=$((nosec + 1))
+    fi
+  fi
+  if [ -n "$gate" ] && git merge-base --is-ancestor "$c" "$gate"; then
+    # Every commit gets a line -- another session's commit too; one
+    # with nothing to say is its short sha and subject unless -v.
+    if [ -n "$note$verbose" ]; then echo "  ✓ $line$note"
+    else echo "  ✓ $(git log -1 --format='%h %s' "$c")"; fi
+  else
+    echo "  ✗ $line  -- after the last green gate$note"; flagged=$((flagged + 1))
+  fi
+done < <(git rev-list --reverse "$up..HEAD")
+
+# Open hotfixes ride along with a push until a full gate pays them back.
+hl="$(logs_abs)/hotfix.tsv"
+if [ -f "$hl" ]; then
+  awk -F'\t' '$5 == "open" { printf "  ! hotfix %s open since %s: %s\n", substr($1, 1, 7), $2, $3 }' "$hl"
+fi
+[ "$unreviewed" -eq 0 ] || echo "  $unreviewed commit(s) carry a spec approved by no one -- read their spec diffs before pushing"
+[ "$overridden" -eq 0 ] || echo "  $overridden commit(s) carry a floor or tier override -- read each reason before pushing"
+if [ "$nosec" -gt 0 ]; then
+  if [ "$flagged" -eq 0 ]; then g="all $total cleared by the last green gate"; else g="$flagged of $total not cleared by the last green gate"; fi
+  echo "ant push-scope: FAILED ($nosec commit(s) of tier 3-4 work carry no security review -- review them with a lens and record it in .ant/security-reviewed.tsv; $g)"
+  exit 1
+fi
+if [ "$flagged" -eq 0 ]; then
+  echo "ant push-scope: OK ($total commit(s) ahead of $up, all cleared by the last green gate)"
+else
+  echo "ant push-scope: $flagged of $total commit(s) ahead of $up not cleared by the last green gate -- check each before pushing"
+  exit 1
+fi

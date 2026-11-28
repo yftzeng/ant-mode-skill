@@ -1,0 +1,128 @@
+# Feature: the commit carries the change
+
+`scripts/commit.sh --change <name>` commits the named paths on a green gate and appends what has to be shared: the approval, the scenarios, the verdict, the decisions. It reads the files ant wrote; the kit needs no plugin.
+
+```gherkin
+Feature: the commit carries the change
+  @S-commit-001
+  Scenario: trailers
+    When  scripts/commit.sh --change one -m "feat: s1" -- <paths>
+    Then  the message ends with Change, Spec-approval, Spec-scenarios, Evidence, Evidence-not-run and Decision trailers, and the subject is unchanged
+  @S-commit-002
+  Scenario: what --change refuses
+    Then  nothing is committed for: no or drifted approval; no PASS EVIDENCE; a named path changed since the EVIDENCE run (paths not named do not count); a changed feature not among the paths; no new Revisions line; a Revisions line naming no decision; a removed scenario not recorded; a D-id not in the commit; the report not among the paths with evidence=commit; --red
+  @S-commit-003
+  Scenario: auto approvals are reviewed before push
+    Given commits ahead of upstream carrying "Spec-approval: auto"
+    When  ant push-scope
+    Then  each is named "spec approved by no one" with the git show command for its spec diff
+  @S-commit-004
+  Scenario: text inside the report cannot speak for it
+    Given an EVIDENCE whose last line is "verdict: FAILED ..." and whose notes or review quote "verdict: PASS ..." and a not-run table row
+    Then  --change refuses: the verdict is the report's last line, and Evidence-not-run trailers come from the layer table only
+    And   a tier 3 or 4 review leaves "Evidence-review: <reviewers> (author <model>)" as a trailer, and its usage line "Evidence-review-usage: <usage>"
+  @S-commit-005
+  Scenario: a gate the EVIDENCE already ran on this tree is not run again
+    Given .ant/config has gate_covered_by=<layers> (one or more, space-separated) and change one has a PASS EVIDENCE whose layer table shows each of them "pass"
+    When  scripts/commit.sh --change one commits a tree (HEAD plus the named paths) equal to the EVIDENCE's source tree
+    Then  it does not run the gate, prints "commit.sh: gate covered by EVIDENCE layer <layers> on this tree", and commits
+    And   with a different tree, no gate_covered_by, any of those layers not "pass" (not run, skipped, substituted), or a gate named by --gate (S-commit-010), it runs the gate as before
+    And   only the report's first layer table counts: a table quoted in the notes cannot cover the gate
+  @S-commit-006
+  Scenario: the commit's own files decide its floor
+    Given .ant/config (working or HEAD's) has tier4_paths / tier3_paths / tier4_content / tier3_content and a named path matches one
+    When  scripts/commit.sh --change one commits them with an EVIDENCE whose tier is below that floor and that has no "- tier override:" line
+    Then  nothing is committed: "<change>: EVIDENCE tier 2 is below the floor 4 set by <file> -- rerun ant evidence"
+    And   with the override line it commits, carrying the Evidence-tier-override trailer
+    And   without --change (plain or --red), a file with a floor of 3 or more, checked again on the tree actually committed, is refused ("needs --change"), unless --floor-because "<why>" (one line, with a message), which leaves "Floor-override: <floor> (<file>): <why>"
+    And   a --red commit carries only files matching red_paths= (else tests=, else the plugin's default), feature specs, the spec index and decision records -- under the working .ant/config and HEAD's both, so an uncommitted edit cannot widen it; anything else is refused, with no override
+    And   the floor checked again after the gate must equal the one checked before, for --change as for plain commits, or nothing is committed
+    And   an Evidence-tier-override trailer leaves only when the file it names is among the commit's files
+    And   an override line counts only when the floor it names is at least the floor computed now and the file it names is among the commit's files
+    And   ant push-scope names every commit ahead that carries Floor-override or Evidence-tier-override, and counts them
+  @S-commit-007
+  Scenario: a push carries no tier 3-4 commit without a security review
+    Given commits ahead of upstream
+    When  ant push-scope
+    Then  each commit whose "Evidence: PASS tier N" is 3 or 4, or whose files have a floor of 3 or more under the current .ant/config or the one its parent carried (a commit that narrows the floor keys is judged by the keys it narrowed) -- a merge judged by the paths it changed against any parent (a merge that drops a guard by taking an older side is named), content keys read from the commit's own tree and its parents' -- and that has no Evidence-security trailer, is named "-- no security review" and the verdict says FAILED, after the gate summary
+    And   such a commit is covered when .ant/security-reviewed.tsv at HEAD has a line whose first field is its sha and the commit that added it -- the newest on the first-parent chain whose ledger lists the sha while its first parent's does not -- carries Evidence-security -- how a review of commits made before the rule is recorded; a line removed and re-added belongs to whoever re-added it; the sha is the full 40 characters; a ledger git cannot read is an error, not "not covered"; a ledger holding a NUL byte covers nothing
+    And   push-scope lists every commit, one line each: a commit with a note (no security review, a floor or tier override, a spec approved by no one, a hotfix, an unverified fix, a credited red commit) in full, any other as its short sha and subject (another session's commit is still seen); -v prints every line in full; the counts and the verdict are the same either way
+    And   a commit with an open row in the hotfix ledger is not refused here: its review is owed when it is cleared (S-hotfix-005); a closed or malformed row (not five fields, no timestamp, no reason) exempts nothing
+  @S-commit-008
+  Scenario: a red commit is covered by its change's evidence
+    Given scripts/commit.sh --red --change <name>, which carries "Change: <name>" and nothing else of the change (no evidence exists yet)
+    When  ant push-scope
+    Then  that commit needs no security review of its own when it is not a merge, its subject says "(red)", every file it changed is one a red commit may carry (red_paths=, else tests=) under its own .ant/config and under its parent's, the Change is read from git's trailer block, and a commit on HEAD's first-parent chain that descends from it carries "Change: <name>" and Evidence-security; it is then listed with "-- red: covered by <sha>"; until then it is named like any other
+  @S-commit-009
+  Scenario: a red commit is red where it can be run
+    Given .ant/config (working or HEAD's) sets red_run= to an ERE, e.g. red_run=\.test\.sh$
+    When  scripts/commit.sh --red commits a file that matches it
+    Then  that file is run with bash from the repo root, in the gate's allow-listed environment (S-evidence-015), stdin closed, before anything is committed; a name starting with a dash is a file, not an option
+    And   a named file that changes while its test runs (a test rewriting itself to `exit 0`, at once or from a background job, up to the tree the hook binds) commits nothing: "a named file changed while its test ran"
+    And   when it exits 0 nothing is committed: "commit.sh --red: <file> passes -- a failing-test commit has to fail"
+    And   when every such file exits non-zero the commit lands as before; red_run= unset in both configs runs nothing
+    And   a --red commit removes no file (a rename is a removal; a symlink, dangling or not, is not), red_run= or not: "commit.sh --red: <file> is removed -- a failing-test commit adds or changes tests"
+    And   a test the gate runs (a *.test.sh under ops-lint) cannot leave weakened through a red commit; a test that fails for the wrong reason, or detects that it is being checked, still can (judgment, review)
+  @S-commit-010
+  Scenario: the gate is chosen on the command line, not by the environment
+    When  scripts/commit.sh --gate "<cmd>" commits
+    Then  <cmd> is the gate in place of gate= in .ant/config, and the command that ran it shows it, as --no-verify shows a skipped hook
+    And   a green --gate commit writes no last-gate record, so ant push-scope names it as it names a --no-verify commit
+    And   with COMMIT_GATE set in the environment, to anything (empty included), nothing is committed and no gate runs: "commit.sh: COMMIT_GATE is not read -- name the gate with --gate"
+  @S-commit-011
+  Scenario: the gate is read from the committed .ant/config
+    Given HEAD has an .ant/config
+    And   the working .ant/config sets gate=, gate_covered_by=, gate_env=, secret_scan= or secret_scan_found_rc= other than HEAD's
+    When  scripts/commit.sh commits without --gate
+    Then  nothing is added, scanned or committed and no gate runs: "commit.sh: .ant/config has an uncommitted <key>= ..." naming the key
+    And   gate= and gate_covered_by= may differ when --gate "<cmd>" names the gate (S-commit-010); gate_env=, secret_scan= and secret_scan_found_rc= only when .ant/config is one of the named paths, so the commit carries the change that decides it
+    And   with no .ant/config in HEAD (a repo not yet set up) the working one is read as before
+  @S-commit-012
+  Scenario: the caller's shell cannot rewrite commit.sh
+    Given the caller exported a function named like a command commit.sh calls (git, env, sed) or set BASH_ENV
+    When  scripts/commit.sh, executed directly, commits on a red gate
+    Then  nothing is committed: its first line starts `bash -p`, which imports no function and reads no BASH_ENV, SHELLOPTS or BASHOPTS
+    And   run as `bash scripts/commit.sh` it starts itself again under `bash -p`, best effort only: that outer bash has already read BASH_ENV and the caller's functions
+    And   with GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_COMMON_DIR, GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT, GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, GIT_EXEC_PATH, LD_PRELOAD, LD_LIBRARY_PATH, LD_AUDIT, DYLD_INSERT_LIBRARIES or DYLD_LIBRARY_PATH set, nothing is committed and no gate runs: "commit.sh: <name> is set -- ..."
+    And   the secret scan reads a text diff (no textconv, no binary or -diff attribute, from the repository root) whatever .gitattributes or git config say, with no replace ref, and runs in the gate's allow-listed environment: no BASH_ENV and no exported function reaches it (a scanner that needs more, such as DOCKER_HOST, names it in gate_env=)
+```
+
+## Must NOT
+- @N-commit-001 commit.sh without --change behaves exactly as before in a repo whose .ant/config (working or HEAD's) sets no tier floor key
+- @N-commit-002 the vendored kit reads files only; it calls nothing from the plugin
+- @N-commit-003 the caller's environment does not change what the gate checks: the gate runs in the allow-listed environment of S-evidence-015 (--gate, named on the command line, is the one deliberate override; an exported COMMIT_GATE is refused (S-commit-010); an uncommitted gate key is refused (S-commit-011); exported functions, BASH_ENV and git's location variables do not reach commit.sh itself (S-commit-012); PATH and HOME are kept, so the tools on PATH and the caller's own git config are trusted; the gate runs the working tree, so an uncommitted edit to the gate's own files is still unseen -- backlog P4)
+
+## Revisions
+- 2026-10-18 · created from the approved bdd-workflow SPEC (folding gauntlet-hardening and spec-lifecycle) · decision: none -- recorded before ant-mode-skill
+- 2026-10-21 · +S-commit-004 · decision: none -- recorded before ant-mode-skill
+- 2026-10-23 · ~S-commit-004 · decision: none -- tier 4 reviews leave the trailer too, and it names the author
+- 2026-10-23 · ~S-commit-004 · decision: none -- the review's usage travels with the commit
+- 2026-10-26 · +S-commit-005 · decision: none -- with --change, the gate ran on the tree the EVIDENCE's ci layer had just checked (ruff + ops-lint again, about 7 min per commit); reused only when the committed tree is that tree, so nothing the gate would see is unseen
+- 2026-10-26 · ~S-commit-005 · decision: none -- make ci does not run docs-lint (the docs layer does), so one layer cannot cover make precommit; every named layer must pass
+- 2026-10-26 · ~S-commit-005 · decision: none -- tier 3 review (astra): a layer table quoted in the notes could stand in for the real one, and a gate named by COMMIT_GATE was skipped although the layers cover only the repo's gate
+- 2026-10-26 · +S-commit-006 · decision: none -- tier 4 review (fable): ant evidence sees the working tree, the commit sees its named paths; the floor is enforced on the files that actually leave
+- 2026-10-26 · ~S-commit-006 · decision: none -- tier 4 review round 2 (fable): a plain or --red commit carried a floored file with no tier, after which ant evidence (which reads only uncommitted work) saw nothing
+- 2026-10-26 · ~S-commit-006 · decision: none -- tier 4 review round 3 (astra, fable): --red skipped the floor and tests= admits production .rs and *spec* files; the floor was checked before the gate and not on the committed tree; red commits carry the spec index; overrides left unread before push; an override for a lower floor was reused
+- 2026-10-26 · ~N-commit-001 · decision: none -- the floor (S-commit-006) applies to plain and --red commits too, so "exactly as before" now holds where no floor is set; a repo that sets one opted into the check
+- 2026-10-26 · ~S-commit-006 · decision: none -- tier 4 review round 4 (astra, fable): tests= is the scenario-tag filter and admits production .rs and *spec* files, so red commits get red_paths=; the allow-list widened with the working config; a floor that rose or appeared during the gate left a stale trailer or none; the override trailer could name a file another session left uncommitted
+- 2026-10-26 · ~S-commit-006 · decision: none -- tier 4 review round 5 (astra, fable): an override for a file the commit does not carry still counted; a floor that dropped to none, or a floor key added, during the gate escaped the recheck
+- 2026-10-26 · +S-commit-007 · decision: none -- operator (2026-10-26): before every push, check that tier 3-4 work had a security review; hotfixes ship first and are reviewed after (option C)
+- 2026-10-27 · ~S-commit-007 · decision: none -- tier 4 review (astra, fable): merges listed no paths; content floors read today's files; git log -S credited a removal; any ledger row exempted a commit
+- 2026-10-27 · ~S-commit-007 · decision: none -- tier 4 review round 2 (astra, fable): diff-tree -c missed a merge that took an older side; the revisions to read were an inheritable variable; coverage rested on git blame and the operator's blame config; a ledger row with empty fields exempted
+- 2026-10-27 · ~S-commit-007 · decision: none -- tier 4 review round 3 (astra, fable): git log -p shows no merge diff and walks by date, and a NUL byte made the ledger binary, so an older review was borrowed; the adder is now read from content on the first-parent chain
+- 2026-10-27 · ~S-commit-007 · decision: none -- retroactive security review (opus): a commit that narrowed .ant/config's floor keys under --floor-because was judged by the narrowed keys it carried, so it and the floored file it changed left with no review
+- 2026-10-27 · +N-commit-003 · decision: none -- retroactive security review round 2 (opus): an exported MAKEFLAGS=i made make ignore every failing recipe, so a red make precommit committed
+- 2026-10-27 · ~N-commit-003 · decision: none -- round 3 (fable, opus): GNUMAKEFLAGS, a `?=` make variable and BASH_ENV reached the gate too; the gate's environment is an allow-list (S-evidence-015)
+- 2026-10-27 · ~S-commit-007 +S-commit-008 · decision: none -- a red commit that touches a floored test (scripts/_* is tier 3 since 66eeadddf) needed a ledger entry and a second evidence run each time (pipefail-grep-q, 2026-10-27); push-scope printed all 60 commits
+- 2026-10-27 · ~S-commit-007 ~S-commit-008 · decision: none -- review round 1 (fable, opus, opus lens): a red commit was credited by its Change line alone (any commit, any files, an evidence commit that never saw it); quiet output hid another session's commits
+- 2026-10-27 · ~S-commit-008 · decision: none -- review round 2 (fable): a merge named (red) listed no files and passed the allow-list; a red commit that widened red_paths in its own .ant/config cleared itself
+- 2026-10-29 · +S-commit-009 · decision: none -- backlog P3: red_paths admits every *.test.sh, so a gate's own test changed to `exit 0` left as (red) and every later green ran one check fewer; nothing checked that a red commit's tests fail. Run only what the repo names (red_run=), since pytest and node tests need their own runner; removing a test is refused outright
+- 2026-10-29 · ~S-commit-009 · decision: none -- tier 4 review r1 (sonnet, opus lens): a test reading stdin ate the file list and hid the files after it; a test could rewrite itself to exit 0 after failing; a leading-dash name was a bash option; a dangling symlink read as a removal
+- 2026-10-29 · ~S-commit-009 · decision: none -- tier 4 review r2 (opus lens): a background job rewriting the test after the first tree check landed; the check is made on the tree the hook's mark binds
+- 2026-10-29 · +S-commit-010 ~S-commit-005 ~N-commit-003 · decision: none -- backlog P3 (fable, 2026-10-27, same class as MAKEFLAGS): `export COMMIT_GATE=true` replaced the gate on every later commit, unseen in the command; the override moves to --gate, which the command shows, and an exported COMMIT_GATE is refused rather than ignored so a shell that still sets it learns why
+- 2026-10-29 · ~S-commit-010 · decision: none -- tier 4 review r1 (opus lens): a green --gate commit wrote last-gate, so push-scope counted it as gated though the repo's gate never ran
+- 2026-10-29 · +S-commit-011 +S-commit-012 ~N-commit-003 · decision: none -- backlog P3 x2 (opus, S-commit-010 review r1): an uncommitted gate=true decided every later commit unseen, as COMMIT_GATE did, so the gate keys are read only when they match HEAD's or --gate names the gate; an exported function or BASH_ENV ran before line 1 and a red gate committed, so the shebang starts bash -p (an env -i re-exec was rejected: it runs after BASH_ENV has already run, and would drop the variables gate_env= keeps)
+- 2026-10-29 · ~S-commit-011 ~S-commit-012 · decision: none -- tier 4 review r1 (sonnet; opus security lens): with --gate an uncommitted secret_scan= turned the scan off unseen; LD_PRELOAD loaded into commit.sh's own env and committed on a red gate; a textconv driver (.git/info/attributes + git config) hid a secret from the scan; a function named exec, or BASH_ENV doing `set -p`, defeats the `bash scripts/commit.sh` restart, which no script can prevent, so only direct execution is promised
+- 2026-10-29 · ~S-commit-012 ~N-commit-003 · decision: none -- tier 4 review r2 (sonnet; opus security lens): a -diff or binary attribute still hid a file from the scan, and BASH_ENV or an exported grep reached the scanner (it ran outside the gate's environment), so a secret committed; a replace ref could show the checks another tree; the new pipe into grep -q was the pipefail-into-grep -q shape
+- 2026-10-29 · ~S-commit-012 · decision: none -- tier 4 review r3 (opus lens): GIT_NO_REPLACE_OBJECTS was exported but the allow-list dropped it, so a replace ref still showed a scanner that reads blobs (git cat-file) clean bytes; it is now set inside the gate's environment
+- 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests

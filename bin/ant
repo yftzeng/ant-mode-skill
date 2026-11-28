@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# ant -- the scripts behind the ant-mode skill. Every subcommand's last line is
+# its verdict, and its exit status is the verdict's.
+#
+#   ant init [--force]                      vendor the kit into this repo's scripts/, install the hook
+#   ant doctor                              kit drift, hook, config, platform probe
+#   ant spec find|new-feature|next-id|lint|index  feature specs: reuse first, ids, tests, decisions
+#   ant change new|approve|status <name>    one requirement or bug: its base and its approval
+#   ant approval [auto|human]               is spec approval a human step (default auto)
+#   ant evidence-mode [trailer|commit]      where EVIDENCE goes (default trailer)
+#   ant evidence <name> --tier 1|2|3|4 [--because "<why>"]
+#                                           lint and run .ant/gauntlet.conf, write EVIDENCE.md
+#   ant gauntlet lint|suggest               layers that cannot fail | candidate layers for this repo
+#   ant setup --author <model> | --show | --set <key>=<value>   the settings a person decides, one question each
+#   ant review setup|plan --author <model>  which models review each tier | who to spawn for one change
+#   ant review usage <model> --codex-json <f>|--tokens <n>   one reviewer's usage line for review.md
+#   ant stale <fix-string> [--deployed <sha>]   fixed? deployed?
+#   ant post-deploy [--expect <sha>]        the deployed commit is the one shipped, and post_deploy passes
+#   ant push-scope [<upstream>]             commits ahead that no green gate cleared
+#   ant hotfix start "<reason>" | clear <sha> | status   an emergency fix: declared, recorded, paid back
+#   ant upstream lint | status [--strict]   adapted references: recorded at which upstream commit, moved since?
+#   ant record new lesson|decision <title>  | ant record lint
+#   ant record sync | archive L-<n>         keep a split lessons record's index and archive in step
+#   ant usage report|check|ack|pause|resume|statusline-tap   token usage; the guard that alerts on spikes; the human pause
+#   ant claude-batch --name <job> --budget-calls N --budget-tokens T -- <prompt>   one lean, budgeted claude -p call
+#   ant brief                               the brief a fresh sub-agent starts from (stdout), with the repo's .ant/brief.md
+#
+# Needs bash 3.2+, git and POSIX tools; ant usage also needs python3.
+set -uo pipefail
+ANT_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export ANT_HOME
+
+usage() { sed -n '/^#   ant /p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; }
+
+cmd="${1:-}"
+case "$cmd" in
+  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|upstream|usage|claude-batch|brief)
+    shift
+    exec bash "$ANT_HOME/libexec/ant-$cmd.sh" "$@" ;;
+  approval|evidence-mode)
+    exec bash "$ANT_HOME/libexec/ant-switch.sh" "$@" ;;
+  -h|--help|help) usage; exit 0 ;;
+  "") usage; exit 2 ;;
+  *) echo "ant: unknown subcommand '$cmd'" >&2; usage; exit 2 ;;
+esac

@@ -1,0 +1,28 @@
+# The guards added for runtime-dirs (2026-10-18). Each must make one of the
+# suites red:
+#   kit/scripts/mutants.sh -f test/mutants/runtime.list -- bash -c 'bash test/runtime.test.sh && bash test/workflow.test.sh && bash test/ant.test.sh'
+@@ kit/scripts/lib-job-output.sh
+- d="${d:-.ant/work/logs}"
++ d="${d:-logs}"
+- [ -f "$1/.ant/config" ] && d="$(sed -n 's/^logs_dir=//p' "$1/.ant/config" | head -1)"
++ :
+@@ kit/scripts/commit.sh
+- LOGS="${LOGS:-.ant/work/logs}";
++ LOGS="${LOGS:-logs}";
+@@ libexec/lib.sh
+- "${v:-.ant/work/logs}"
++ "${v:-logs}"
+@@ libexec/ant-init.sh
+- [ "$(cat .ant/work/.gitignore 2>/dev/null)" = "*" ] || {
++ true || {
+@@ libexec/ant-doctor.sh
+- if git check-ignore -q "$ld/x"; then
++ if true; then
+@@ libexec/ant-spec.sh
+- dir="${into:-$(features_dirs | head -1)}"
++ dir="$(features_dirs | head -1)"
+- features_dirs | grep -qx -- "$into" ||
++ true ||
+@@ libexec/ant-push-scope.sh
+- up="${1:-}"; [ -n "$up" ] || up='@{u}'
++ up="${1:-@{u}}"

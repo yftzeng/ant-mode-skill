@@ -1,0 +1,157 @@
+# Feature: evidence per old-coder's report
+
+`ant evidence <change> --tier N` writes the report from one fresh run: layers, scenario to test mapping, the three kinds of layer not run, honest notes.
+
+```gherkin
+Feature: evidence per old-coder's report
+  @S-evidence-001
+  Scenario: scenarios map to tests
+    Then  every scenario added or changed since base is listed with the test files naming it; UNMAPPED fails the run; the ids added, changed and removed are listed
+  @S-evidence-002
+  Scenario: a layer not run says which kind
+    Given skip lines "<layer> n-a|unavailable|substituted <reason>"
+    Then  they are listed under N-A, UNAVAILABLE and SUBSTITUTED; any other kind or no reason fails
+  @S-evidence-003
+  Scenario: notes the script cannot know
+    Then  .ant/work/<change>/notes.md is the Honest notes section, or it says none written
+  @S-evidence-004
+  Scenario: where the report goes is a switch, trailer by default
+    Given ant evidence-mode commit
+    Then  the report is also written to specs/evidence/<date>-<change>.md and is not part of the source state it describes
+  @S-evidence-005
+  Scenario: a moved or renamed feature keeps its scenarios
+    Given a feature moved to another features directory, its scenarios unchanged
+    When  ant evidence
+    Then  "- scenarios: none": ids are compared across every changed feature, not file by file
+  @S-evidence-006
+  Scenario: a tier 3 run needs a reviewer other than the author
+    Given --tier 3
+    Then  .ant/work/<change>/review.md must name the author in "- author: <model>" and list "- reviewer: <model>" lines naming at least one model other than the author (keys and models case-insensitive, CR stripped), and the four buckets Act on, Consider, Noted, Dismissed; no author, no reviewer but the author, or a missing bucket fails the run
+    And   the review is a row of the layer table naming its reviewers and the author ("reviewed: fable, sonnet (author opus)"), and the file is quoted ("> ") under "## Review", so no line of it reads as part of the report
+    And   tier 1 and 2 runs need no review, and their reports carry none
+  @S-evidence-007
+  Scenario: a review not done says which kind
+    Given a skip line "review n-a|unavailable|substituted <reason>"
+    Then  it is a row of the layer table with its kind and reason, counted as not run, listed under that kind, and review.md is not copied; no reason fails
+  @S-evidence-008
+  Scenario: a tier 4 run needs a reviewer, from another vendor if it can
+    Given --tier 4, for a change across a trust boundary (authentication, authorisation, money, tenant isolation, secrets, audit integrity, personal data)
+    Then  review.md must list at least one model other than the author, as at tier 3; one from a vendor other than the author's is recommended, and without one the run passes with a warning (families match by prefix -- Claude: fable*, opus*, sonnet*, haiku*, claude*; OpenAI: sol*, astra*, luna*, gpt*; Google: gemini*; any other name is its own vendor)
+    And   every layer of tier 4 or below runs, and the review row reads "| review | 4 |"
+  @S-evidence-009
+  Scenario: no other vendor at hand says so
+    Given --tier 4 with no reviewer from another vendor -- a same-vendor reviewer other than the author, or the author's self review when no other model can be reached
+    Then  the run passes with a warning; "- cross-vendor: unavailable <reason>", when given, is counted as not run and listed under UNAVAILABLE, and the line without a reason fails
+  @S-evidence-010
+  Scenario: the review's usage is reported, never required
+    Given reviewer lines in review.md that may end in "· usage: <text>" (what ant review usage prints)
+    Then  the run prints and the report carries "- review usage: astra US$0.82; fable 232,289 tok", each reviewer's usage up to its first " (", "unknown" for a reviewer without one
+    And   a missing usage never fails the run: it is visibility, not a gate
+  @S-evidence-011
+  Scenario: a tier below what the changed files demand is refused
+    Given .ant/config has tier4_paths=<ERE> and tier3_paths=<ERE>, and a file not yet committed (changed against HEAD, either end of a rename, or untracked) matches tier4_paths; the floor is computed under the working .ant/config and under HEAD's, each whole (its own keys and content_scope), and the higher one counts
+    When  ant evidence <name> --tier 2
+    Then  nothing runs and it fails: "tier 2 is below the floor 4 set by <file> (tier4_paths) -- run --tier 4, or --because \"<why>\""
+    And   with --because "<why>" (one line, not empty) it runs; the report says "- tier override: 2 below floor 4 (<file>): <why>", the verdict says "tier override 2<4", and scripts/commit.sh --change carries "Evidence-tier-override: 2 below floor 4 (<file>): <why>"
+    And   the report and the output name the floor and the file that set it ("- tier floor: 4 by <file>"); with neither key there is no floor
+    And   tier4_content=<ERE> / tier3_content=<ERE> set the floor by what a changed file holds -- its working copy or HEAD's, so removing a guard call keeps the floor -- for files matching content_scope=<ERE> when it is set, so prose and tests that name a guard set none
+    And   paths are read unquoted and NUL-separated: a non-ASCII name, a space or a newline in a path is matched like any other
+    And   an ERE that does not compile, content_scope included, fails the run instead of matching nothing
+  @S-evidence-012
+  Scenario: a layer the repo marks unskippable cannot be skipped
+    Given .ant/config has unskippable=<layer>... (separated by spaces, tabs or commas) and .ant/work/<change>/skip has a line for one of them (n-a, unavailable or substituted), "review" included
+    When  ant evidence runs at a tier where that layer is required
+    Then  it fails naming the layer as unskippable; at a tier where the layer is not required it reads "not required" as before
+    And   the names come from the working .ant/config and HEAD's both, so deleting the line before committing does not lift it; only the working names are checked against the working gauntlet, so renaming a layer is not refused for HEAD's old name
+    And   a name in unskippable that is not literally a layer of .ant/gauntlet.conf or "review" fails the run (names are compared as strings, not patterns)
+  @S-evidence-013
+  Scenario: with no model besides the author, the author reviews in a fresh context, once
+    Given review.md's header (the lines before its first "## ") has "- reviewer: <author> (self, fresh context)" -- the author's model run as a new agent that sees only the diff and the prompt
+    Then  it counts as one reviewer, never more than one and never another vendor; the row reads "reviewed: astra, opus (self) (author opus)" and its usage is reported like any reviewer's
+    And   a tier 3 run passes with it alone; a tier 4 run with it alone passes with a warning too (S-evidence-009)
+    And   a reviewer line naming the author without "(self, fresh context)" is not counted, as before; a "(self" line naming a model other than the author fails
+  @S-evidence-014
+  Scenario: a tier 3-4 review says which security lens it used
+    Given --tier 3 or 4
+    Then  review.md's header has "- security: <tool>[, <tool>] -- classes: <what was checked>" naming security-audit (the Cloudflare skill) and/or security-review (Claude Code's /security-review checklist, which any reviewer can apply), and "- security: unavailable security-audit <reason>" when that skill is not installed
+    And   the lens is run by the author's model in a fresh context: the header says "- security by: <author> (fresh context)" -- "(fresh context" directly after the model -- and a lens run by any other model, or not said, fails
+    And   tier 3 needs security-audit named, or security-review named and security-audit unavailable; tier 4 needs both named, or security-review named and security-audit unavailable; security-review cannot be unavailable; a tool both named and unavailable, a line without at least one substantive class (not none, n/a, -), an unknown tool, or an unavailable line without a reason fails; keys, words and tool names are read case-insensitively and never expanded as patterns
+    And   the row reads "| security | <tier> | review.md | checked: <tools> (classes: ...) |", an unavailable security-audit is a not-run row, and scripts/commit.sh --change carries "Evidence-security: <tools> (classes: ...)"; backslashes and "|" in classes or a reason are removed before they reach the table, so no text in review.md can add or end a row
+    And   reviewer, author, cross-vendor and security lines are read from the header only: text under the four buckets -- quoted findings, examples -- declares nothing, and a declaration found only there is named as such in the failure
+    And   every class listed must name something checked ("none, n/a" or "none -- see above" fail); a reviewer line is a self line only when "(self" follows the model directly; a failure message never carries review.md text into a row
+    And   when the review itself is skipped (review n-a|unavailable|substituted), the security lens is a not-run row too, "security | <tier> | review.md | <kind>: review not run"
+  @S-evidence-016
+  Scenario: a review has a round floor, not a cap
+    Given --tier 3 or 4
+    Then  review.md's header says "- rounds: <n>" (1 to 999); a missing, non-numeric or out-of-range count fails, and so does a count followed by anything, such as the retired "-- over the cap: <reason>"; there is no cap: the token budget is the ceiling
+    And   the tier's minimum (review_rounds_min_tier<N>=, default two at tier 3 and three at tier 4) binds only while the last round led to a fix: a round that led to no behavioural fix ends the review early (converged), judged by the unverified-fixes line, not by severity, so fewer rounds with "- unverified fixes: none" pass quietly
+    And   fewer rounds than the minimum with an unverified fix passes with a warning, a row "| rounds | <tier> | review.md | under the minimum (<n> < <min>): fixes after the last round were not re-reviewed |" and an Evidence-rounds trailer
+  @S-evidence-017
+  Scenario: a fix made after the last round is declared unverified
+    Given --tier 3 or 4
+    Then  review.md's header says "- unverified fixes: none" or "- unverified fixes: <what>": the behavioural fixes made after the last review round, which no reviewer saw (old-coder's rule; a fix to a description or a mapping is not one)
+    And   anything but none is a row "| unverified fixes | <tier> | review.md | unverified: <what> |", printed as a warning, and leaves as an Evidence-unverified trailer that ant push-scope names; a missing line fails
+  @S-evidence-015
+  Scenario: a layer runs in an allow-listed environment
+    When  ant evidence runs a layer (and scripts/commit.sh its gate, ant hotfix clear its full gate)
+    Then  the command sees only PATH, HOME, USER, LOGNAME, LANG, LC_ALL, TERM, TMPDIR and the names .ant/config's gate_env= lists, never MAKEFLAGS, GNUMAKEFLAGS, MFLAGS, MAKEFILES, MAKELEVEL, BASH_ENV or ENV whatever gate_env= says
+    And   so no variable exported in the caller's shell changes what a layer or the gate checks: MAKEFLAGS=i made a failing make layer pass, and commit.sh --change then reused that evidence instead of running its gate
+  @S-evidence-022
+  Scenario: a bad review fails before any layer runs
+    Given --tier 3 or 4 and a review.md (or review skip line) that the review checks refuse
+    Then  ant evidence fails with "ant evidence: FAILED (<reason>; nothing ran)" before it runs any layer of .ant/gauntlet.conf, so a record that needs no layer's result never costs a make ci run to find
+    And   a review the checks accept changes nothing: the layers run and the report's rows are the same as before
+  @S-evidence-023
+  Scenario: the spec index is written before the source state is read
+    Given a feature file changed and the spec index was not regenerated
+    When  ant evidence runs
+    Then  it writes the index first, so the specs layer does not fail on a generated file
+    And   the source tree it records holds the regenerated index
+  @S-evidence-024
+  Scenario: earlier runs on the same source tree are counted
+    Given ant evidence ran before on this change and the source tree is the same (the operator reran it after a red layer judged flaky, or stopped it)
+    When  ant evidence runs again
+    Then  the report's header says "- reruns: <n> earlier run(s) on this source tree, <s>s in all: <time> <s>s <layer> red (<k> red lines); <time> <s>s <layer> interrupted; <time> <s>s pass", and the run prints it: counts, layer names, results and times only, cut to 500 characters ("…" when cut)
+    And   the red lines themselves are listed only under "## Earlier runs on this source tree" in the report ("- <time> <layer> red: <lines>"): the first three distinct lines of the red layer's log that start (after leading space and terminal escape sequences) with ✗, FAIL, ERROR or "not ok", each cut to 120 characters (characters, not bytes, whatever the locale; "…" when cut), "+<k> more" when there were more
+    And   scripts/commit.sh --change carries the header's line as "Evidence-reruns: <same text>", so no log text -- a password in a DSN, a key in a failure summary -- leaves in a commit message, which no secret scan reads; a "- reruns:" line in the notes below the header leaves no trailer
+    And   no control character (tab and CR become a space; BEL, BS, \v, \f, ESC and so OSC 52 and cursor sequences are removed), no C1 control (U+0080-009F) and no character that reorders, hides or breaks a line (U+061C, U+200B-200F, U+2028-202E, U+2066-2069, U+FEFF) reaches the report or the terminal from a log, review.md or a skip line
+    And   with ant evidence-mode commit the committed copy (specs/evidence/<date>-<change>.md) keeps the "- reruns:" line and leaves out the red lines' section, saying where they stay
+    And   a layer stopped by Ctrl-C, or a HUP, QUIT or TERM sent to the run alone (a closed terminal, a dropped ssh, kill, timeout), is stopped at once with its whole process group (TERM, then KILL after 5 s) and recorded as interrupted, with its seconds so far; the run exits 129, 130, 131 or 143
+    And   a run on another source tree reports no reruns; the first run on a tree has no "- reruns:" line; only the latest five runs are listed, the older ones counted
+    And   every layer that ran is appended to .ant/work/<change>/runs.tsv (tree, run, layer, pass, FAIL or interrupted, rc, seconds, red line count, red lines), which no later report overwrites; it is read back cleaned again (any character of a layer name outside [A-Za-z0-9._-] becomes "_", so "make ci" reads "make_ci" and a CJK name a run of "_"; times and numbers to digits), because a layer can write to it: the line is advisory, reported by the layers themselves, not a vouched record
+    And   known limits: the tier is not part of the rerun key (a tier 2 and a tier 4 run on one tree count as reruns of each other); two runs of one change at once count each other as reruns; runs.tsv is never pruned (one short row per layer run); a row written before the red-line count column (7 columns) reads as no red lines; cut() counts characters by skipping UTF-8 continuation bytes in an awk run under LC_ALL=C, checked with gawk only (BSD and one-true-awk untested); a layer runs in a background process group, so one that opens /dev/tty can stop on SIGTTIN or SIGTTOU (its stdin is /dev/null); a layer child that starts its own session or process group, or a container started through docker exec or docker run, survives the group kill; a signal that lands between starting a layer and recording its pid finds no pid and leaves that layer running (one statement wide)
+```
+
+## Revisions
+- 2026-10-18 · created from the approved bdd-workflow SPEC (folding gauntlet-hardening and spec-lifecycle) · decision: none -- recorded before ant-mode-skill
+- 2026-10-18 · +S-evidence-005 · decision: none -- recorded before ant-mode-skill
+- 2026-10-21 · +S-evidence-006 +S-evidence-007 · decision: none -- recorded before ant-mode-skill
+- 2026-10-21 · ~S-evidence-006 ~S-evidence-007 · decision: none -- recorded before ant-mode-skill
+- 2026-10-23 · ~S-evidence-006 +S-evidence-008 +S-evidence-009 · decision: none -- the author no longer counts as its own reviewer; tier 4 for trust boundaries, per the reviewer-by-tier design the user approved
+- 2026-10-23 · ~S-evidence-008 · tier 3 review (fable, sonnet) · decision: none -- vendor families match by prefix (sonnet-4.5 is Claude)
+- 2026-10-23 · +S-evidence-010 · decision: none -- each reviewer's usage per tier task, reported with the evidence
+- 2026-10-24 · ~S-evidence-008 · decision: none -- gemini and gemini-3.1-pro were two vendors; Gemini joins review setup as Google
+- 2026-10-26 · +S-evidence-011 +S-evidence-012 · decision: none -- the tier was the author's word alone: a change to an authorisation file could run at tier 2, and a tier 3 run substituted make ci with a narrower check and passed (agent-principal-active, 2026-10-24); the operator asked that a wrong tier be corrected (2026-10-26)
+- 2026-10-26 · ~S-evidence-011 ~S-evidence-012 · decision: none -- tier 4 review (astra, fable): the floor read only the working .ant/config, so a change could empty it; base..worktree counted other sessions' commits on a shared trunk; a rename hid the protected path; a bad ERE matched nothing; unskippable missed tabs, commas, misspellings and the review skip
+- 2026-10-26 · ~S-evidence-011 · decision: none -- the operator chose two levels (callers of a guard at tier 3, deciding files at tier 4); about 108 files call a guard, and a typed list of them misses the next one (L-067), so the floor can also be set by content
+- 2026-10-26 · ~S-evidence-011 ~S-evidence-012 · decision: none -- tier 4 review round 2 (astra, fable): removing a guard call removed the floor; content keys matched lessons, the backlog and test strings; quoted non-ASCII paths and SIGPIPE on HEAD copies escaped the check; an unskippable name was read as a pattern
+- 2026-10-26 · ~S-evidence-011 · decision: none -- tier 4 review round 3 (astra, fable): a working content_scope narrowed HEAD's unset (all-files) scope in the union; each config is now evaluated whole; a scope that does not compile failed open
+- 2026-10-26 · ~S-evidence-012 · decision: none -- tier 4 review round 4 (fable): unskippable was read from the working config only
+- 2026-10-26 · ~S-evidence-012 · decision: none -- tier 4 review round 5 (fable): HEAD's names were checked against the working gauntlet, so renaming an unskippable layer could never produce EVIDENCE
+- 2026-10-26 · +S-evidence-013 +S-evidence-014 · decision: none -- operator (2026-10-26): reviewers besides the author by default, the author in a fresh context when none is available; security-audit (Cloudflare) and /security-review used by tier (3: one, 4: both)
+- 2026-10-26 · ~S-evidence-013 ~S-evidence-014 · decision: none -- tier 4 review (astra, fable): a quoted self line or security example in the findings counted; a self line could name another model; classes: none passed; review.md text reached the table through printf %b; both lenses could be unavailable although security-review is a checklist any reviewer applies
+- 2026-10-26 · ~S-evidence-013 ~S-evidence-014 · decision: none -- tier 4 review round 2 (astra, fable): failure text reached a row; several none-words passed as classes; any "(self" substring made a self line; a skipped review left no security accounting
+- 2026-10-27 · +S-evidence-015 · decision: none -- retroactive security review round 3 (fable, opus): layers and gates ran in the caller's environment; MAKEFLAGS / GNUMAKEFLAGS / a `?=` make variable / BASH_ENV changed what they checked; an allow-list replaces naming variables one round at a time
+- 2026-10-27 · ~S-evidence-014 +S-evidence-016 · decision: none -- operator (2026-10-27): the security lens is one author-model pass, tier 3 security-audit first; round caps (B1 ran five tier-4 rounds, the last two mostly low and nit)
+- 2026-10-27 · ~S-evidence-013 · decision: none -- operator (2026-10-27): tier 4 with no model besides the author passes like tier 3, warned, instead of failing
+- 2026-10-27 · ~S-evidence-008 ~S-evidence-009 ~S-evidence-013 ~S-evidence-014 ~S-evidence-016 +S-evidence-017 · decision: none -- operator (2026-10-27), after comparing pstack's interrogate (four reviewers, no round cap, a review gate that stays closed) and old-coder (no second model, a two-round cap, a fix after the last round declared unverified): tier 3 one reviewer besides the author (any model), tier 4 one from another vendor, each with one author-run security lens; one round by default (tier 3 up to 2, tier 4 up to 3 recommended); old-coder's unverified-fix rule; review_off removed
+- 2026-10-27 · ~S-evidence-008 ~S-evidence-009 ~S-evidence-013 · decision: none -- operator (2026-10-27): at tier 4 a reviewer from another vendor is a recommendation, not a requirement; the default is as tier 3 (author opus: sonnet will do)
+- 2026-10-27 · ~S-evidence-016 · decision: none -- operator (2026-10-27): a recommended maximum of rounds became a minimum (tier 3 two, tier 4 three), because with one round every fix is unverified; it binds only while a round led to a fix, under it is a warning, and the cap is gone (the token budget is the ceiling)
+- 2026-10-27 · ~S-evidence-016 · decision: none -- tier 4 review round 1 (fable): the retired "-- over the cap:" suffix was accepted silently; convergence is what the unverified-fixes line says, which the plan and reference worded as severity
+- 2026-11-19 · +S-evidence-022 · decision: none -- operator (2026-11-19): a review.md missing two lines was found only after a green make ci (631 s), then the whole run went again; the review is checked first, the verdict unchanged. Reusing layer results across runs (option B) deliberately not done
+- 2026-11-19 · +S-evidence-023 · decision: none -- an operator: three evidence runs in one day failed their specs layer on a stale index (a generated file), each restarting a 15-minute make ci; the index is now written before the source state is read instead of checked after
+- 2026-11-24 · +S-evidence-024 · decision: none -- an operator (backlog P1, 2026-11-19): a flaky test in the ci layer cost an extra make ci (about 12 minutes) each time evidence was rerun on the same source state, and nothing recorded how many reruns, which test was red or how long each took; 2026-11-24 two flakes cost two extra runs. Recorded per change in runs.tsv and reported with the trailer; reusing layer results across runs (S-evidence-022 option B) still deliberately not done
+- 2026-11-24 · ~S-evidence-024 · decision: none -- tier 4 review round 1 (sonnet; opus security lens): red log lines went into the commit trailer, which no secret scan reads (a DSN password and an AWS key in a pytest summary would have been committed) -- they now stay in the local report; control characters, OSC sequences and bidi overrides reached the report and the terminal; runs.tsv was read back raw and unbounded; a Ctrl-C mid-layer left the run looking like a fast pass; 120 was cut in bytes under LC_ALL=C
+- 2026-11-24 · ~S-evidence-024 · decision: none -- tier 4 review round 2 (sonnet; opus security lens): round 1 made TERM wait for the running layer (kill and timeout no longer stopped a make ci); the evidence=commit copy committed the red lines; C1, LRM/RLM, ALM, zero-width and line-separator characters passed cell; layer names are mapped to "_", not dropped
+- 2026-11-24 · ~S-evidence-024 · decision: none -- tier 4 review round 3 (sonnet; opus security lens): HUP and QUIT ended the run and left the layer, now in its own process group, running; a signal in the fork window could stop a stale group
+- 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests

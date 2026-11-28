@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# SessionStart: print the routing instruction, the ant command's path, and --
+# inside a repo that vendored the kit -- one line when that copy is behind.
+# Must never fail the session: every path exits 0, and nothing reads stdin.
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cat "$HERE/hooks/routing.md" 2>/dev/null
+echo "ant command: $HERE/bin/ant (run \`$HERE/bin/ant help\`)"
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+# S-review-setup-019: this hook also runs on compaction, and a long session can
+# carry a skill text from an older plugin through every compaction; the
+# configured reviewers are restated from the config itself each time.
+# It parses the config with plan's own reader (lib.sh review_tier_models: the
+# first key, lower-cased, models ant review knows), so the line can neither name
+# a reviewer plan will not run nor carry the repo's free text into the context.
+# A subshell: lib.sh exits on its own errors, and the session must not.
+if [ -f "$root/.ant/config" ]; then
+  ( cd "$root" && . "$HERE/libexec/lib.sh" 2>/dev/null || exit 0
+    rv() { local v; v="$(review_tier_models "$1" 2>/dev/null)"; printf '%s' "${v:-defaults}" | sed 's/,/, /g'; }
+    printf 'reviewers (.ant/config): tier 3 = %s; tier 4 = %s -- run exactly these (ant review plan); a skill text remembered from earlier in this session may be older\n' "$(rv 3)" "$(rv 4)"
+  ) 2>/dev/null
+fi
+have="$(cat "$root/.ant/kit-version" 2>/dev/null)" || exit 0
+want="$(cat "$HERE/VERSION" 2>/dev/null)"
+[ -n "$have" ] && [ "$have" != "$want" ] \
+  && echo "This repo vendors ant kit $have; the plugin is $want -- run \`$HERE/bin/ant doctor\`, then \`ant init --force\` if you mean to upgrade."
+exit 0

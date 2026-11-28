@@ -1,0 +1,77 @@
+# Mutants for ant post-deploy (spec post-deploy).
+# Run: kit/scripts/mutants.sh -f test/mutants/post-deploy.list -- bash test/post-deploy.test.sh
+
+# a mismatched deploy still runs the check
+@@ libexec/ant-post-deploy.sh
+- [ "$have" = "$want" ] ||
++ true ||
+
+# an empty deployed_sha_cmd is accepted
+@@ libexec/ant-post-deploy.sh
+- [ -n "$cmd" ] || fail "no deployed_sha_cmd=
++ true || fail "no deployed_sha_cmd=
+
+# an unreadable answer after the wait is accepted
+@@ libexec/ant-post-deploy.sh
+- [ -n "$have" ] || fail "$why"
++ [ -n "$have" ] || { echo "ant post-deploy: PASS (deployed ?; post_deploy rc=0)"; exit 0; }
+
+# no post_deploy is a pass
+@@ libexec/ant-post-deploy.sh
+- [ -n "$check" ] || fail "no post_deploy=
++ [ -n "$check" ] || { echo "ant post-deploy: PASS (deployed ${have:0:7}; post_deploy rc=0)"; exit 0; }; fail "no post_deploy=
+
+# the check's failure is ignored
+@@ libexec/ant-post-deploy.sh
+- if [ "$rc" -ne 0 ]; then
++ if false; then
+
+# EXPECT_SHA is not passed
+@@ libexec/ant-post-deploy.sh
+- EXPECT_SHA="$want" bash -c "$check" > "$log" 2>&1
++ bash -c "$check" > "$log" 2>&1
+
+# --expect is ignored
+@@ libexec/ant-post-deploy.sh
+-     --expect) [ -n "${2:-}" ] || fail "--expect needs a commit"; expect="$2"; shift 2 ;;
++     --expect) shift 2 ;;
+
+# doctor calls an empty post_deploy filled
+@@ libexec/ant-doctor.sh
+- if [ -n "$(conf post_deploy)" ]; then
++ if true; then
+
+# a ref name passes as a commit id
+@@ libexec/ant-post-deploy.sh
+-   elif ! [[ "$got" =~ ^[0-9a-f]{7,40}$ ]]; then why=
++   elif false; then why=
+
+# an empty read inside the wait fails at once
+@@ libexec/ant-post-deploy.sh
+-   if [ -z "$got" ]; then why="deployed_sha_cmd printed nothing
++   if [ -z "$got" ]; then fail "deployed_sha_cmd printed nothing"; why="deployed_sha_cmd printed nothing
+
+# only the tail of a failing check is shown
+@@ libexec/ant-post-deploy.sh
+-   { grep -E '✗|FAIL|ERROR' "$log" | head -n 20; tail -n 1 "$log"; } | sed 's/^/    /'
++   tail -n 10 "$log" | sed 's/^/    /'
+
+# a stray argument is ignored
+@@ libexec/ant-post-deploy.sh
+-     *) fail "unknown argument '$1'
++     *) shift; continue; fail "unknown argument '$1'
+
+# deployed_wait is ignored
+@@ libexec/ant-post-deploy.sh
+-   [ $((SECONDS - start)) -lt "$wait_s" ] || break
++   break
+
+# the check's last line is not printed
+@@ libexec/ant-post-deploy.sh
+- echo "    $(tail -n 1 "$log")"
++ :
+
+# ant stale takes a ref name as the deployed commit
+@@ libexec/ant-stale.sh
+- if ! [[ "$deployed" =~ ^[0-9a-f]{7,40}$ ]]; then
++ if false; then

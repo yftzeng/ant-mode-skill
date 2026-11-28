@@ -1,0 +1,43 @@
+# The usage guard's fork rule (2026-11-25, S-usage-guard-036..038, N-usage-guard-004).
+# Each must make test/usage.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/fork.list -- bash test/usage.test.sh
+@@ libexec/ant-usage.py
+- if tool not in ("Agent", "Task") or not isinstance(ti.get("subagent_type"), str) \
++ if tool not in ("Agent",) or not isinstance(ti.get("subagent_type"), str) \
+- or ti["subagent_type"].strip().lower() != "fork":
++ or ti["subagent_type"].strip() != "fork":
+- if ctx <= limit or cfg["usage_fork"] == "off":
++ if ctx < 0 or cfg["usage_fork"] == "off":
+- if ctx <= limit or cfg["usage_fork"] == "off":
++ if ctx <= limit:
+- if len(reason) >= FORK_REASON_MIN:
++ if m:
+- FORK_OK = re.compile(r"^[ \t]*ant-fork-ok:
++ FORK_OK = re.compile(r"ant-fork-ok:
+- append_capped(fork_path(),
++ (fork_path(),
+- log_error("check/fork record", e)
++ pass
+- if "fork" in acked:
++ if False:
+- elif cfg["usage_fork"] == "warn":
++ elif False:
+- denies.append(f"ant usage guard: fork refused -- {text}")
++ warns.append(f"ant usage guard: fork refused -- {text}")
+- if rfork in FORK_LEVELS and FORK_LEVELS.index(rfork) > FORK_LEVELS.index(fork):
++ if rfork in FORK_LEVELS:
+- if rfork in FORK_LEVELS and FORK_LEVELS.index(rfork) > FORK_LEVELS.index(fork):
++ if False:
+- fork = fork if fork in FORK_LEVELS else "deny"
++ fork = fork if fork in FORK_LEVELS else "off"
+- "usage_fork_ctx": 100000,
++ "usage_fork_ctx": 200000,
+- ACK_RULES = ("burn", "account", "batch", "context", "lean", "fork")
++ ACK_RULES = ("burn", "account", "batch", "context", "lean")
+- if forks:
++ if False:
+- short = (f" The prompt's ant-fork-ok line
++ short = ("" if True else f" The prompt's ant-fork-ok line
+# Not listed: `st is None or not sess.get("have")` -> `st is None`. Without a
+# transcript the state's last_ctx is 0, so the ctx <= limit branch allows the
+# call anyway: the mutant is equivalent by construction.

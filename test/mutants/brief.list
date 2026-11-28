@@ -1,0 +1,22 @@
+# ant brief and ant init's .ant/brief.md template (2026-11-25, S-usage-guard-039).
+# Each must make test/brief.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/brief.list -- bash test/brief.test.sh
+@@ bin/ant
+- hotfix|upstream|usage|claude-batch|brief)
++ hotfix|upstream|usage|claude-batch)
+@@ libexec/ant-brief.sh
+- cat "$own"
++ :
+- [ -z "$(tail -c 1 "$own")" ] || echo
++ true || echo
+- if [ -f "$own" ]; then echo "ant brief: OK
++ if false; then echo "ant brief: OK
+- tier 3 = $(rv 3); tier 4 = $(rv 4)
++ tier 3 = $(rv 4); tier 4 = $(rv 3)
+- printf '%s' "${v:-defaults}"
++ printf '%s' "${v:-}"
+@@ libexec/ant-init.sh
+- if [ ! -f .ant/brief.md ]; then
++ if true; then
+- cat > .ant/brief.md <<'B'
++ cat > /dev/null <<'B'

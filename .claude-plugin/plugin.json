@@ -1,0 +1,12 @@
+{
+  "name": "ant-mode",
+  "version": "0.9.3",
+  "description": "Evidence-first engineering: versioned Gherkin feature specs, a gauntlet run in one fresh pass, and scripts that make the wrong way impossible instead of discouraged.",
+  "author": {
+    "name": "Yi-Feng Tzeng",
+    "url": "https://github.com/yftzeng"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/yftzeng/ant-mode-skill",
+  "repository": "https://github.com/yftzeng/ant-mode-skill"
+}

@@ -1,0 +1,48 @@
+# The guards ant evidence, ant spec and ant gauntlet added on 2026-10-18 for
+# gauntlet-hardening. Each must make test/ant.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/libexec.list -- bash test/ant.test.sh
+@@ libexec/ant-evidence.sh
+- elif [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ] || [ "$rc" -gt 128 ]; then
++ elif false; then
+- elif ! grep -qE -- "$want" "$logs/$l_name.log"; then
++ elif false; then
+- if [ -n "$changed_manifests" ] && [ "$deps_seen" -eq 0 ]; then
++ if false; then
+- [ -n "$changed_manifests" ] && required=
++ false && required=
+- if ! bash "$ANT_HOME/libexec/ant-gauntlet.sh" lint; then
++ if false; then
+- bash -c "$l_cmd" < /dev/null >
++ bash -c "$l_cmd" >
+- while IFS='|' read -r l_name l_tier l_expect l_cmd || [ -n "$l_name" ]; do
++ while IFS='|' read -r l_name l_tier l_expect l_cmd; do
+# Not listed: the `recorded -ne expected` audit. It is a backstop for a loop
+# that loses layers; with stdin closed and the last line read, no input
+# reaches it, so its mutant would survive by construction.
+# (ant init no longer edits .gitignore; its self-ignoring work dir is in runtime.list)
+@@ libexec/ant-change.sh
+- if ! grep -q '^gauntlet ' "$dir/approval"; then
++ if false; then
+- echo "gauntlet $(gauntlet_hash)"
++ echo "gauntlet none"
+- if [ "$(grep '^gauntlet ' <<<"$now")" != "$(grep '^gauntlet ' <<<"$was")" ]; then
++ if false; then
+@@ libexec/ant-gauntlet.sh
+- [ -z "$hit" ] || bad
++ true || bad
+- grep -qiE -- "$THRESHOLD" <<< "$l_cmd" ||
++ grep -qiE -- "$THRESHOLD" <<< "$l_cmd" &&
+- l_name="(no name)"; bad "a layer without a name
++ l_name="(no name)"; : "a layer without a name
+- case " $seen " in *" $l_name "*) bad
++ case " $seen " in *" NOT-A-LAYER "*) bad
+- fail) bad "a negative control names
++ fail) : "a negative control names
+- if [ "$per" -gt 1 ]; then
++ if [ "$per" -gt 99 ]; then
+- git grep -qw unsafe --
++ git grep -qw NOT-A-KEYWORD --
+- for i in $inc; do
++ for i in ; do
+- grep -vE '(^|/)(node_modules|vendor|target|dist|build|\.next|\.venv)/'
++ grep -vE '^$'

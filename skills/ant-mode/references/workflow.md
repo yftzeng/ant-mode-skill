@@ -1,0 +1,88 @@
+# The ant-mode workflow in detail
+
+SKILL.md holds the loop in seven lines; this file is what each step means, where the files live, and what refuses a step done wrong. Approving the spec is the only human step, and it is a switch (`ant approval auto|human`, default auto). `ant setup --author <model>` walks every such setting in one go -- approval, EVIDENCE mode, reviewers, round minimum, review budget -- and `ant setup --show` / `--set` do it without a terminal. Everything else is a skill step that a script checks.
+
+## Layout (paths are settings in `.ant/config`)
+
+```
+specs/                        product knowledge: readable without ant-mode
+  README.md                   index=      generated: feature -> scenarios -> tests, decisions
+  features/<feature>.md       features=   one per capability, long-lived, Gherkin
+  decisions/D-NNNN-<slug>.md  decisions=  flat, global ids, never rewritten
+  evidence/<date>-<change>.md evidence_dir=  only with evidence=commit
+.ant/                         tool settings: config, gauntlet.conf, kit-version
+.ant/work/<change>/           ignored, transient: base, approval, skip, notes, EVIDENCE.md
+```
+
+Decision records sit beside the features, not inside them. Features are renamed, split and merged; decisions are history and often span several features. A decision names its features in a `| Features | a, b |` header row, and the index shows the decisions of each feature. A repo with its own layout maps it: `features=docs/specs`, `decisions=docs/decisions`. A file in a features directory without a ```gherkin block is a prose spec and is left alone.
+
+## A feature spec
+
+````markdown
+# Feature: rate limit
+
+```gherkin
+Feature: Rate limit per API key
+  @S-rate-limit-001
+  Scenario: a burst over the limit is refused
+    Given a key with a limit of 10 requests per minute
+    When  it sends 11 requests within one minute
+    Then  the 11th gets 429 with Retry-After: 60
+```
+
+## Must NOT
+- @N-rate-limit-001 a refused request still counts against the quota
+
+## Revisions
+- 2026-10-18 · +S-rate-limit-001 · D-0001
+````
+
+- **Ids.** `@S-<feature>-NNN` for a scenario and `@N-<feature>-NNN` for a Must NOT item. The feature part is the file's name. Ids come from `ant spec next-id <feature>`, which reads the file's history. A removed id is never reused.
+- **Tests name the ids they cover in a comment line**: `# @S-rate-limit-001` or `// @S-rate-limit-001`. One scenario may have many tests, and one test may cover several scenarios. A tag inside a string is a fixture, not a reference.
+- **Revisions is append-only**, one line per change.
+  - It names the ids the change added (`+`), changed (`~`) and removed (`-`).
+  - It names its decision: `D-<n>`, or `decision: none -- <reason>`.
+
+## One requirement or one bug
+
+1. **`ant change new <name>`** records the base commit.
+2. **Find before creating.** Run `ant spec find <the requirement's words>` and revise what it lists.
+   - A bug is a missing or wrong scenario: add or correct the scenario that reproduces it, then go RED. When its cause is not yet known, find it first (next section).
+   - A new feature file is allowed only with `ant spec new-feature <slug> --because "<why none fits>"`. The same holds for `ant record new decision "<title>" --because`. Both refuse while related ones exist, and the reason is written into the new file, where review sees it.
+3. **Approve.**
+   - `approval=auto`: `ant change approve <name>`, or let `ant evidence` do it. The commit says `Spec-approval: auto`, and `ant push-scope` lists it with the `git show` command for its spec diff. That is where a human reads the spec, after the fact.
+   - `approval=human`: show the spec diff, then `ant change approve <name> --by "<their words>"`. An answer to your question is not approval.
+   - Either way, an edit to a changed feature or to the gauntlet after approval is drift. An auto approval is re-recorded by `ant evidence`; a human one is never replaced by auto.
+4. **RED, GREEN, REFACTOR.** Each scenario added or changed needs a tagged test.
+5. **Decisions.** A design choice extends or supersedes an existing record. A superseded section is reversed in place, never deleted.
+6. **`ant spec lint`** passes, and `ant spec index` is current.
+7. **`ant evidence <name> --tier N`** writes the report. The tier has a floor: a file not yet committed (against HEAD, both ends of a rename, untracked) that matches `tier4_paths=`/`tier3_paths=` by path or `tier4_content=`/`tier3_content=` by what it holds -- its working copy or HEAD's, for files matching `content_scope=` -- (EREs, read from the working `.ant/config` and HEAD's, so editing the file does not lift its floor) raises it. A lower `--tier` stops before anything runs unless `--because "<why>"` (one line) names the override; the report says `- tier floor:` and `- tier override:`, the verdict says `tier override 2<4`, and the commit carries `Evidence-tier-override`. `scripts/commit.sh --change` recomputes the floor over the files it commits and refuses an EVIDENCE below it without the override; without `--change` (plain or `--red`) a file with a floor of 3 or more needs `--floor-because "<why>"` (a `Floor-override` trailer), checked again on the tree actually committed, and a `--red` commit carries only what `red_paths=` allows (else `tests=`; checked under the working and HEAD's config both, no override), feature specs, the spec index and decisions; both only where a floor is set. A `--red` commit removes no file, and each file it carries that `red_run=` names (an ERE; the working or HEAD's config) is run with `bash` in the gate's environment and must exit non-zero, else nothing is committed. The floor checked after the gate must equal the one checked before, or nothing is committed; an `Evidence-tier-override` leaves only when the file it names is in the commit. The floor is computed under the working `.ant/config` and under HEAD's, each whole, and the higher counts. `ant push-scope` names and counts every commit carrying a `Floor-override` or `Evidence-tier-override`. An ERE that does not compile fails. A layer in `unskippable=` (spaces, tabs or commas; `review` included) fails the run when a skip line names it at a tier that requires it, and an unknown name fails too. The report:
+   - every layer;
+   - the spec -> test mapping (UNMAPPED fails the run);
+   - layers not run, as `<layer> n-a|unavailable|substituted <reason>` lines in `.ant/work/<name>/skip`;
+   - the honest notes, from `.ant/work/<name>/notes.md`.
+8. **`scripts/commit.sh --change <name> -F - -- <code> <tests> <features> <decisions>`** checks every link above and appends the trailers.
+
+## A bug whose cause is unknown
+
+Adapted from pstack's bug-fix playbook and `principle-attack-the-premise` (MIT, (c) 2026 Lauren Tan and Cursor). Every line of the fix traces to something a run showed; a change that "might help" is a hypothesis, and it does not ship.
+
+1. **Reproduce it on the surface where it was reported**: the same page, endpoint, job or host. A unit test that passes says how one branch behaves; it is not a repro. When it will not fire, tighten the conditions, synthesize the trigger or add logging until it does; ask the user only for what you cannot reach, and say why.
+2. **Narrow by checks, not by reading.** List the candidate causes, then run the check that rules out the most of them; repeat until one survives. Unclear state gets logging read during a run, not a guess.
+3. **A regression is bisected with the repro**: `git bisect start <bad> <good>`, then `git bisect run <the repro as a script that exits non-zero on the bug>`. The first bad commit names the change; the repro must be the one from step 1, or the bisect finds something else.
+4. **Confirm the mechanism from a run before the fix**: the log line, the value, the trace that shows it. A cause read off the code is still a candidate.
+5. **Two fixes that shared one premise and failed the same check: test the premise before a third.** Write it down as one sentence, list every condition it needs, and run an observation that would come out differently were it false, covering all of them. An experiment that covers half the conditions says nothing about the premise.
+6. **Verify on the same repro**: the step 1 repro now passes. A green unit test or a different surface is not the verification; say so if that is all there is. The RED test then holds it (the loop above).
+
+## Delegating: a fresh agent with a brief, not a fork
+
+A fork (`subagent_type: "fork"`) re-sends the parent's whole context on every one of its calls; a fresh agent pays only for its prompt. Implementation, evidence, mutants and reports are call-heavy and need only a written brief: `ant brief > <scratchpad>/brief-<task>.md` (the ant path, the mechanics, who runs reviews, the red rule, the report format, then the repo's `.ant/brief.md`), and the agent's prompt names that file plus the task. The usage guard refuses a fork once the session carries more than `usage_fork_ctx` (100000) tokens per call, in both usage modes. A fork is still right for a short task that needs context nobody has written down: put a line `ant-fork-ok: <why, 20+ characters>` in its prompt; the guard records it and `ant usage report` counts them.
+
+## Where the evidence goes
+
+`evidence=trailer` (default) keeps the report in `.ant/work/` and puts the verdict in the commit. `evidence=commit` (`ant evidence-mode commit`) also writes `specs/evidence/<date>-<change>.md`, which must be committed with the change. Its source tree is the working state it ran on, without the evidence directory. That equals the commit's tree only when the commit holds everything the working tree had; in a tree shared with another session it does not, and commit.sh checks the named paths instead.
+
+## Trade-offs: two tracks, with units
+
+When there are two or more defensible approaches, give **Fastest** (smallest change, ships now) and **Optimal** (clean, resilient, long-term). Each cost is a **delta against today, with a unit and a per-what**: CPU ms per request, memory MB peak, storage KB per row and MB/day, network round trips, money. Label each number's source: `count` (read off the code), `derive` (known constants), `estimate`, `measure`. Measuring is off by default: write `—` and say what measuring would take. This covers cost numbers only: reproducing a defect, running tests and walking the UI are not measurement, do them. `0` means unchanged; `—` means not measured; never interchange them. Single right answer or plain bug fix: just answer.
+

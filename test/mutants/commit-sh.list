@@ -1,0 +1,34 @@
+# The --change guards of kit/scripts/commit.sh (2026-10-18, bdd-workflow).
+# Each must make kit/scripts/commit.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/commit-sh.list -- bash kit/scripts/commit.test.sh
+@@ kit/scripts/commit.sh
+- (( red )) && ch_fail "a --red
++ false && ch_fail "a --red
+- [[ -f "$W/approval" ]] ||
++ true ||
+- [[ -n "$was" && "$was" == "$(ch_state "$base" | sort)" ]] ||
++ true ||
+- [[ "$verdict" == "PASS ("*")" ]] ||
++ [[ -n "$verdict" ]] ||
+- [[ -z "$changed" ]] ||
++ true ||
+- changed="$(git diff --name-only "$etree" "$1" -- "${paths[@]}")"
++ changed="$(git diff --name-only "$etree" "$1" -- .)"
+- for f in $feats; do in_commit "$1" "$f" ||
++ for f in $feats; do true ||
+- [[ -z "$report" ]] || in_commit "$1" "$report" ||
++ true ||
+- grep -qE "^$ddir/$d(-.*)?\.md$" <<<"$listing" ||
++ grep -qE "^$ddir/$d" <<<"$listing" ||
+- [[ -n "$added" ]] || ch_fail "no new Revisions line
++ true || ch_fail "no new Revisions line
+- grep -qE 'D-[0-9]+|decision: none -- [^[:space:]]' <<<"$line" ||
++ true ||
+- grep -qE -- "(^|[[:space:]])-$id([^0-9]|$)" <<<"$newrev" ||
++ true ||
+- [[ -z "$change" ]] || ch_fresh "$tree"
++ true || ch_fresh "$tree"
+- [[ -z "$notrun" ]] || trailers=
++ true || trailers=
+- if [[ "$a_mode" == human ]]; then printf ' "%s"' "$a_by"; fi
++ :

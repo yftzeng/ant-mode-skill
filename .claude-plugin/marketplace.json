@@ -1,0 +1,12 @@
+{
+  "name": "ant-mode",
+  "owner": { "name": "Yi-Feng Tzeng" },
+  "description": "The ant-mode plugin: evidence-first engineering for Claude Code.",
+  "plugins": [
+    {
+      "name": "ant-mode",
+      "source": "./",
+      "description": "Evidence-first engineering workflow with a SessionStart router and a vendored commit gate."
+    }
+  ]
+}

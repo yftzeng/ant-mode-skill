@@ -1,0 +1,317 @@
+#!/usr/bin/env bash
+# ant record new lesson <title>     append "## L-<next> <title>" to the lessons file
+# ant record new decision <title> [--because "<why>"]
+#                                   create <decisions>/D-<next>-<slug>.md; refused
+#                                   while related decisions exist, until --because
+# ant record sync                   copy every loaded lesson into the archive,
+#                                   add a missing index row (lessons_archive= set)
+# ant record archive L-<n>          move a lesson's full text out of the loaded
+#                                   file; its index row says archived
+# ant record lint                   ids unique, lessons file under its cap,
+#                                   glossary rows under their character cap, and
+#                                   index, loaded file and archive in step
+#
+# A split lessons record (lessons_archive=<path>): the loaded file starts with
+# an index of every lesson, `| **L-<n>** | <title> | <here|archived> |`
+# (lessons_labels= renames the two), and keeps the full text of the "here"
+# ones; the archive holds every full text, verbatim but for relative links,
+# which gain the path from the archive's directory back. Without
+# lessons_archive= there is one file and none of this applies.
+#
+# Ids are assigned in creation order and never reused: the next id is one past
+# the highest ever seen -- in the files now AND in the lessons file's history,
+# so an id whose text was removed stays taken. Reused ids shadow each other in
+# every lookup by id.
+#
+# Paths and caps come from .ant/config: lessons, decisions, glossary (space
+# separated paths or globs), lessons_max_kb, glossary_row_max, and
+# glossary_measure_drop (a string removed before counting, e.g. a relative
+# link prefix a split into subdirectories added).
+set -uo pipefail
+# shellcheck source=./lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+cd "$ROOT" || exit 2
+
+lessons="$(conf lessons)";   lessons="${lessons:-docs/LESSONS.md}"
+decisions="$(decisions_dir)"
+glossary="$(conf glossary)"; glossary="${glossary:-docs/GLOSSARY.md}"
+max_kb="$(conf lessons_max_kb)"; max_kb="${max_kb:-64}"
+row_max="$(conf glossary_row_max)"; row_max="${row_max:-400}"
+drop="$(conf glossary_measure_drop)"
+archive="$(conf lessons_archive)"
+labels="$(conf lessons_labels)"; labels="${labels:-here archived}"
+here_l="${labels%% *}"; arch_l="${labels##* }"
+
+# Highest number ever used with <prefix> in the record itself: the lessons
+# file (its index lists archived ids too) or the decisions directory's file
+# names, as they are now and in their history. Not the whole repo: an invoice
+# number "LD-35475891" in a test once became decision D-35475892.
+highest() {  # <prefix> <path>
+  local ere="(^|[^A-Za-z0-9])$1-[0-9]{3,5}([^0-9]|\$)"
+  { if [ -d "$2" ]; then
+      ls "$2" 2>/dev/null
+      git log --all --format= --name-only -- "$2" 2>/dev/null | sed 's|.*/||'
+    else
+      cat "$2" 2>/dev/null
+      git log --all -p --format= -- "$2" 2>/dev/null
+    fi
+  } | grep -oE "$ere" | grep -oE "$1-[0-9]+" | sed "s/^$1-0*//" | grep -E '^[0-9]+$' | sort -n | tail -1
+}
+# The next id keeps the width the record already uses (L-041 -> L-042,
+# D-0007 -> D-0008); a record with no ids starts at four digits.
+next_id() {
+  local h w
+  h="$(highest "$1" "$2")"
+  w="$({ if [ -d "$2" ]; then ls "$2" 2>/dev/null; else cat "$2" 2>/dev/null; fi; } | grep -oE "$1-[0-9]{3,5}" | head -1 | sed "s/^$1-//")"
+  w="${#w}"; [ "$w" -ge 3 ] || w=4
+  printf "%s-%0${w}d" "$1" "$(( ${h:-0} + 1 ))"
+}
+# Decisions whose titles share at least half the new title's words (three
+# letters or more), as "<file>: <title line>".
+related_decisions() {  # <title>
+  [ -d "$decisions" ] || return 0
+  local wl n need
+  wl="$(mktemp)"
+  printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' ' ' | tr ' ' '\n' | grep -E '^[a-z0-9]{3,}$' |
+    grep -vxE 'the|and|for|with|from|that|this|when|into|not|are|was' | sort -u > "$wl"
+  n="$(wc -l < "$wl" | tr -d ' ')"; need=$(( (n + 1) / 2 )); [ "$need" -ge 1 ] || need=1
+  find "$decisions" -name 'D-*.md' -type f | sort | while IFS= read -r f; do
+    t="$(head -1 "$f")"
+    h="$(awk -v t="$(printf '%s' "$t" | tr '[:upper:]' '[:lower:]')" '{ if (index(t, $0)) h++ } END { print h + 0 }' "$wl")"
+    [ "$h" -ge "$need" ] && echo "$f: $t"
+  done
+  rm -f "$wl"
+}
+slug() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9]\{1,\}/-/g' -e 's/^-//' -e 's/-$//'; }
+today="$(date -u +%Y-%m-%d)"
+
+# ---------------------------------------------------------------- split lessons
+# One file per lesson in <dir>, named by id: its heading up to the next lesson
+# heading, without trailing blank and --- lines. A repeated id: the last wins.
+split_sections() {  # <file> <dir>
+  mkdir -p "$2"
+  [ -f "$1" ] || return 0
+  awk -v d="$2" '
+    function flush(  i) {
+      if (id != "") { while (n > 0 && l[n] ~ /^(---)?[ \t]*$/) n--
+        printf "" > (d "/" id); for (i = 1; i <= n; i++) print l[i] > (d "/" id); close(d "/" id) }
+      n = 0 }
+    /^## L-[0-9]+/ { flush(); match($2, /^L-[0-9]+/); id = substr($2, 1, RLENGTH) }
+    id != "" { l[++n] = $0 }
+    END { flush() }' "$1"
+}
+# The path from the archive's directory back to the lessons file's ("../").
+rel_prefix() {
+  local a l
+  a="$(dirname "$archive")/"; l="$(dirname "$lessons")/"
+  [ "$a" = "./" ] && a=""; [ "$l" = "./" ] && l=""
+  while [ -n "$a" ] && [ -n "$l" ] && [ "${a%%/*}" = "${l%%/*}" ]; do a="${a#*/}"; l="${l#*/}"; done
+  printf '%s%s' "$(printf '%s' "$a" | sed 's|[^/]*/|../|g')" "$l"
+}
+# A section as the archive holds it: relative links rebased; scheme, # and /
+# links unchanged, and so is "[[L-1]](a note)": a wikilink, then parentheses.
+rebase_links() {  # < section
+  awk -v p="$(rel_prefix)" '
+    { s = $0; out = ""
+      while ((i = index(s, "](")) > 0) {
+        wiki = (i > 1 && substr(s, i - 1, 1) == "]")
+        out = out substr(s, 1, i + 1); s = substr(s, i + 2)
+        if (p != "" && !wiki && s !~ /^[#\/)]/ && s !~ /^[A-Za-z][A-Za-z0-9+.-]*:/) out = out p }
+      print out s }'
+}
+# "<id> <label>" per index row of the loaded file.
+index_rows() {
+  [ -f "$lessons" ] || return 0
+  awk -v h="$here_l" -v a="$arch_l" '
+    /^\| \*\*L-[0-9]+\*\* \|/ { n = split($0, c, "|"); x = c[n - 1]; gsub(/^[ \t]+|[ \t]+$/, "", x)
+      if (x != h && x != a) next
+      id = $0; sub(/^\| \*\*/, "", id); sub(/\*\*.*/, "", id); print id, x }' "$lessons"
+}
+# The title a heading gives an index row: no id, separator or trailing date.
+heading_title() {  # <id> < heading line
+  sed -E -e "s/^## $1//" -e 's/^[[:space:]]*([·:：—-][[:space:]]*)?//' \
+    -e 's/[[:space:]]*[(（][0-9]{4}-[0-9]{2}-[0-9]{2}[)）][[:space:]]*$//' -e 's/\|/\\|/g'
+}
+# Copy every loaded lesson into the archive (replacing its section there, or
+# appending it), then give every loaded lesson with no index row one. Nothing
+# is removed from the archive.
+sync_lessons() {
+  local w id f
+  w="$(mktemp -d)"
+  split_sections "$lessons" "$w/here"
+  mkdir -p "$w/new"
+  for f in "$w"/here/L-*; do
+    [ -f "$f" ] || continue
+    rebase_links < "$f" > "$w/new/${f##*/}"
+  done
+  if [ ! -f "$archive" ]; then
+    mkdir -p "$(dirname "$archive")"
+    printf '# %s archive\n' "$(basename "$lessons")" > "$archive"
+  fi
+  grep -oE '^## L-[0-9]+' "$lessons" | sed 's/^## //' | awk '!s[$0]++' > "$w/order"
+  awk -v d="$w/new" '
+    function emit(  i, t, line, f) {
+      if (id == "") { for (i = 1; i <= n; i++) print l[i]; n = 0; return }
+      f = d "/" id
+      if ((getline line < f) > 0) {
+        t = n; while (t > 0 && l[t] ~ /^(---)?[ \t]*$/) t--
+        print line; while ((getline line < f) > 0) print line; close(f)
+        for (i = t + 1; i <= n; i++) print l[i]
+        done[id] = 1
+      } else for (i = 1; i <= n; i++) print l[i]
+      n = 0 }
+    FNR == NR { order[++k] = $0; next }
+    /^## L-[0-9]+/ { emit(); match($2, /^L-[0-9]+/); id = substr($2, 1, RLENGTH) }
+    { l[++n] = $0 }
+    END { emit()
+      for (j = 1; j <= k; j++) if (!(order[j] in done)) {
+        f = d "/" order[j]; print ""; while ((getline line < f) > 0) print line; close(f) } }' \
+    "$w/order" "$archive" > "$w/archive"
+  cat "$w/archive" > "$archive"
+  # Index rows for loaded lessons that have none, after the last row.
+  index_rows | cut -d' ' -f1 > "$w/indexed"
+  : > "$w/rows"
+  while IFS= read -r id; do
+    grep -qx "$id" "$w/indexed" && continue
+    printf '| **%s** | %s | %s |\n' "$id" "$(grep -m1 -E "^## $id([^0-9]|\$)" "$lessons" | heading_title "$id")" "$here_l" >> "$w/rows"
+  done < "$w/order"
+  if [ -s "$w/rows" ]; then
+    awk -v rows="$w/rows" -v last="$(grep -nE '^\| \*\*L-[0-9]+\*\* \|' "$lessons" | tail -1 | cut -d: -f1)" '
+      function put(  line) { while ((getline line < rows) > 0) print line; close(rows); put_done = 1 }
+      last == "" && !put_done && /^## L-[0-9]+/ { print "| ID | Rule | Full text |"; print "|---|---|---|"; put(); print "" }
+      { print }
+      last != "" && NR == last + 0 { put() }
+      END { if (!put_done) { print ""; print "| ID | Rule | Full text |"; print "|---|---|---|"; put() } }' \
+      "$lessons" > "$w/lessons"
+    cat "$w/lessons" > "$lessons"
+  fi
+  rm -rf "$w"
+}
+need_archive() {
+  [ -n "$archive" ] || { echo "ant record: $1 needs lessons_archive= in .ant/config" >&2; exit 2; }
+}
+
+case "${1:-} ${2:-}" in
+  "new lesson")
+    title="${3:-}"; [ -n "$title" ] || { echo "ant record: a title is required" >&2; exit 2; }
+    id="$(next_id L "$lessons")"
+    mkdir -p "$(dirname "$lessons")"
+    printf '\n## %s %s (%s)\n\n**Cause**: \n\n**Rule**: \n\n**Enforced by**: <script / test / guard, or "judgment" when nothing can>\n' \
+      "$id" "$title" "$today" >> "$lessons"
+    if [ -n "$archive" ]; then
+      sync_lessons
+      echo "ant record: $id -> $lessons (index row, archive copy in $archive)"
+    else
+      echo "ant record: $id -> $lessons"
+    fi
+    ;;
+  "sync "*)
+    need_archive sync
+    [ -f "$lessons" ] || { echo "ant record: no $lessons" >&2; exit 2; }
+    sync_lessons
+    echo "ant record sync: OK ($(index_rows | wc -l | tr -d ' ') index rows, archive $archive)"
+    ;;
+  "archive "*)
+    need_archive archive
+    id="${2:-}"
+    printf '%s' "$id" | grep -qE '^L-[0-9]+$' || { echo "ant record: archive L-<n>" >&2; exit 2; }
+    grep -qE "^## $id([^0-9]|\$)" "$lessons" 2>/dev/null || { echo "ant record: $id has no full text in $lessons" >&2; exit 1; }
+    sync_lessons
+    w="$(mktemp)"
+    awk -v id="$id" -v a="$arch_l" '
+      /^## L-[0-9]+/ { match($2, /^L-[0-9]+/); skip = (substr($2, 1, RLENGTH) == id) }
+      skip { next }
+      index($0, "| **" id "** |") == 1 { n = split($0, c, "|"); x = c[n - 1]; sub(/[^ \t].*[^ \t]|[^ \t]/, a, x); c[n - 1] = x
+        line = c[1]; for (i = 2; i <= n; i++) line = line "|" c[i]; print line; next }
+      { print }' "$lessons" > "$w"
+    cat "$w" > "$lessons"; rm -f "$w"
+    echo "ant record archive: $id -> $archive"
+    ;;
+  "new decision")
+    title="${3:-}"; [ -n "$title" ] || { echo "ant record: a title is required" >&2; exit 2; }
+    because=""
+    [ "${4:-}" = "--because" ] && because="${5:-}"
+    related="$(related_decisions "$title")"
+    if [ -n "$related" ] && [ -z "$because" ]; then
+      echo "  related decisions -- extend or supersede one of these if it fits:"
+      printf '%s\n' "$related" | sed 's/^/    /'
+      echo "ant record: refused -- related decisions exist; to record a new one anyway: --because \"<why none of them covers it>\""
+      exit 1
+    fi
+    id="$(next_id D "$decisions")"
+    f="$decisions/$id-$(slug "$title").md"
+    mkdir -p "$decisions"
+    printf '# %s %s\n\n| | |\n|---|---|\n| Status | proposed |\n| Decided | %s |\n| Features | |\n| Glossary term | |\n| Authority | |\n| Guard | |\n| Migration | |\n| Related | |\n\n## Decision\n\n## Why not the alternative\n\n## Deliberately not done\n' \
+      "$id" "$title" "$today" > "$f"
+    [ -z "$because" ] || printf '\n## Why a new record\n\n%s\n' "$because" >> "$f"
+    echo "ant record: $id -> $f"
+    ;;
+  "lint "*)
+    problems=0
+    say_bad() { echo "  ✗ $*"; problems=$((problems + 1)); }
+    nl=0 nd=0 ng=0
+    if [ -f "$lessons" ]; then
+      nl="$(grep -cE '^## L-[0-9]+' "$lessons")"
+      dup="$(grep -oE '^## L-[0-9]+' "$lessons" | sort | uniq -d | sed 's/^## //' | tr '\n' ' ')"
+      [ -z "$dup" ] || say_bad "$lessons: lesson id used twice: $dup"
+      kb=$(( $(wc -c < "$lessons") / 1024 ))
+      [ "$kb" -le "$max_kb" ] || say_bad "$lessons is ${kb} KB, cap ${max_kb} KB -- archive the entries that only bite in one subsystem"
+    fi
+    if [ -n "$archive" ] && [ -f "$lessons" ]; then
+      w="$(mktemp -d)"
+      split_sections "$lessons" "$w/here"; split_sections "$archive" "$w/arch"
+      index_rows > "$w/index"
+      ni="$(wc -l < "$w/index" | tr -d ' ')"
+      na="$(find "$w/arch" -type f | wc -l | tr -d ' ')"
+      # Parsing nothing passes like a clean record does: the format moved.
+      if [ "$ni" -eq 0 ]; then say_bad "$lessons: no index rows parsed (| **L-<n>** | <title> | $here_l|$arch_l |)"
+      elif [ "$na" -eq 0 ]; then say_bad "$archive: no archive sections parsed (## L-<n>)"
+      else
+        while read -r id where; do
+          if [ "$where" = "$here_l" ] && [ ! -f "$w/here/$id" ]; then say_bad "$id: index says $here_l, $lessons has no full text"; fi
+          if [ "$where" = "$arch_l" ] && [ -f "$w/here/$id" ]; then say_bad "$id: index says $arch_l, its full text is still in $lessons -- ant record archive $id"; fi
+          if [ "$where" = "$arch_l" ] && [ ! -f "$w/arch/$id" ]; then say_bad "$id: index says $arch_l, $archive has no full text"; fi
+        done < "$w/index"
+        for f in "$w"/here/L-*; do
+          [ -f "$f" ] || continue
+          id="${f##*/}"
+          grep -q "^$id " "$w/index" || say_bad "$id: full text in $lessons, no index row -- ant record sync"
+          rebase_links < "$f" > "$w/want"
+          cmp -s "$w/want" "$w/arch/$id" 2>/dev/null || say_bad "$id: the archive copy differs from $lessons -- ant record sync"
+        done
+      fi
+      rm -rf "$w"
+    fi
+    if [ -d "$decisions" ]; then
+      nd="$(find "$decisions" -name 'D-[0-9]*.md' | wc -l | tr -d ' ')"
+      dup="$(find "$decisions" -name 'D-[0-9]*.md' -exec basename {} \; | grep -oE '^D-[0-9]+' | sort | uniq -d | tr '\n' ' ')"
+      [ -z "$dup" ] || say_bad "$decisions: decision id used twice: $dup"
+    fi
+    # Characters, not bytes: a CJK character is 3 bytes. wc -m counts
+    # characters only under a UTF-8 locale, so find one and prove it works.
+    loc=""
+    for l in C.UTF-8 en_US.UTF-8 UTF-8; do
+      [ "$(printf '字' | LC_ALL=$l wc -m 2>/dev/null | tr -d ' ')" = 1 ] && { loc=$l; break; }
+    done
+    for g in $glossary; do
+      [ -f "$g" ] || continue
+      if [ -z "$loc" ]; then echo "  - glossary row cap SKIPPED: no UTF-8 locale here"; break; fi
+      while IFS= read -r row; do
+        case "$row" in "| Term "*|"|---"*|"| ---"*) continue ;; esac
+        # Cells are trimmed and an escaped \| stays inside its cell; the
+        # repo may name a string to drop before counting (glossary_measure_drop).
+        # (\: is the same length as \|, so the count is unchanged.)
+        r="$(printf '%s' "$row" | sed 's/\\|/\\:/g')"
+        [ -n "$drop" ] && r="$(printf '%s' "$r" | awk -v d="$drop" '{ while ((i = index($0, d)) > 0) $0 = substr($0, 1, i - 1) substr($0, i + length(d)); print }')"
+        def="$(printf '%s' "$r" | cut -d'|' -f3 | sed 's/^ *//; s/ *$//')"
+        ctx="$(printf '%s' "$r" | cut -d'|' -f4 | sed 's/^ *//; s/ *$//')"
+        n=$(printf '%s%s' "$def" "$ctx" | LC_ALL=$loc wc -m | tr -d ' ')
+        ng=$((ng + 1))
+        [ "$n" -le "$row_max" ] || say_bad "$g: row $(printf '%s' "$row" | cut -d'|' -f2 | sed 's/^ *//; s/ *$//') is $n characters, cap $row_max -- the rest is an ADR"
+      done < <(grep -E '^\| ' "$g")
+    done
+    if [ "$problems" -eq 0 ]; then echo "ant record lint: OK ($nl lessons, $nd decisions, $ng glossary rows)"
+    else echo "ant record lint: $problems problem(s)"; exit 1; fi
+    ;;
+  *) echo "ant record: new lesson|decision <title> | sync | archive L-<n> | lint" >&2; exit 2 ;;
+esac

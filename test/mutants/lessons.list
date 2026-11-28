@@ -1,0 +1,42 @@
+# The split lessons record ant record keeps in step (2026-10-22, lesson-index).
+# Each must make test/lessons.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/lessons.list -- bash test/lessons.test.sh
+@@ libexec/ant-record.sh
+- here_l="${labels%% *}"; arch_l="${labels##* }"
++ here_l="${labels%% *}"; arch_l="${labels%% *}"
+-       if (id != "") { while (n > 0 && l[n] ~ /^(---)?[ \t]*$/) n--
++       if (id != "") { while (0) n--
+-   printf '%s%s' "$(printf '%s' "$a" | sed 's|[^/]*/|../|g')" "$l"
++   printf '%s%s' "$(printf '%s' "$a" | sed 's|[^/]*/||g')" "$l"
+-         if (p != "" && !wiki && s !~ /^[#\/)]/ && s !~ /^[A-Za-z][A-Za-z0-9+.-]*:/) out = out p }
++         if (p != "" && s !~ /^[#\/)]/ && s !~ /^[A-Za-z][A-Za-z0-9+.-]*:/) out = out p }
+-         if (p != "" && !wiki && s !~ /^[#\/)]/ && s !~ /^[A-Za-z][A-Za-z0-9+.-]*:/) out = out p }
++         if (p != "" && !wiki && s !~ /^[#\/)]/) out = out p }
+-       if ((getline line < f) > 0) {
++       if (0 && (getline line < f) > 0) {
+-       for (j = 1; j <= k; j++) if (!(order[j] in done)) {
++       for (j = 1; j <= k; j++) if (0) {
+-     grep -qx "$id" "$w/indexed" && continue
++     continue
+-       skip { next }
++       skip && 0 { next }
+-       index($0, "| **" id "** |") == 1 { n = split($0, c, "|"); x = c[n - 1]; sub(/[^ \t].*[^ \t]|[^ \t]/, a, x); c[n - 1] = x
++       index($0, "| **" id "** |") == 1 { n = split($0, c, "|"); x = c[n - 1]; sub(/zzz/, a, x); c[n - 1] = x
+-     if [ -n "$archive" ]; then
++     if false; then
+-     if [ -n "$archive" ] && [ -f "$lessons" ]; then
++     if [ -f "$lessons" ]; then
+-       if [ "$ni" -eq 0 ]; then say_bad
++       if false; then say_bad
+-       elif [ "$na" -eq 0 ]; then say_bad
++       elif false; then say_bad
+-           if [ "$where" = "$here_l" ] && [ ! -f "$w/here/$id" ]; then
++           if false; then
+-           if [ "$where" = "$arch_l" ] && [ -f "$w/here/$id" ]; then
++           if false; then
+-           if [ "$where" = "$arch_l" ] && [ ! -f "$w/arch/$id" ]; then
++           if false; then
+-           grep -q "^$id " "$w/index" || say_bad
++           true || say_bad
+-           cmp -s "$w/want" "$w/arch/$id" 2>/dev/null || say_bad
++           true || say_bad

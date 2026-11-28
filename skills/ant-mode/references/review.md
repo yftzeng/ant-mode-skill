@@ -1,0 +1,113 @@
+# Review: models other than the author on one diff
+
+Tier 3 and 4 end with an adversarial review of your own change. One model reviewing its own code shares the blind spots it wrote them with; the signal comes from model diversity, not from assigned personas. Adapted from pstack's `interrogate` (MIT, (c) 2026 Lauren Tan and Cursor).
+
+`ant evidence <name> --tier 3|4` reads `.ant/work/<name>/review.md`. It names the author (`- author: <model>`, the model that wrote the change, which never counts) and needs one reviewer besides it at tier 3 and 4 -- at tier 4 one from another vendor counts when `.ant/config` names one (Claude: fable, opus, sonnet, haiku; OpenAI: sol, astra, luna, gpt-*; Google: gemini*; any other name is its own vendor), and without one the run passes with a warning -- and the four buckets below. `- cross-vendor: unavailable <reason>`, when given, is counted as not run. A passing review is a row of the report's layer table (`reviewed: fable, sonnet (author opus)`), the file is quoted under `## Review`, and the commit carries `Evidence-review: fable, sonnet (author opus)`. The file is your record: the check proves it was written in full, not that the reviewers ran. When a second model cannot be had, write a skip line instead: `review unavailable <why>` or `review substituted <what ran, and what it cannot see>`; it is counted as not run and leaves an `Evidence-not-run` trailer. `review` is therefore not a layer name.
+
+## When no model besides the author is at hand
+
+The author's own model reviews in a **fresh context**: a new agent that sees only the diff, the intent and the prompt below, never the conversation that wrote the change (that conversation is the author reading its own reasons). Write it as `- reviewer: <author> (self, fresh context)`. It counts as one reviewer, never more than one and never as another vendor; the report and the commit mark it `(self)` (`ant review plan` prints the line when nothing else is available). A tier 4 run still needs one more reviewer besides the author.
+
+## Security lens
+
+Tier 3 and 4 also look through a security lens: **one pass by the author's model in a fresh context**, not carried by the reviewers (operator, 2026-10-27; measured at one model, the two tools found mostly different things). Record it as `- security: <tool>[, <tool>] -- classes: <what was checked>` and `- security by: <author> (fresh context)`:
+
+- **security-audit** -- Cloudflare's skill (`npx skills add https://github.com/cloudflare/security-audit-skill --skill security-audit`), in its guidance mode: read its `ATTACK-CLASSES.md`, follow its routing to the class files that fit
+- **security-review** -- Claude Code's `/security-review` checklist on the diff: injection, authz, data exposure, crypto. It skips denial of service and resource exhaustion.
+
+Tier 3 uses security-audit (security-review only when it is not installed: `- security: unavailable security-audit <reason>`). Tier 4 uses security-audit with security-review's checklist in the same prompt -- one context, one exploration. A hotfix runs neither before it ships; its review is owed at `ant hotfix clear`.
+
+A push carries no tier 3-4 commit without one: `ant push-scope` fails on a commit whose `Evidence: PASS tier` is 3-4, or whose files have a floor of 3 or more, and that has no `Evidence-security` trailer, unless `.ant/security-reviewed.tsv` lists it (work from before the rule) or it is a `--red --change <name>` commit whose change's evidence commit carries one.
+
+```
+Security lens (<tool>): <for security-audit: read <skill dir>/ATTACK-CLASSES.md, follow its
+routing to the class files this change touches, and check each> <for security-review: apply
+the /security-review checklist to the diff>. Source review only; run no target code. End with
+"classes: <the classes you checked>".
+```
+
+## What a review may cost
+
+`ant review plan` prints the round minimum and the budget. A round costs a reviewer about 200-350k tokens; there is no round cap, and no token ceiling unless `review_budget_tier<N>=` sets one -- the review ends when a round leads to no behavioural fix.
+
+- **Reviewers**: one besides the author at tier 3 and 4 (any model; author opus, sonnet will do). The reviewers are `.ant/config`'s `review_tierN`, none added; another vendor counts at tier 4 only when the config names one, and without it evidence passes with a warning that the choice is the operator's.
+- **Round minimum**: default two at tier 3, three at tier 4; `.ant/config` `review_rounds_min_tier<N>=` overrides it. It binds only while a round led to a fix. review.md says `- rounds: <n>`; under the minimum with an unverified fix is a warning and an `Evidence-rounds` trailer.
+- **Unverified fixes** (old-coder): a behavioural fix made after the last round was seen by no reviewer. review.md says `- unverified fixes: none` or what it was; anything but none is a warning and an `Evidence-unverified` trailer that push-scope names. A fix to a description or a mapping is not one and buys no round.
+- **Converged**: a round that led to no behavioural fix ends the review early, under the minimum too -- judged by the unverified-fixes line, not by severity; leave its low and nit findings to Consider or the backlog.
+- **Delta rounds**: after the first, send only the change since the last round and the list of findings it fixed.
+- **Finding floor**: medium or higher carries a reproduction; a low or nit is one line, not explored.
+- **One pass when the reviewer is the author**: with no other model, the self review and the security lens are the same model in the same round, so run them as one agent in a fresh context: one prompt, the review section first, then the lens section with its checklists and `classes:`. The diff is read once; review.md keeps both lines (`- reviewer: <author> (self, fresh context)`, `- security by: <author> (fresh context, same pass)`). With another reviewer they stay apart: the lens is the author's model.
+
+## Steps
+
+1. **Scope**: the diff since the change's base (`git diff <base>` -- `.ant/work/<name>/base`), plus the files a reviewer needs to read it.
+2. **Intent**: one paragraph from the request, the spec diff and the failure model. Unsure of the intent: ask before spawning.
+3. **Spawn** the reviewers `ant review plan --tier N --author <your model>` names, read-only, in one message (Claude Code: the Agent tool's `model`; OpenAI models through a CLI that can read the repo and run its tests, such as Codex in a read-only sandbox, not the diff alone; Gemini through the Gemini CLI with a Gemini API key: `gemini -m gemini-3.1-pro-preview --approval-mode plan -o json -p "<prompt>" > <file>`, where plan mode reads the repo but cannot run its tests, so say so in the review; its Login with Google for individual accounts was ended). Same prompt for all, from the template below. `ant review setup` (or the reviewer step of `ant setup`) chooses them per tier, starting from the current choice; its defaults spread over vendors: reviewers are ranked the strongest of each other vendor (Claude, OpenAI, Google), then the strongest of the author's own, then the rest; tier 1-2 take none, tier 3 and tier 4 the first. Setup also shows one optional reviewer per tier 2-4, the next in that ranking (`tier N nice to have: ...`), for the operator choosing the config; plan, which you follow, names only the configured ones. Spawn exactly those: a reviewer the config does not name, another vendor included, is the operator's to add to `.ant/config`, not yours to add to a run (operator, 2026-11-01). Google counts as available with `GEMINI_API_KEY` or `GOOGLE_API_KEY`. Sending code to another vendor is the repo owner's decision.
+4. **Synthesize**: merge findings that describe one issue, and note which models raised each. Two models raising it independently is the strongest signal; a lone finding is read, and weighted accordingly. Note where one model contradicts another.
+5. **Judge** as lead, not as an aggregator, and re-check every finding in the current code before acting on it: trace the call site of a "what if null", read the caller of a "no guard".
+   - Nitpick gravity: reviewers fill their review. All nits means the code is probably fine; say so.
+   - "I would have done it differently" is not a finding without a concrete failure.
+   - Findings about code the change did not touch, or patterns the codebase uses everywhere, are missing context.
+   - Do not dismiss a security or correctness finding because one model raised it.
+6. **Act**: fix "Act on" items under the loop (a RED test first when it is a defect), then rerun `ant evidence`. Do not auto-apply "Consider" items: they go to the user.
+
+## Reviewer prompt
+
+```
+You are an adversarial code reviewer. Find real problems in the change below:
+bugs, security issues, design flaws, maintainability risks. Do not praise.
+
+Intent (assume it is right; challenge the execution): <INTENT>
+Failure model (tier 3): <the modes the author listed>
+
+<DIFF AND CONTEXT FILES>
+
+Implicit state machines: if this diff adds or changes state that is implied
+rather than declared -- a status column or enum value, a boolean flag, a
+nullable timestamp read as "done", a row whose presence means "in progress" --
+treat it as an implicit state machine. Name its states and the transitions this
+diff touches, then report as findings:
+  - a combination the schema allows but no state means (impossible-but-storable);
+  - a state with no way out, or a way in no code path reaches;
+  - a transition written in more than one place, or by a writer the others
+    do not know about;
+  - a reader that infers the state from a different field than the writer sets.
+For each, say what making it explicit would do for UX (what the user sees in
+every state, including the stuck and the impossible ones), DX (one place that
+changes the state) and AX (an agent can read the states and transitions from
+one place instead of reconstructing them). Prefer the fix that improves all
+three; name the trade-off when one would get worse.
+Only state this diff touches; say "no implicit state" if it touches none.
+
+For each finding: severity (critical | warning | nit), location (file:line),
+what is wrong, the evidence (a concrete input or path, not "this could"), and
+optionally what to do instead. Report what this diff breaks, not everything
+wrong in the files it touches. No findings is a valid answer: say "no findings".
+```
+
+## review.md
+
+```markdown
+- author: opus
+- reviewer: astra · 1 finding · usage: US$0.82 (est. at 2026-10-23 prices; 168,284 in, 118,706 cached, 49,563 cache-write, 1,637 out)
+- security: security-audit, security-review -- classes: data isolation, web and auth, resource exhaustion
+- security by: opus (fresh context)
+- rounds: 1
+- unverified fixes: none
+
+## Act on
+- <finding> -- raised by fable, astra -- <why it matters> -- <the fix, or the commit>
+
+## Consider
+- <finding> -- <model> -- <the trade-off, for the user>
+
+## Noted
+none
+
+## Dismissed
+- <finding> -- <model> -- <why: missing context, preference, hypothetical>
+```
+
+**Usage.** End each reviewer line with `· usage: <text>`, the line `ant review usage <model> --codex-json <file>` (a Codex `exec --json` run), `--gemini-json <file>` (a `gemini -o json` run: tokens by kind) or `--tokens <n>` (a Claude Code subagent's total) prints: a cost when `.ant/config` has `review_price_<model>=in,cached,cache_write,out,<date>` (US$ per 1M tokens, read from the vendor's price page on that date) or `blended:<US$>,<date>`, else tokens, else unknown. The cost is an estimate at flat list price: Codex sums every call in a turn, so a per-request long-context tier cannot be recovered; the bill is the authority. A plan's quota percentage is not readable from here; the vendor's console or `/usage` holds it. `ant evidence` reports the usage and commits it as `Evidence-review-usage`; a missing one never fails.
+
+Each `- author:` and `- reviewer:` line names the model first; models are compared case-insensitively, and a reviewer equal to the author is not counted. An empty bucket says `none`.

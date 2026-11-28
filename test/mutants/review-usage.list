@@ -1,0 +1,72 @@
+# Mutants for review usage (specs review-setup S-008/009, evidence S-010, commit S-004).
+# Run: kit/scripts/mutants.sh -f test/mutants/review-usage.list -- bash -c 'bash test/review.test.sh && bash test/workflow.test.sh && bash kit/scripts/commit.test.sh'
+
+# cached tokens billed at the input rate
+@@ libexec/ant-review.sh
+-         cost = ((i - c - w) * f[1] + c * f[2] + w * f[3] + o * f[4]) / 1e6
++         cost = ((i - w) * f[1] + w * f[3] + o * f[4]) / 1e6
+
+# cache writes billed at the input rate
+@@ libexec/ant-review.sh
+-         cost = ((i - c - w) * f[1] + c * f[2] + w * f[3] + o * f[4]) / 1e6
++         cost = ((i - c) * f[1] + c * f[2] + o * f[4]) / 1e6
+
+# no usage reads as zero
+@@ libexec/ant-review.sh
+-         if (!seen) { printf "usage: unknown
++         if (0) { printf "usage: unknown
+
+# a remainder below zero is clamped into a cost
+@@ libexec/ant-review.sh
+-         if (i < c + w) { print "usage: unknown (input < cached + cache-write)"; exit }
++         if (i < c + w) { c = 0; w = 0 }
+
+# only the last turn counts
+@@ libexec/ant-review.sh
+-         seen = 1; i += a; o += b
++         seen = 1; i = a; o = b
+
+# a malformed price is billed anyway
+@@ libexec/ant-review.sh
+-         if (k != 5 || f[1] !~ /^[0-9.]+$/ || f[2] !~ /^[0-9.]+$/ || f[3] !~ /^[0-9.]+$/ || f[4] !~ /^[0-9.]+$/ || f[5] == "") {
++         if (k != 5) {
+
+# under a cent reads as free
+@@ libexec/ant-review.sh
+-         amount = (cost < 0.005) ? "<US$0.01" : sprintf("US$%.2f", cost)
++         amount = sprintf("US$%.2f", cost)
+
+# a missing file is unknown, not an error
+@@ libexec/ant-review.sh
+-     [ -f "$json" ] || { echo "ant review usage: no file $json" >&2; exit 2; }
++     :
+
+# a blended price is ignored
+@@ libexec/ant-review.sh
+-         if (p ~ /^blended:[0-9.]+,/) {
++         if (0) {
+
+# the usage is not cut at its parenthesis
+@@ libexec/ant-evidence.sh
+- | sed -nE 's/.*usage: *//p' | sed 's/ (.*//')"
++ | sed -nE 's/.*usage: *//p')"
+
+# a reviewer without usage is left out instead of unknown
+@@ libexec/ant-evidence.sh
+-         review_usage="${review_usage:+$review_usage; }$m ${u:-unknown}"
++         [ -n "$u" ] && review_usage="${review_usage:+$review_usage; }$m $u"
+
+# the usage line is not written to the report
+@@ libexec/ant-evidence.sh
+-   [ -z "$review_usage" ] || echo "- review usage: $review_usage"
++   :
+
+# commit.sh drops the usage trailer
+@@ kit/scripts/commit.sh
+-   [[ -z "$usage" ]] || trailers="$trailers
++   [[ -n "$usage" ]] || trailers="$trailers
+
+# the header range is dropped: a usage in the notes can reach the trailer
+@@ kit/scripts/commit.sh
+-   usage="$(sed -n '1,/^## /p' "$E" | sed -n
++   usage="$(cat "$E" | sed -n

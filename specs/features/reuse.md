@@ -1,0 +1,33 @@
+# Feature: reuse what exists before creating
+
+A requirement or a bug first revises the feature spec or decision that already covers it. Creating a new one is allowed, with the reason written where review sees it.
+
+```gherkin
+Feature: reuse what exists before creating
+  @S-reuse-001
+  Scenario: find what already covers a requirement
+    Given features and decisions sharing words with "rate limit burst"
+    When  ant spec find rate limit burst
+    Then  they are listed best match first as path:line, and nothing is written
+  @S-reuse-002
+  Scenario: a new feature needs a reason when related ones exist
+    When  ant spec new-feature rate-limit-burst
+    Then  it is refused, listing them, until --because "<why none fits>"; the reason is the file's first Revision
+  @S-reuse-003
+  Scenario: a new decision needs a reason when related ones exist
+    When  ant record new decision "Token bucket burst size"
+    Then  it is refused, listing them, until --because; the reason is written into the record
+  @S-reuse-004
+  Scenario: with several features directories, the new feature goes where it is told
+    Given features=docs/specs specs/features
+    When  ant spec new-feature runtime-dirs --in specs/features
+    Then  the file is created there; without --in it goes to the first; a directory not in features= is refused
+```
+
+## Must NOT
+- @N-reuse-001 nothing related means no reason is asked for
+
+## Revisions
+- 2026-10-18 · created from the approved bdd-workflow SPEC (folding gauntlet-hardening and spec-lifecycle) · decision: none -- recorded before ant-mode-skill
+- 2026-10-18 · +S-reuse-004 · decision: none -- new-feature put an ant-mode spec in docs/specs, the first of two directories
+- 2026-11-28 · ~S-reuse-004 moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests

@@ -1,0 +1,12 @@
+# The macOS guards of kit/scripts/detach.sh (2026-10-20, macos-portability).
+# Each must make kit/scripts/lib-job-output.test.sh red (run a copy):
+#   kit/scripts/mutants.sh -f test/mutants/detach.list -- bash kit/scripts/lib-job-output.test.sh
+@@ kit/scripts/detach.sh
+- 2>/dev/null || true)"
++ 2>/dev/null)"
+- "${DETACH_PROC_STATUS:-/proc/self/status}"
++ "/proc/self/status"
+- elif command -v perl >/dev/null 2>&1; then
++ elif false; then
+- echo "detach: no setsid and no perl here -- nothing can give the job a" >&2
++ :
