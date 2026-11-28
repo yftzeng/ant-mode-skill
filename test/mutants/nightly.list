@@ -4,6 +4,8 @@
 # read; each alone holds, so either one dropped survives. Dropped together
 # (2026-11-28, by hand) the suite went red: "a VERDICT that is a symlink is not a night".
 # Not listed either: fix_state's config hash -- fix_touched sees the same edit by mtime.
+# Not tested (so not listed): run_agent's own time limit -- the smallest
+# nightly_fix_timeout_min= is a minute, longer than the suite should wait.
 @@ libexec/ant-nightly.sh
 - nightly_merge) [ "$v" = nobody ] ;;
 + nightly_merge) true ;;
@@ -61,31 +63,33 @@
 + else return 1; fi
 - [ -z "$unread" ] || { echo "- red: remote
 + true || { echo "- red: remote
-- ( cd "$wt" && run_limited
-+ ( run_limited
-- [ ! -f "$ROOT/.ant/config" ] || { cp "$ROOT/.ant/config" "$TMPD/config" && NSNAP="$TMPD/config"; }
-+ :
-- [ -z "$cd" ] || find "$cd/hooks" -newer "$1" 2>/dev/null |
-+ true || find "$cd/hooks" -newer "$1" 2>/dev/null |
 - echo "git-config $(git config
 + : "git-config $(git config
 - wtb="$(mktemp -d)" ||
 + wtb="$TMPD" ||
-- if [ ! -f "$TMPD/fix.marker" ] || [ "$TMPD/fix.marker" -nt "$TMPD/fix.now" ]; then
-+ if false; then
-- printf '%s\n' "$snap" > "$NSNAP"; tamper=
-+ tamper=
-- find "$ROOT" \( -path "$ROOT/.git" -o -path "$lg" \) -prune
-+ find "$ROOT" \( -path "$ROOT/.git" -o -path "$ROOT/.ant/work" -o -path "$lg" \) -prune
-- awk -v r="$ROOT" '$0 == r { print "file ."; next }
-+ awk -v r="$ROOT" '$0 == r { next }
-- lg="$(printf '%s' "$2" | sed 's/[][*?\\]/\\&/g')"
-+ lg="$2"
 - grep -v "^branch\.nightly-fix/$1\." | git hash-object --stdin
 + git hash-object --stdin
 - grep -vE "^refs/(heads|remotes/[^/]+)/nightly-fix/$1 "
 + grep -vE "^refs/(heads|remotes/[^/]+)/nightly-fix/"
-- else touched="$(fix_touched "$TMPD/fix.marker" "$lg" | sort -u | head -20)"; fi
-+ else touched=""; fi
-- git worktree prune >/dev/null 2>&1 || :
+- find "$ROOT" -path "$(glob_lit "$ROOT")/.git" -prune -o -cnewer "$1" -print 2>/dev/null |
++ find "$ROOT" -path "$(glob_lit "$ROOT")/.git" -prune -o -newer "$1" -print 2>/dev/null |
+- [ -z "$cd" ] || find "$cd/hooks" -cnewer "$1" 2>/dev/null |
++ [ -z "$cd" ] || find "$cd/hooks" -newer "$1" 2>/dev/null |
+- $0 == d || $0 == d "/FIX-REPORT.md" || $0 == d "/" l { next }
++ index($0, d) == 1 { next }
+- left=1; kill -TERM -- "-$ap" 2>/dev/null; sleep 1; kill -KILL -- "-$ap" 2>/dev/null
++ left=0; kill -TERM -- "-$ap" 2>/dev/null; sleep 1; kill -KILL -- "-$ap" 2>/dev/null
+- printf '%s' "${body%x}" > "$dir/body"
 + :
+- [ -d "$TMPD" ] || { mkdir -p "$TMPD"; tamper=
++ [ -d "$TMPD" ] || { mkdir -p "$TMPD"; :
+- d="$(printf '%s' "$2" | sed 's|//*|/|g; s|/$||')"
++ d="$2"
+- while IFS= read -r o; do [ -e "$o" ] || git worktree remove --force "$o" >/dev/null 2>&1 || :; done
++ while IFS= read -r o; do git worktree prune; done
+- if [ -n "$NSNAP_SET" ]; then sed -n "s/^$1=//p" <<<"$NSNAP" | head -1; return 0; fi
++ :
+- $0 == r { print "file ."; next }
++ $0 == r { next }
+- out="$(cd "$wt" && run_agent
++ out="$(run_agent

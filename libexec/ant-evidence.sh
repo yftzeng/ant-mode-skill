@@ -730,7 +730,7 @@ while IFS='|' read -r l_name l_tier l_expect l_cmd || [ -n "$l_name" ]; do
   set -m
   ( exec < /dev/null > "$logs/$l_name.log" 2>&1; gate_env_run bash -c "$l_cmd" ) & layer_pid=$!
   set +m
-  wait "$layer_pid"; rc=$?; layer_pid=""
+  wait "$layer_pid"; rc=$?; layer_pid="" pre_bang="${!:-}"
   secs=$((SECONDS - start)); ran=$((ran + 1))
   result="pass"
   case "$l_expect" in

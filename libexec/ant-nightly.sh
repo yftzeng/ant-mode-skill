@@ -39,9 +39,17 @@ NCONF="$ROOT/.ant/nightly.conf"
 # A run reads its settings once, from a copy taken before any project command
 # runs: a layer or the fix agent that rewrites .ant/config cannot change how
 # its own night is reported (review r1, opus M2).
-NSNAP=""
-conf() { local f="${NSNAP:-$ROOT/.ant/config}"; [ -f "$f" ] || return 0; sed -n "s/^$1=//p" "$f" | head -1; }
-conf_has() { local f="${NSNAP:-$ROOT/.ant/config}"; [ -f "$f" ] && grep -q "^$1=" "$f"; }
+# The copy is held in memory, not in a file: a same-user agent can find and
+# rewrite any file the runner keeps (review r4, opus M2 scenario B, L2).
+NSNAP_SET="" NSNAP=""
+conf() {
+  if [ -n "$NSNAP_SET" ]; then sed -n "s/^$1=//p" <<<"$NSNAP" | head -1; return 0; fi
+  [ -f "$ROOT/.ant/config" ] || return 0; sed -n "s/^$1=//p" "$ROOT/.ant/config" | head -1
+}
+conf_has() {
+  if [ -n "$NSNAP_SET" ]; then grep -q "^$1=" <<<"$NSNAP"; return; fi
+  [ -f "$ROOT/.ant/config" ] && grep -q "^$1=" "$ROOT/.ant/config"
+}
 KEYS="nightly nightly_time nightly_layers nightly_notify nightly_notify_on nightly_fix nightly_fix_cap_tokens nightly_fix_cap_usd nightly_fix_timeout_min nightly_merge nightly_walk_max nightly_layer_timeout_min"
 CHANNELS="none session-start push slack telegram discord email other"
 NAME_RE='^[a-z0-9][a-z0-9-]{0,39}$'
@@ -239,7 +247,7 @@ run_night() {
   fi
   echo "$$" > "$NBASE/.lock/pid"
   TMPD="$(mktemp -d)" || return 2
-  [ ! -f "$ROOT/.ant/config" ] || { cp "$ROOT/.ant/config" "$TMPD/config" && NSNAP="$TMPD/config"; }
+  NSNAP="$(cat "$ROOT/.ant/config" 2>/dev/null)"; NSNAP_SET=1
   # shellcheck disable=SC2064  # the paths are fixed now
   trap "rm -rf '$TMPD' '$NBASE/.lock'" EXIT
 
@@ -407,24 +415,52 @@ fix_state() {  # <date>
   # records an upstream (branch.nightly-fix/<date>.*), which is allowed.
   cd="$(git rev-parse --git-common-dir 2>/dev/null)"
   echo "git-config $(git config --file "$cd/config" --list 2>/dev/null | grep -v "^branch\.nightly-fix/$1\." | git hash-object --stdin)"
-  # The runner's own settings snapshot, which the rest of the night reads.
-  [ -z "$NSNAP" ] || echo "runner settings $(git hash-object "$NSNAP" 2>/dev/null)"
 }
-# Files in the checkout -- untracked and ignored ones and .ant/work included,
-# only the logs directory left out -- written after <marker>, the checkout
-# directory itself (a file copied in with its old mtime, or one deleted, shows
-# there), and the repository's git hooks (review r3: opus M2, L1, sonnet N1).
-fix_touched() {  # <marker> <logs dir, computed before the agent ran>
-  local lg cd
-  # find -path takes a glob: the logs path is matched literally (opus L4).
-  lg="$(printf '%s' "$2" | sed 's/[][*?\\]/\\&/g')"
-  find "$ROOT" \( -path "$ROOT/.git" -o -path "$lg" \) -prune -o -newer "$1" -print 2>/dev/null |
-    awk -v r="$ROOT" '$0 == r { print "file ."; next } index($0, r "/") == 1 { print "file " substr($0, length(r) + 2) }'
+# A path for find -path, matched literally: find takes a glob (r3 opus L4,
+# r4 sonnet: $ROOT too), with "//" collapsed and no trailing "/" (r4 opus L3).
+glob_lit() { printf '%s' "$1" | sed 's|//*|/|g; s|\(.\)/$|\1|; s/[][*?\\]/\\&/g'; }
+# What changed in the checkout while the agent ran, by change time (ctime,
+# which a same-user process cannot set back) against <ref>, a file whose
+# mtime is the start time the runner held in memory (r4 opus M1): tracked,
+# untracked and ignored files, .ant/work and the logs included, the checkout
+# directory itself (a file copied in with its old mtime shows there), and the
+# repository's git hooks. Left out: .git (refs and config are compared as
+# state) and what the agent is told to write or the runner writes meanwhile --
+# tonight's directory entry, FIX-REPORT.md and the fix log (r4 opus M3).
+fix_touched() {  # <ref> <tonight's dir> <fix log name>
+  local cd n d
+  d="$(printf '%s' "$2" | sed 's|//*|/|g; s|/$||')"
+  find "$ROOT" -path "$(glob_lit "$ROOT")/.git" -prune -o -cnewer "$1" -print 2>/dev/null |
+    awk -v r="$ROOT" -v d="$d" -v l="$3" '$0 == d || $0 == d "/FIX-REPORT.md" || $0 == d "/" l { next }
+      $0 == r { print "file ."; next } index($0, r "/") == 1 { print "file " substr($0, length(r) + 2) }'
   cd="$(git rev-parse --git-common-dir 2>/dev/null)"
-  [ -z "$cd" ] || find "$cd/hooks" -newer "$1" 2>/dev/null | sed "s|^$ROOT/||; s|^|file |"
+  [ -z "$cd" ] || find "$cd/hooks" -cnewer "$1" 2>/dev/null | sed "s|^$ROOT/||; s|^|file |"
+}
+# The agent in a process group of its own, under a time limit the runner
+# keeps itself (timeout(1) would move it into a group of timeout's), so what
+# it leaves running is found and stopped (r4 opus M2). A child that calls
+# setsid or setpgid leaves the group: detection, not containment.
+# Prints "<rc> <left>" -- left 1 when something of the group outlived it.
+run_agent() {  # <minutes> <log> <command...>
+  local m="$1" log="$2" ap tp rc left=0 n=0
+  shift 2
+  set -m
+  ( exec < /dev/null > "$log" 2>&1; gate_env_run "$@" ) & ap=$!
+  set +m
+  ( sleep $((m * 60)) & s=$!; trap 'kill "$s" 2>/dev/null; exit 0' TERM; wait "$s"
+    kill -TERM -- "-$ap" 2>/dev/null; sleep 5; kill -KILL -- "-$ap" 2>/dev/null ) > /dev/null 2>&1 & tp=$!
+  wait "$ap"; rc=$?
+  kill -TERM "$tp" 2>/dev/null; wait "$tp" 2>/dev/null
+  # Its group outlives it only through what it left running (zombies are
+  # reaped within moments; look three times).
+  while kill -0 -- "-$ap" 2>/dev/null && [ "$n" -lt 3 ]; do sleep 0.2; n=$((n + 1)); done
+  if kill -0 -- "-$ap" 2>/dev/null; then
+    left=1; kill -TERM -- "-$ap" 2>/dev/null; sleep 1; kill -KILL -- "-$ap" 2>/dev/null
+  fi
+  echo "$rc $left"
 }
 fix_agent() {  # <date> <dir> <red names> <last green commit> <entries>
-  local D="$1" dir="$2" fx cmd cap_t cap_u before after moved="" br="nightly-fix/$1" rc wt wtb unread touched lg snap tamper=""
+  local D="$1" dir="$2" fx cmd cap_t cap_u before after moved="" br="nightly-fix/$1" rc wt wtb unread touched tamper="" t0 ref out left body o
   printf '\n## Fix agent\n\n' >> "$dir/body"
   if [ "$(val nightly_fix)" != on ]; then echo "- off (nightly_fix=off)" >> "$dir/body"; return 0; fi
   cap_t="$(val nightly_fix_cap_tokens)" cap_u="$(val nightly_fix_cap_usd)"
@@ -439,8 +475,11 @@ fix_agent() {  # <date> <dir> <red names> <last green commit> <entries>
   # snapshot and the mtime marker live there (review r3, opus M1).
   wtb="$(mktemp -d)" || { echo "- not started: no temp directory for its worktree" >> "$dir/body"; red="$red fix-agent-not-started"; return 0; }
   wt="$wtb/worktree"
-  # A night killed while its agent ran left its worktree registered (sonnet L3).
-  git worktree prune >/dev/null 2>&1 || :
+  # A night killed while its agent ran left its worktree registered (r3
+  # sonnet L3): that registration alone is removed -- the user's other
+  # worktrees, a disk not mounted now among them, are left (r4 sonnet).
+  git worktree list --porcelain 2>/dev/null | awk -v b="refs/heads/$br" '/^worktree / { w = substr($0, 10) } $0 == "branch " b { print w }' |
+    while IFS= read -r o; do [ -e "$o" ] || git worktree remove --force "$o" >/dev/null 2>&1 || :; done
   if git rev-parse -q --verify "refs/heads/$br" >/dev/null; then git worktree add -q "$wt" "$br" >/dev/null 2>&1
   else git worktree add -q -b "$br" "$wt" HEAD >/dev/null 2>&1; fi || {
     echo "- not started: git worktree add for $br failed" >> "$dir/body"; red="$red fix-agent-not-started"; rm -rf "$wtb"; return 0; }
@@ -452,24 +491,29 @@ fix_agent() {  # <date> <dir> <red names> <last green commit> <entries>
     echo "Per-night cap: tokens ${cap_t}, US\$ ${cap_u}. Stop at the cap and say where you stopped."
     echo "Write what you found and did to $dir/FIX-REPORT.md."
   } > "$dir/FIX-BRIEF.md"
-  # What the checks read is fixed before the agent starts: the logs path and a
-  # copy of the settings snapshot in memory.
-  lg="$(logs_abs)"; snap="$(cat "$NSNAP" 2>/dev/null)"
   before="$(fix_state "$D")"
-  touch "$TMPD/fix.marker"; sleep 1
-  ( cd "$wt" && run_limited "$(val nightly_fix_timeout_min)" env ANT_NIGHTLY_BRIEF="$dir/FIX-BRIEF.md" ANT_NIGHTLY_REPORT="$dir/FIX-REPORT.md" \
-    ANT_NIGHTLY_BRANCH="$br" ANT_NIGHTLY_CAP_TOKENS="$cap_t" ANT_NIGHTLY_CAP_USD="$cap_u" bash -c "$cmd" ) > "$dir/fix-$fx.log" 2>&1
-  rc=$?
+  # The report so far is held in memory while the agent runs and written
+  # back after: the agent cannot rewrite it (r4 opus M3).
+  body="$(cat "$dir/body"; echo x)"; rm -f "$dir/body"
+  # The start time is held in memory, after a second has passed, so nothing
+  # the runner did before it reads as changed (r4 opus M1).
+  sleep 1; t0="$(date +%s)"
+  out="$(cd "$wt" && run_agent "$(val nightly_fix_timeout_min)" "$dir/fix-$fx.log" env ANT_NIGHTLY_BRIEF="$dir/FIX-BRIEF.md" ANT_NIGHTLY_REPORT="$dir/FIX-REPORT.md" \
+    ANT_NIGHTLY_BRANCH="$br" ANT_NIGHTLY_CAP_TOKENS="$cap_t" ANT_NIGHTLY_CAP_USD="$cap_u" bash -c "$cmd")"
+  rc="${out%% *}" left="${out##* }"
+  [ "$left" != 1 ] || tamper="processes it left running (stopped)"
   after="$(fix_state "$D")"
-  # A marker it moved to the future, or removed, would hide every write.
-  touch "$TMPD/fix.now"
-  if [ ! -f "$TMPD/fix.marker" ] || [ "$TMPD/fix.marker" -nt "$TMPD/fix.now" ]; then tamper="the runner's mtime marker"
-    touched="file (unknown: the marker was moved)"
-  else touched="$(fix_touched "$TMPD/fix.marker" "$lg" | sort -u | head -20)"; fi
-  # A settings snapshot it rewrote is put back before anything reads it.
-  if [ -n "$NSNAP" ] && [ "$(cat "$NSNAP" 2>/dev/null)" != "$snap" ]; then
-    printf '%s\n' "$snap" > "$NSNAP"; tamper="${tamper:+$tamper, }the runner's settings snapshot"; fi
-  git worktree remove --force "$wt" >/dev/null 2>&1; git worktree prune >/dev/null 2>&1; rm -rf "$wtb"
+  # The reference for "changed since t0" is made now, in a directory the agent
+  # never saw, from the time in memory.
+  ref="$(mktemp -d)/ref"
+  touch -t "$(date -d "@$t0" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$t0" +%Y%m%d%H%M.%S)" "$ref" 2>/dev/null ||
+    { tamper="${tamper:+$tamper, }the checkout check (no reference time)"; }
+  touched="$(fix_touched "$ref" "$dir" "fix-$fx.log" | sort -u | head -20)"
+  rm -rf "$(dirname "$ref")"
+  printf '%s' "${body%x}" > "$dir/body"
+  # The runner's temp directory removed: say so, and make it again.
+  [ -d "$TMPD" ] || { mkdir -p "$TMPD"; tamper="${tamper:+$tamper, }the runner's temp directory (removed)"; }
+  git worktree remove --force "$wt" >/dev/null 2>&1; rm -rf "$wtb"
   # A remote that could not be read at either end went unchecked: said, and red.
   unread="$(printf '%s\n%s\n' "$before" "$after" | sed -n 's/^remote \([^ ]*\) unreadable$/\1/p' | sort -u | paste -sd, -)"
   moved="$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed -n 's/^[<>] //p' |
