@@ -66,6 +66,12 @@ Feature: nightly
     Then  ls-remote runs under timeout(1) or gtimeout when one is there and unbounded otherwise, with no terminal prompt, so a push by URL is seen on a host without timeout(1)
     And   a remote that cannot be read before or after the agent ran makes the night red: "remote <r> could not be read ... went unchecked"
     And   its own nightly-fix/* branch, pushed to the remote and fetched back, is allowed; anything else that moved is "changed while it ran (by it, or by someone else)"
+  @S-nightly-009
+  Scenario: the runner's own files are out of the agent's reach, and the checkout is watched whole
+    Then  the agent's worktree is in a temp directory of its own, not beside the runner's settings snapshot and mtime marker; a snapshot it rewrote is put back before anything reads it, and a marker moved to the future or removed is red
+    And   the logs path and the settings are fixed before the agent starts; only the logs directory is left out of the checkout check, so a verdict record or a walk file it plants under .ant/work is red, as are the repository's git hooks and its git config read as keys
+    And   a file copied in with its old mtime kept shows as the checkout itself changing; a logs_dir with glob characters is matched literally
+    And   its own branch only: push -u of it (the upstream git records) is allowed; another night's nightly-fix/* is not its own; a worktree left registered by a killed night is pruned before the next
 ```
 
 ## Must NOT
@@ -76,3 +82,4 @@ Feature: nightly
 - 2026-11-28 · +S-nightly-001..006 +N-nightly-001 · decision: none -- operator (2026-11-27): optional, default off, first-use interview, a report every night; the additive shape (nightly runs only what no gate runs) chosen over a lighter merge gate for tier 1-2, because most merges are tier 3-4 and need the full verdict anyway; nobody merges a nightly fix automatically
 - 2026-11-28 · ~S-nightly-002 ~S-nightly-003 ~S-nightly-004 ~S-nightly-006 · decision: none -- tier 4 review round 1 (sonnet, opus security lens): a layer reading stdin ate the entries after it; outcomes matched anywhere in the line; nights not run before a green one were never sent; a symlinked or committed VERDICT put a secret or repo text into the session; OTHER_NOTIFY_CMD was on argv; the fix agent could push, tag, or turn its own notification off unseen
 - 2026-11-28 · +S-nightly-007 +S-nightly-008 · decision: none -- tier 4 review round 2 (opus security lens, sonnet): without timeout(1) ls-remote never ran and a push went unseen, and a remote that failed to read was silent; the agent worked in the checkout, where an ignored .env turned the next night green; its own pushed branch read as a violation; a colleague's push in the window read as the agent's. A worktree of its own was chosen over checking `git status --ignored` alone: the check still runs (by mtime, untracked and ignored files included), but only a separate worktree keeps a well-meant fix out of the checkout the next night runs
+- 2026-11-28 · +S-nightly-009 · decision: none -- tier 4 review round 3 (opus security lens, sonnet): the worktree sat beside the runner's snapshot and marker, so the agent could silence its night and blind the check; .ant/work was left out of the check, so a planted verdict record went unseen; the hooks/config check had no test; push -u and a stale worktree gave false reds or none at all; a top-level cp -p and logs_dir=* hid writes. Detection, not containment: the agent runs as the same user (references/nightly.md)

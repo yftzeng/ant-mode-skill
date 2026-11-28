@@ -47,7 +47,16 @@ for t in "${suites[@]}"; do
   if bash "$t" > "$out/$name.txt" 2>&1; then
     echo "  ✓ $t -- $(tail -1 "$out/$name.txt")"
   else
-    echo "  ✗ $t"; tail -20 "$out/$name.txt" | sed 's/^/    /'; fail=1
+    # The failing checks by name, with what they printed around them (a check
+    # prints its evidence before its FAIL line), then the tail: a
+    # suite of hundreds of "ok" lines would otherwise show only its last ok
+    # lines, and a red would have no name.
+    echo "  ✗ $t"
+    if grep -qE '^(FAIL|not ok)' "$out/$name.txt"; then
+      grep -E -B8 -A3 '^(FAIL|not ok)' "$out/$name.txt" | grep -vE '^ok ' | head -80 | sed 's/^/    /'
+      echo "    ..."
+    else echo "    (no FAIL line: the suite stopped early -- its last lines follow)"; fi
+    tail -5 "$out/$name.txt" | sed 's/^/    /'; fail=1
   fi
 done
 

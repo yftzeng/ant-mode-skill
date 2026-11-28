@@ -307,9 +307,13 @@ runs_file="$dir/runs.tsv" run_id="$(date -u +%Y-%m-%dT%H:%M:%SZ)/$$" inflight=""
 # run waits on it, so the trap fires at once (TERM to this process alone, or
 # `timeout`, still stops a 12-minute layer) and stops the whole group: TERM,
 # then KILL for what is left after 5 s.
-layer_pid=""
+layer_pid="" pre_bang=""
 on_signal() {  # <rc>
   local n=0
+  # A signal between the fork and "layer_pid=$!" (bash runs traps between
+  # commands) found no group to stop and left the layer running. $! already
+  # names the child then; pre_bang tells it from an older background job.
+  if [ -n "$inflight" ] && [ -z "$layer_pid" ] && [ -n "${!:-}" ] && [ "${!}" != "$pre_bang" ]; then layer_pid="$!"; fi
   if [ -n "$inflight" ] && [ -n "$layer_pid" ]; then
     kill -TERM -- "-$layer_pid" 2>/dev/null
     wait "$layer_pid" 2>/dev/null
@@ -718,7 +722,7 @@ while IFS='|' read -r l_name l_tier l_expect l_cmd || [ -n "$l_name" ]; do
   fi
   # layer_pid is empty until the fork returns: a signal before that has no
   # group to stop, and must not stop a stale one.
-  start=$SECONDS inflight="$l_name" layer_pid=""
+  start=$SECONDS inflight="$l_name" layer_pid="" pre_bang="${!:-}"
   # No stdin: the loop reads the conf from it, and a layer that reads stdin
   # (make, a test runner, cat) would swallow every layer after it.
   # In the background, under set -m: its own process group, which on_signal

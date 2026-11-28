@@ -390,31 +390,41 @@ tmo() {  # <seconds> <command...>
 # cannot be read, never an empty answer (review r2, opus M1) -- and the
 # checkout's tracked state and configs. Files it writes into the checkout are
 # found by mtime (fix_touched). Detection, not prevention: the agent runs as
-# the user and can do anything the user can.
-NF_LOCAL='^refs/(heads|remotes/[^/]+)/nightly-fix/'
-fix_state() {
-  local r out
-  git for-each-ref --format='%(refname) %(objectname)' | grep -vE "$NF_LOCAL"
+# the user and can do anything the user can (references/nightly.md).
+fix_state() {  # <date>
+  local r out cd
+  # Its own branch only: another night's nightly-fix/* may be under review.
+  git for-each-ref --format='%(refname) %(objectname)' | grep -vE "^refs/(heads|remotes/[^/]+)/nightly-fix/$1 "
   echo "HEAD $(git symbolic-ref -q HEAD || git rev-parse HEAD)"
   for r in $(git remote); do
     if out="$(GIT_TERMINAL_PROMPT=0 tmo 30 git ls-remote "$r" 2>/dev/null)"; then
-      awk -v r="$r" '$2 !~ "^refs/heads/nightly-fix/" { print "remote " r " " $2 " " $1 }' <<<"$out"
+      [ -z "$out" ] || awk -v r="$r" -v b="refs/heads/nightly-fix/$1" '$2 != b { print "remote " r " " $2 " " $1 }' <<<"$out"
     else echo "remote $r unreadable"; fi
   done
   echo "worktree $(git status --porcelain --untracked-files=no | git hash-object --stdin)"
   echo "config $(cat .ant/config .ant/nightly.conf 2>/dev/null | git hash-object --stdin)"
+  # The repository's git config, read as keys: push -u of its own branch
+  # records an upstream (branch.nightly-fix/<date>.*), which is allowed.
+  cd="$(git rev-parse --git-common-dir 2>/dev/null)"
+  echo "git-config $(git config --file "$cd/config" --list 2>/dev/null | grep -v "^branch\.nightly-fix/$1\." | git hash-object --stdin)"
+  # The runner's own settings snapshot, which the rest of the night reads.
+  [ -z "$NSNAP" ] || echo "runner settings $(git hash-object "$NSNAP" 2>/dev/null)"
 }
-# Files in the checkout, untracked and ignored ones included, written after
-# <marker>, and the checkout's own git hooks and config: the agent has a
-# worktree of its own, so anything here is out of bounds (review r2, opus M2).
-fix_touched() {  # <marker>
-  local lg; lg="$(logs_abs)"
-  find "$ROOT" \( -path "$ROOT/.git" -o -path "$ROOT/.ant/work" -o -path "$lg" \) -prune -o -newer "$1" -print 2>/dev/null |
-    sed "s|^$ROOT/|file |" | grep -v "^$ROOT\$"
-  [ ! -d "$ROOT/.git" ] || find "$ROOT/.git/hooks" "$ROOT/.git/config" -newer "$1" 2>/dev/null | sed "s|^$ROOT/|file |"
+# Files in the checkout -- untracked and ignored ones and .ant/work included,
+# only the logs directory left out -- written after <marker>, the checkout
+# directory itself (a file copied in with its old mtime, or one deleted, shows
+# there), and the repository's git hooks (review r3: opus M2, L1, sonnet N1).
+fix_touched() {  # <marker> <logs dir, computed before the agent ran>
+  local lg cd
+  # find -path takes a glob: the logs path is matched literally (opus L4).
+  lg="$(printf '%s' "$2" | sed 's/[][*?\\]/\\&/g')"
+  find "$ROOT" \( -path "$ROOT/.git" -o -path "$lg" \) -prune -o -newer "$1" -print 2>/dev/null |
+    awk -v r="$ROOT" '$0 == r { print "file ."; next } index($0, r "/") == 1 { print "file " substr($0, length(r) + 2) }'
+  cd="$(git rev-parse --git-common-dir 2>/dev/null)"
+  [ -z "$cd" ] || find "$cd/hooks" -newer "$1" 2>/dev/null | sed "s|^$ROOT/||; s|^|file |"
 }
 fix_agent() {  # <date> <dir> <red names> <last green commit> <entries>
-  local D="$1" dir="$2" fx cmd cap_t cap_u before after moved="" br="nightly-fix/$1" rc wt unread touched
+  local D="$1" dir="$2" fx cmd cap_t cap_u before after moved="" br="nightly-fix/$1" rc wt wtb unread touched lg snap tamper=""
   printf '\n## Fix agent\n\n' >> "$dir/body"
   if [ "$(val nightly_fix)" != on ]; then echo "- off (nightly_fix=off)" >> "$dir/body"; return 0; fi
   cap_t="$(val nightly_fix_cap_tokens)" cap_u="$(val nightly_fix_cap_usd)"
@@ -425,10 +435,15 @@ fix_agent() {  # <date> <dir> <red names> <last green commit> <entries>
   [ -n "$cmd" ] || { echo "- not started: .ant/nightly.conf names no fix command" >> "$dir/body"; return 0; }
   # Its own worktree on its own branch: the checkout is the nightly's, not the
   # agent's workspace, and a file it writes there cannot change the next night.
-  wt="$TMPD/fix-worktree"
+  # A directory of its own, not inside the runner's $TMPD: the settings
+  # snapshot and the mtime marker live there (review r3, opus M1).
+  wtb="$(mktemp -d)" || { echo "- not started: no temp directory for its worktree" >> "$dir/body"; red="$red fix-agent-not-started"; return 0; }
+  wt="$wtb/worktree"
+  # A night killed while its agent ran left its worktree registered (sonnet L3).
+  git worktree prune >/dev/null 2>&1 || :
   if git rev-parse -q --verify "refs/heads/$br" >/dev/null; then git worktree add -q "$wt" "$br" >/dev/null 2>&1
   else git worktree add -q -b "$br" "$wt" HEAD >/dev/null 2>&1; fi || {
-    echo "- not started: git worktree add for $br failed" >> "$dir/body"; red="$red fix-agent-not-started"; return 0; }
+    echo "- not started: git worktree add for $br failed" >> "$dir/body"; red="$red fix-agent-not-started"; rm -rf "$wtb"; return 0; }
   {
     echo "# Nightly fix brief $D"; echo
     echo "Red tonight:$3. Logs: $dir/<layer>.log."
@@ -437,19 +452,29 @@ fix_agent() {  # <date> <dir> <red names> <last green commit> <entries>
     echo "Per-night cap: tokens ${cap_t}, US\$ ${cap_u}. Stop at the cap and say where you stopped."
     echo "Write what you found and did to $dir/FIX-REPORT.md."
   } > "$dir/FIX-BRIEF.md"
-  before="$(fix_state)"
+  # What the checks read is fixed before the agent starts: the logs path and a
+  # copy of the settings snapshot in memory.
+  lg="$(logs_abs)"; snap="$(cat "$NSNAP" 2>/dev/null)"
+  before="$(fix_state "$D")"
   touch "$TMPD/fix.marker"; sleep 1
   ( cd "$wt" && run_limited "$(val nightly_fix_timeout_min)" env ANT_NIGHTLY_BRIEF="$dir/FIX-BRIEF.md" ANT_NIGHTLY_REPORT="$dir/FIX-REPORT.md" \
     ANT_NIGHTLY_BRANCH="$br" ANT_NIGHTLY_CAP_TOKENS="$cap_t" ANT_NIGHTLY_CAP_USD="$cap_u" bash -c "$cmd" ) > "$dir/fix-$fx.log" 2>&1
   rc=$?
-  after="$(fix_state)"
-  touched="$(fix_touched "$TMPD/fix.marker" | sort -u | head -20)"
-  git worktree remove --force "$wt" >/dev/null 2>&1; git worktree prune >/dev/null 2>&1
+  after="$(fix_state "$D")"
+  # A marker it moved to the future, or removed, would hide every write.
+  touch "$TMPD/fix.now"
+  if [ ! -f "$TMPD/fix.marker" ] || [ "$TMPD/fix.marker" -nt "$TMPD/fix.now" ]; then tamper="the runner's mtime marker"
+    touched="file (unknown: the marker was moved)"
+  else touched="$(fix_touched "$TMPD/fix.marker" "$lg" | sort -u | head -20)"; fi
+  # A settings snapshot it rewrote is put back before anything reads it.
+  if [ -n "$NSNAP" ] && [ "$(cat "$NSNAP" 2>/dev/null)" != "$snap" ]; then
+    printf '%s\n' "$snap" > "$NSNAP"; tamper="${tamper:+$tamper, }the runner's settings snapshot"; fi
+  git worktree remove --force "$wt" >/dev/null 2>&1; git worktree prune >/dev/null 2>&1; rm -rf "$wtb"
   # A remote that could not be read at either end went unchecked: said, and red.
   unread="$(printf '%s\n%s\n' "$before" "$after" | sed -n 's/^remote \([^ ]*\) unreadable$/\1/p' | sort -u | paste -sd, -)"
   moved="$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed -n 's/^[<>] //p' |
     awk -v u=",$unread," '$1 == "remote" { if (index(u, "," $2 ",")) next; print $1 " " $2 " " $3; next } { print $1 }' | sort -u)"
-  moved="$(printf '%s\n%s\n' "$moved" "$touched" | grep . | sort -u | paste -sd, -)"
+  moved="$(printf '%s\n%s\n%s\n' "$moved" "$touched" "${tamper:+$tamper}" | grep . | sort -u | paste -sd, -)"
   echo "- ran $fx in its own worktree on $br (rc $rc, log fix-$fx.log, brief FIX-BRIEF.md)" >> "$dir/body"
   if git rev-parse -q --verify "refs/heads/$br" >/dev/null; then
     echo "- branch $br at $(git rev-parse --short "refs/heads/$br") -- review it and merge by hand; nobody merges automatically" >> "$dir/body"

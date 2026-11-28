@@ -251,7 +251,7 @@ echo slow > rerun-tag
 printf 'suite | 1 | pass | true\nslow | 1 | pass | bash %s/slow.sh\n' "$T" > .ant/gauntlet.conf
 touch "$T/slow-flag"; rm -f "$T/slow-started"
 bg_run "$ANT" evidence burst-reset --tier 1 > "$T/rri" 2>&1 & ipid=$!
-n=0; while [ ! -e "$T/slow-started" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ ! -e "$T/slow-started" ] && [ "$n" -lt 1200 ]; do sleep 0.1; n=$((n + 1)); done; [ -e "$T/slow-started" ] || echo "the slow layer had not started after 120 s"
 kill -INT -- "-$ipid" 2>/dev/null; wait "$ipid"
 # shellcheck disable=SC2034
 irc=$?; rm -f "$T/slow-flag"
@@ -264,7 +264,7 @@ check "evidence: the next run lists the interrupted one, not a fast pass" \
 echo term > rerun-tag
 touch "$T/slow-flag"; rm -f "$T/slow-started" "$T/slow-sleep.pid"
 "$ANT" evidence burst-reset --tier 1 > "$T/rrt" 2>&1 & tpid=$!
-n=0; while [ ! -e "$T/slow-started" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
+n=0; while [ ! -e "$T/slow-started" ] && [ "$n" -lt 1200 ]; do sleep 0.1; n=$((n + 1)); done; [ -e "$T/slow-started" ] || echo "the slow layer had not started after 120 s"
 t0=$SECONDS; kill -TERM "$tpid" 2>/dev/null; wait "$tpid"
 # shellcheck disable=SC2034
 trc=$? tsecs=$((SECONDS - t0)); rm -f "$T/slow-flag"
@@ -276,7 +276,7 @@ for sig in HUP:129 QUIT:131; do
   touch "$T/slow-flag"; rm -f "$T/slow-started" "$T/slow-sleep.pid"
   # bg_run: a background job in a script otherwise starts with QUIT ignored.
   bg_run "$ANT" evidence burst-reset --tier 1 > "$T/rrs" 2>&1 & tpid=$!
-  n=0; while [ ! -e "$T/slow-started" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
+  n=0; while [ ! -e "$T/slow-started" ] && [ "$n" -lt 1200 ]; do sleep 0.1; n=$((n + 1)); done; [ -e "$T/slow-started" ] || echo "the slow layer had not started after 120 s"
   t0=$SECONDS; kill -"${sig%%:*}" "$tpid" 2>/dev/null; wait "$tpid"
   # shellcheck disable=SC2034
   trc=$? tsecs=$((SECONDS - t0)) want="${sig#*:}"; rm -f "$T/slow-flag"
