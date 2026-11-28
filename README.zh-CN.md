@@ -1,0 +1,172 @@
+[English](README.md) | [繁體中文](README.zh-TW.md) | 简体中文
+
+# ant-mode
+
+一个以证据为先的工程实践 Claude Code plugin。SessionStart hook 会把每个涉及多个文件、需要设计决策或原因不明的任务交给
+`ant-mode` skill；skill 会设定等级、修订有版本的 Gherkin 功能规格，并以仓库 gauntlet 的一次全新运行报告
+EVIDENCE。能写成脚本的规则就写成脚本：skill 的规则表逐条写出执行该规则的命令，或标上“judgment”。
+
+灵感来自 [old-coder](https://github.com/AmazingAng/old-coder)（SPEC ->
+GAUNTLET -> EVIDENCE），并由 `lastline` kit 发展而来（最后一行就是判决，判决就是一个文件）。测量检查清单、单一指标循环、bug
+处理流程与多模型审查改写自 [pstack](https://github.com/michael-denyer/pstack-claude)（MIT）。每段改写文本读取时所依据的上游 commit 记录在 `UPSTREAM.tsv` 中；`ant upstream status` 会列出哪些上游此后有更新，并附上对比链接。
+
+## 与 pstack、old-coder 的比较
+
+| 对比项 | **ant-mode** | pstack | old-coder |
+|---|---|---|---|
+| 形式 | Claude Code plugin：SessionStart 路由 + skill + `ant` 命令 + vendor 进项目的 kit | 大量 skill、playbook、原则与子 agent（约 34 个 skill、24 条原则、22 个 playbook） | 单一 skill（纯 markdown），另附 API 设计 skill |
+| 适用工具 | Claude Code（需要 bash、git） | 以 Cursor 为主，也支持 Claude Code | Claude Code、Codex CLI、Cursor、Aider 等任何 agent |
+| 核心理念 | **Prove it**：每一句“完成／通过／没问题”都要点名能看到它的检查，并说明出问题时它会不会变红 | “想走得快，先往深处走”；不做事前规划 | 不读代码，让它跑过关卡；信任从“检查”转移到“约束” |
+| 按风险分级 | 4 级；第 4 级为信任边界（认证、授权、支付、租户隔离、密钥、审计） | 未提及 | 3 级（第 3 级：支付、认证、数据丢失、并发、公开 API） |
+| 规格（BDD） | Gherkin 功能规格，有版本、场景编号、只能追加的修订记录；先找现有规格修订，新增要说明理由；由 `ant spec lint` 检查 | 不做事前规格（“最好的规格就是代码”） | Gherkin 规格或测试清单，写代码前由人批准 |
+| TDD 红绿 | 每个场景一个测试，先看到它因正确的原因失败；一开始就通过的，用变异证明它是空的还是本来就已实现 | 修 bug 时先写失败的测试（`/tdd`） | 红 → 绿 → 重构，新测试必须先失败 |
+| 验证关卡 | `ant gauntlet suggest` 按项目建议关卡；`ant gauntlet lint` 拦下会吞掉失败、不可能变红的关卡 | 未提及固定关卡 | 一套固定关卡（覆盖率、类型、lint、复杂度、随机顺序等） |
+| 变异测试 | `mutants.sh` 证明每个变异确实跑过且已还原；新检查要先被变异打红一次才算数 | 未提及 | 有，优先用现成工具，手动作为备选 |
+| property-based 测试 | 可选 | 未提及 | 有 |
+| 多模型审查 | 审查者由项目配置 `.ant/config` 按等级决定（`ant review plan`），作者不能自选；第 3、4 级另加由作者自己运行、全新 context 的安全审查；有轮数下限与“修了没验”记录 | 有，`/interrogate` 让不同模型攻击 diff | 第 3 级自我对抗；全新 context 的独立验证（实验性，最多两轮） |
+| 证据报告 | `ant evidence`：同一份源代码、一次全新运行；每个场景必须对应到测试；没跑的关卡要写明类型 | 无固定格式（原则：对真实产物验证） | 有：一次全新运行、数字全部贴出、跳过的关卡附理由 |
+| **规则怎么执行** | **规则表逐条写出由哪个命令执行，做不到的标“judgment”；同一个错误第二次出现，就改成脚本或门禁** | 大多为文字；有“把教训编进结构”原则，`/correct` 维护规则与执行方式对照表 | 大多为文字；要求关卡脚本 fail-closed，并放入已知会失败的反例 |
+| commit 门禁 | `commit.sh`：gate 绿了才 commit、只提交列出的路径；pre-commit hook 拦截裸 commit；红灯 commit 必须标 `(red)` | 未提及 | 未提及 |
+| 长任务与判决 | `detach.sh`、`logged.sh`：长任务能撑过命令超时，判决写成文件；禁止把 gate 接到 `tail` | 未提及 | 未提及 |
+| 多 session、共享分支 | `ant push-scope` 列出分支上不是自己做的、或没过 gate 的 commit；commit 只提交自己的路径 | 有：多 agent 并行、session 交接、worktree 清理等 playbook | 在 spec 中声明隔离方式（worktree 或分支） |
+| 部署后验证 | `ant post-deploy`：线上运行的就是发布的 commit，且 post-deploy 检查通过；`ant stale` 区分“修了没部署”与“已部署”；紧急修复走 `ant hotfix`，记录下来并事后补回 | 有：把 PR 推到可合并（`babysit`）、自动合并 | 未提及 |
+| 记录文件 | 5 种，互不替代：功能规格、术语表、教训、决策记录、backlog；编号由命令分配，有大小上限与 lint | 决策记为 TSV（`/show-me-your-work`）；规则对照表 | spec 与证据报告 |
+| 数字的验证 | 测得的数字先说明限制因素、跑了几次、范围，否则标“无定论” | 有：“解释这个数字”原则、benchmark 清单 | 未提及 |
+| 完成的定义 | 数据 → API → UI 垂直切片、目标角色能找到入口、界面只显示后端真正允许的、所有语言区域、UI 实际走过一遍（否则写“UI 未验证”及原因） | 原则：对真实产物证明它能用 | 关卡没过就不算完成 |
+| 交互状态 | 用户看得见的变更必须覆盖理想、空白、错误、部分、加载、上限、切换角色、中断等状态 | 未提及 | 改动 UI 时加 UI 关卡（axe、截图比对、Lighthouse） |
+| token 用量 | `ant usage` 检测突增并可暂停；`ant claude-batch` 是有预算上限的精简版 `claude -p` | 用户设置推理预算，按角色分配模型 | 按风险调整投入 |
+| 上游出处 | `UPSTREAM.tsv` 记录每段改写来自哪个上游的哪个 commit；`ant upstream status` 检查上游是否有更新 | — | — |
+| 安装 | `/plugin marketplace add yftzeng/ant-mode-skill` | `/plugin marketplace add cursor/plugins` | `npx skills add …` 或复制到 `.claude/skills/` |
+| 许可证 | MIT | MIT | MIT |
+
+pstack 一栏以 [cursor/plugins](https://github.com/cursor/plugins/tree/main/pstack) 主分支的 README 为准；ant-mode 改写时参考的是 [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude) 的 Claude Code 版本（commit 记录在 `UPSTREAM.tsv` 中）。old-coder 一栏以 [AmazingAng/old-coder](https://github.com/AmazingAng/old-coder) 的 README、SKILL.md 与 references/gauntlet.md 为准。“未提及”表示该项目的文档没有写，不代表不能做。比较日期：2026-11-28。
+
+## 安装
+
+不需要在任何官方目录上架：这个仓库本身就是自己的 plugin marketplace（`.claude-plugin/marketplace.json`），所以只要它是公开的，下面任一方式都能用。需要 bash 3.2+ 和 git。
+
+**在 Claude Code 中**
+
+```text
+/plugin marketplace add yftzeng/ant-mode-skill
+/plugin install ant-mode@ant-mode
+```
+
+**在终端中**（`--scope user` 为默认值，作用于这台机器上的所有项目；`--scope project` 记录在仓库的
+`.claude/settings.json` 中；`--scope local` 记录在你未纳入版本控制的 `.claude/settings.local.json` 中）
+
+```sh
+claude plugin marketplace add yftzeng/ant-mode-skill
+claude plugin install ant-mode@ant-mode --scope user
+```
+
+**从 clone 安装**，例如要固定某个 commit 或离线使用
+
+```sh
+git clone https://github.com/yftzeng/ant-mode-skill.git
+claude plugin marketplace add ./ant-mode-skill
+claude plugin install ant-mode@ant-mode
+```
+
+**不安装，只试用一个 session**
+
+```sh
+git clone https://github.com/yftzeng/ant-mode-skill.git
+claude --plugin-dir ./ant-mode-skill
+```
+
+更新：先运行 `claude plugin marketplace update ant-mode`，再运行
+`claude plugin update ant-mode@ant-mode`；卸载：`claude plugin uninstall ant-mode@ant-mode`。由 `ant init` vendor 进仓库的 kit
+会一直留在那里，直到你删除它（`ant doctor` 会报告落后于 plugin 的副本）。
+
+开启一个新的 session。hook 会打印路由指令和 `ant` 命令的路径。然后，在你要处理的仓库中：
+
+```sh
+<plugin>/bin/ant init      # vendor the kit into scripts/, write .ant/config, install the hook
+<plugin>/bin/ant doctor    # check the copy, the hook and this machine
+```
+
+你自己的 `CLAUDE.md` 仍然优先：语言、项目事实和团队约定都放在那里（可以从
+`skills/ant-mode/templates/CLAUDE.project.md` 开始）。
+
+## 目录结构
+
+| 路径 | 内容 |
+|---|---|
+| `hooks/` | SessionStart：`routing.md` + `ant` 的路径，小于 2 KB；PreToolUse：每次工具调用都运行 `ant usage check` |
+| `skills/ant-mode/SKILL.md` | 循环、等级、规则，以及每条规则由什么执行，小于 11.5 KB |
+| `skills/ant-mode/templates/` | 一份功能规格、gauntlet.conf、一份项目 CLAUDE.md |
+| `skills/ant-mode/references/workflow.md` | 循环的细节：目录布局、一个变更从发现到 commit、原因不明的 bug、两个开关 |
+| `bin/ant`, `libexec/` | init、doctor、spec、change、evidence、gauntlet（lint、suggest）、review（setup、plan、usage）、stale、post-deploy、push-scope、record、usage（report、check、ack、statusline-tap）、claude-batch、brief |
+| `.ant/work/`（在你的仓库中） | 会忽略自身（`ant init` 会写入它的 `.gitignore`；你的 `.gitignore` 永远不会被修改）。存放一个变更的 base、批准、跳过项、笔记与 EVIDENCE，以及 kit 写出的所有日志（`.ant/work/logs/`，或 `.ant/config` 中的 `logs_dir=`）。功能规格与决策记录纳入版本控制；`scripts/commit.sh --change <name>` 会把批准、场景、判决与决策追加为 trailer |
+| `specs/features/*.md` | ant-mode 自己的 Gherkin 功能规格；测试用 `# @S-<feature>-NNN` 注释标签标出它们的场景。0.9.3 及以前的修订记录写于 ant-mode 迁移到这里之前，它们所依据的决策记录没有一起迁移过来。这个仓库还没有 `.ant/config`，所以这里没有任何东西会 lint 这些规格 |
+| `test/mutants/*.list` | 守卫机制自己的变异：`kit/scripts/mutants.sh -f test/mutants/libexec.list -- bash test/ant.test.sh`（`mutants-sh.list` 要对一份副本运行；需要几分钟，所以不在 `ci.sh` 中） |
+| `skills/ant-mode/references/gauntlet.md` | 各生态的关卡层级（Rust 包含 miri），以及每条 gauntlet 规则由什么执行 |
+| `skills/ant-mode/references/measure.md` | 一个测得的数字成为证据之前要回答的七个问题；多轮之间只看一个指标 |
+| `skills/ant-mode/references/review.md` | 第 3-4 级审查：由作者以外的模型审同一份 diff、主审的四个分类、`review.md`；`ant review setup|plan`；`ant setup` 涵盖每一项由人决定的设置 |
+| `kit/scripts/` | 由 `ant init` vendor 进仓库：commit.sh + hook、logged.sh、detach.sh、mutate-check.sh、mutants.sh、probe.sh、一个最小的 precommit.sh，以及它们的测试 |
+| `ci.sh` | 这个 plugin 必须通过的所有检查；最后一行为 `ant-mode ci: ALL PASS` |
+
+kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
+里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
+
+## 用量守卫
+
+用量：批处理或长时间任务在开始前，要先说明每次调用的 token 数 x 调用次数（先测一次调用）；用量守卫会在突增时发出警告，用户可以暂停。除此之外没有任何东西会警告：一个长时间的交互式 session 每次调用携带 410-590k token 的
+context，就用掉了某个账号每周用量的 77.9%；而在仓库内启动的 316 次
+`claude -p` 调用，每次加载约 136k token 的项目 context，一天内就增加了 6.4%，并使每周用量超过上限。
+
+分为三层。误拦难以避免，所以默认由守卫警告、由人决定（2026-11-09）：
+
+1. **告警**（`usage_mode=warn`，默认）。PreToolUse hook 会在每次工具调用前运行
+   `ant usage check`。它只读取该 session 的 transcript 自上次调用以来新增的内容（最多读最后 2 MB；在这里对一份 577 MB 的
+   transcript，每次调用约 50 ms）。规则触发时会加入一条以 `⚠ USAGE ALERT` 开头的 systemMessage，列出数字和补救办法，并要求 agent 在下一个安全的时间点停下来报告。首次触发时显示，之后在条件持续期间每
+   `usage_warn_every`（20）次调用显示一次，超过两倍时每 5 次显示一次。`ant usage ack` 可以让它静默一小时。
+2. **对话之外。** 规则触发期间，statusline tap 会在你的 statusline 前面加上红色的
+   `⚠ usage: burn 12.3M/h`；`usage_notify_cmd`（仅限你自己的配置）每个事件运行一次，告警内容从 stdin 传入，以
+   detached 方式运行，最多 10 s。
+3. **人的叫停权。** `ant usage pause --all | --session <id> [--reason
+   "..."]` 会拒绝该 session 的每次工具调用（或所有 session 的调用，以及每次
+   `ant claude-batch` 调用），直到运行 `ant usage resume --all | --session <id>`。这两个命令以及 `ack`
+   都要在终端中或用 `!` 运行：agent 一个都不能运行。`ant usage report` 会列出 session id。
+
+`usage_mode=block` 恢复以拒绝来暂停：burn、account 和 batch 规则会拒绝每次调用，直到运行
+`ant usage ack`，而直接运行的 `claude -p` 会被拒绝。仓库可以收紧为 block；放宽只能来自你自己的文件。
+
+阈值来自你自己的 `~/.claude/ant-usage/config`（`key=value`；这是唯一可以放宽阈值、设置
+`usage_mode=warn` 或 `usage_guard=off`、或提供 `usage_notify_cmd` 的地方），以及仓库的
+`.ant/config`，后者只能让阈值更严格：
+
+| 规则 | 默认值 | 触发条件 |
+|---|---|---|
+| context | `usage_ctx_warn=300000` | 最近一次调用携带的 context token 数超过该值 |
+| burn | `usage_burn_pause=10000000` | 该 session 最近 60 分钟用掉的单位超过该值 |
+| account | `usage_week_pct_per_hour=5` | 七日用量 % 在最近一小时上升超过该点数，或按此速度会在 `usage_project_hours=5` 内、且在重置前达到 100%；需要 statusline tap，否则显示“unavailable” |
+| lean | -- | Bash 中的 `claude -p` 缺少 `--setting-sources user`、`--strict-mcp-config` 或 `--tools`（推荐改用 `ant claude-batch`） |
+| batch | `usage_batch_pause=5000000` | 最近 60 分钟内每次 `ant claude-batch` 调用（所有任务合计）用掉的单位超过该值 |
+| fork | `usage_fork_ctx=100000`、`usage_fork=deny` | 最近一次调用携带的 context 超过该值时发出的 `subagent_type: "fork"` 的 `Agent` 调用：两种模式下都会拒绝（设为 `warn` 只告警，`off` 则放行），除非它的 prompt 中有一行 `ant-fork-ok: <reason, 20+ characters>`（记录在 `~/.claude/ant-usage/fork.jsonl` 中）；替代做法是开启一个全新的 agent，让它的 prompt 指向 `ant brief` 的输出 |
+
+单位是 input token 等价量，按 API 标价比例估算（input 1、cache write 1.25、cache read 0.1、output 5），不是套餐本身的计量方式。
+
+守卫用来发现意外的用量暴增，无法阻止以同一用户身份运行、有意绕过它的 agent。在 warn
+模式下，唯一会拒绝的情况是：用户的暂停；agent 自己 ack、暂停、恢复或写入守卫的状态（`~/.claude/ant-usage/state`）；以及
+fork 规则。写入用户配置、已安装的 plugin 副本（位于 `~/.claude/plugins` 下）或 `~/.claude/settings*.json`，在 warn 模式下会告警，在 block 模式下会被拒绝。文件一律按解析后的路径匹配，从不按写法匹配；消息文本、heredoc
+内容和只读命令从不读取：仓库自己的 `.claude/settings.json`、`package.json` 或 `usage_report.csv` 都是普通文件。仓库内的 plugin 副本仍可编辑，因为那正是正在开发的那一份。仓库的
+`.ant/config` 最多读取 64 KB，从不通过 symlink 读取，也从不在用户的暂停之前读取；`usage_notify_cmd`
+只从你自己的配置文件运行，且该文件必须属于你、不能被组或其他所有人写入。覆盖不到的：藏在变量、base64、alias 或 function 里的命令、python/perl 单行程序、在内部调用 `claude`
+的脚本——这些由 `ant claude-batch` 以及仓库自己对调用点的扫描来覆盖，而这两者仍然是硬性的。
+
+账号的七日和五小时 % 只能通过 statusline 的输入传到 hook。要记录它们，请包装你的 statusline 命令：`"command": "<plugin>/bin/ant usage statusline-tap --then '<your command>'"`。tap 会在 `~/.claude/ant-usage/statusline.jsonl` 追加一行快照（超过 1 MB 时截断），把同样的输入交给你的命令，而且绝不会让
+statusline 失败。没有它时，其他规则照常工作。`ant usage report [--days N] [--session ID]` 会按日期和 session、按批处理任务打印单位、调用次数和每次调用的
+context，有快照时也会打印账号的时间序列。
+
+脚本化的调用改用 `ant claude-batch --name <job> --budget-calls N
+--budget-tokens T [--tools X] -- <prompt>`，而不是 `claude -p`：它总是以精简模式从全新的临时目录运行，并使用
+`--permission-mode dontAsk`（预先允许指定的工具，Read / Glob / Grep 仅限各 `--add-dir` 之下），超过
+`--timeout`（600 s）的调用会被停止，只打印结果文本，把每次调用的用量记录到 `~/.claude/ant-usage/batch.jsonl`，任务预算用完后拒绝下一次调用（exit 3，并附上数字），且首次调用超过 20k 单位（`--max-call-tokens`）时停止整个任务：那次调用就是测量，而一次精简调用只有几千；重置被停止的任务需要 `--confirm-halt`。收到信号或超时，会杀掉该调用的进程组并结算它的预留额度。每次调用的额外开销约 50 ms。
+
+## 环境要求
+
+bash 3.2+、git、POSIX awk/sed/grep/find。不需要 jq 或 node。`ant usage` 需要
+python3（标准库）；没有它时，守卫和 tap 会自动停用。`detach.sh`
+另外需要为任务建立独立的 session（`setsid`）以及默认的信号处理（`env --default-signal` 或 perl）；`scripts/probe.sh` 会端到端地实测这台机器，`ant doctor` 会报告结果。

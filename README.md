@@ -1,3 +1,5 @@
+English | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md)
+
 # ant-mode
 
 A Claude Code plugin for evidence-first engineering. A SessionStart hook routes
@@ -13,6 +15,37 @@ verdict, the verdict is a file). The measurement checklist, the one-metric loop,
 [pstack](https://github.com/michael-denyer/pstack-claude) (MIT).
 The upstream commit each adapted text was read at is in `UPSTREAM.tsv`;
 `ant upstream status` says which upstreams have moved since, with a compare link.
+
+## Compared with pstack and old-coder
+
+| Aspect | **ant-mode** | pstack | old-coder |
+|---|---|---|---|
+| Form | A Claude Code plugin: SessionStart routing + a skill + the `ant` command + a kit vendored into your repo | Many skills, playbooks, principles and subagents (about 34 skills, 24 principles, 22 playbooks) | A single skill (plain markdown), plus an API-design skill |
+| Works with | Claude Code (needs bash, git) | Cursor first, Claude Code too | Claude Code, Codex CLI, Cursor, Aider and any other agent |
+| Core idea | **Prove it**: every "done / passes / fine" names the check that sees it, and says whether that check goes red when it breaks | "To go fast, go deep first"; no up-front planning | Don't read the code, make it pass the gauntlet; trust moves from inspection to constraints |
+| Risk tiers | 4 tiers; tier 4 is a trust boundary (authentication, authorisation, payments, tenant isolation, secrets, audit) | Not mentioned | 3 tiers (tier 3: payments, auth, data loss, concurrency, public API) |
+| Spec (BDD) | Gherkin feature specs, versioned, with scenario IDs and an append-only revisions log; revise an existing spec first, a new one needs a reason; checked by `ant spec lint` | No up-front spec ("the best spec is the code") | A Gherkin spec or a test list, approved by a human before code is written |
+| TDD red-green | One test per scenario, first seen to fail for the right reason; one that passes from the start is shown by mutation to be either empty or already implemented | A failing test first when fixing a bug (`/tdd`) | Red → green → refactor; a new test must fail first |
+| Gauntlet | `ant gauntlet suggest` proposes gates for the project; `ant gauntlet lint` blocks gates that swallow failures or can never go red | No fixed gauntlet mentioned | One fixed gauntlet (coverage, types, lint, complexity, random order, etc.) |
+| Mutation testing | `mutants.sh` proves each mutant really ran and was restored; a new check counts only after a mutant has turned it red once | Not mentioned | Yes, existing tools first, manual as a fallback |
+| Property-based testing | Optional | Not mentioned | Yes |
+| Multi-model review | The reviewers are decided per tier by the project's `.ant/config` (`ant review plan`), not chosen by the author; tiers 3 and 4 add a security review the author runs in a fresh context; a minimum number of rounds and a "fixed but not verified" record | Yes, `/interrogate` has different models attack the diff | Tier 3 self-adversarial; an independent verification in a fresh context (experimental, at most two rounds) |
+| Evidence report | `ant evidence`: the same source, one fresh run; every scenario must map to a test; a gate not run states its kind | No fixed format (principle: verify against the real artifact) | Yes: one fresh run, all numbers pasted, skipped gates with reasons |
+| **How rules are enforced** | **The rule table names, for every rule, the command that enforces it, or "judgment" where none can; the second time the same mistake happens, it becomes a script or a gate** | Mostly prose; a principle of encoding lessons into structure, and `/correct` keeps a table of rules and how each is enforced | Mostly prose; gauntlet scripts must fail closed and include counterexamples known to fail |
+| Commit gate | `commit.sh`: commits only when the gate is green, and only the listed paths; a pre-commit hook blocks a bare commit; a red commit must be marked `(red)` | Not mentioned | Not mentioned |
+| Long jobs and verdicts | `detach.sh`, `logged.sh`: a long job outlives the command timeout and its verdict is written to a file; piping the gate into `tail` is forbidden | Not mentioned | Not mentioned |
+| Several sessions, a shared branch | `ant push-scope` lists the commits on the branch that are not yours or did not pass the gate; a commit includes only your own paths | Yes: playbooks for parallel agents, session handoff, worktree cleanup and more | The spec declares the isolation (worktree or branch) |
+| Post-deploy verification | `ant post-deploy`: what runs live is the commit that shipped, and the post-deploy checks pass; `ant stale` separates "fixed, not deployed" from "deployed"; an emergency fix goes through `ant hotfix`, recorded and caught up afterwards | Yes: drive a PR to mergeable (`babysit`), auto-merge | Not mentioned |
+| Records | 5 kinds, none standing in for another: feature specs, glossary, lessons, decision records, backlog; IDs assigned by a command, with size limits and lint | Decisions recorded as TSV (`/show-me-your-work`); the rule table | The spec and the evidence report |
+| Verifying numbers | A measured number first states its limiting factor, the number of runs and the range, or it is marked "inconclusive" | Yes: an "explain the number" principle, a benchmark checklist | Not mentioned |
+| Definition of done | A vertical slice data → API → UI, the target role can find the way in, the screen shows only what the backend really allows, every locale, the UI actually walked through (otherwise "UI not verified" and why) | Principle: prove it works against the real artifact | Not done until the gauntlet passes |
+| Interaction states | A user-visible change covers the ideal, empty, error, partial, loading, limit, role-switch and interrupted states, among others | Not mentioned | A UI gate when the UI is touched (axe, screenshot diff, Lighthouse) |
+| Token usage | `ant usage` detects spikes and can pause; `ant claude-batch` is a lean `claude -p` with a budget cap | The user sets a reasoning budget; models assigned by role | Effort scaled to risk |
+| Upstream credit | `UPSTREAM.tsv` records, for each adapted passage, the upstream and the commit it was read at; `ant upstream status` checks whether an upstream has moved | — | — |
+| Install | `/plugin marketplace add yftzeng/ant-mode-skill` | `/plugin marketplace add cursor/plugins` | `npx skills add …` or copy into `.claude/skills/` |
+| License | MIT | MIT | MIT |
+
+The pstack column follows the README on the main branch of [cursor/plugins](https://github.com/cursor/plugins/tree/main/pstack); ant-mode's adaptations were read from the Claude Code version, [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude) (the commits are recorded in `UPSTREAM.tsv`). The old-coder column follows the README, SKILL.md and references/gauntlet.md of [AmazingAng/old-coder](https://github.com/AmazingAng/old-coder). "Not mentioned" means the project's documents do not say so, not that it cannot be done. Compared on 2026-11-28.
 
 ## Install
 
