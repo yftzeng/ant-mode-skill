@@ -56,6 +56,16 @@ Feature: nightly
     Then  the fix command runs once with ANT_NIGHTLY_BRIEF (FIX-BRIEF.md: the red layers, the last green commit to bisect from, the rules), ANT_NIGHTLY_BRANCH=nightly-fix/D, ANT_NIGHTLY_CAP_TOKENS and ANT_NIGHTLY_CAP_USD
     And   the report names its branch for a human to merge; any ref other than nightly-fix/* it changed (branches, tags, remote-tracking refs), a remote's branch or tag it pushed, HEAD, the tracked files or .ant/config and .ant/nightly.conf makes the night red, named -- detected after the fact, not prevented
     And   a nightly_merge= other than nobody refuses to run
+  @S-nightly-007
+  Scenario: the fix agent works in a worktree of its own, and the checkout is out of bounds
+    When  a red night starts the fix agent
+    Then  the runner adds a worktree on nightly-fix/D (the branch kept for a person, the worktree removed after) and runs the fix command there
+    And   a file it writes into the checkout -- tracked, untracked or ignored (a .env, a conftest.py) -- or into the checkout's git hooks or config makes the night red, named; a fix written in its own worktree leaves the checkout's next night as red as it was
+  @S-nightly-008
+  Scenario: the remotes are checked on every host, and an unchecked remote is said
+    Then  ls-remote runs under timeout(1) or gtimeout when one is there and unbounded otherwise, with no terminal prompt, so a push by URL is seen on a host without timeout(1)
+    And   a remote that cannot be read before or after the agent ran makes the night red: "remote <r> could not be read ... went unchecked"
+    And   its own nightly-fix/* branch, pushed to the remote and fetched back, is allowed; anything else that moved is "changed while it ran (by it, or by someone else)"
 ```
 
 ## Must NOT
@@ -65,3 +75,4 @@ Feature: nightly
 - 2026-11-28 · created · decision: none -- every feature runs inside one change; nothing schedules checks that no change's gate runs, nor reports a night that did not run
 - 2026-11-28 · +S-nightly-001..006 +N-nightly-001 · decision: none -- operator (2026-11-27): optional, default off, first-use interview, a report every night; the additive shape (nightly runs only what no gate runs) chosen over a lighter merge gate for tier 1-2, because most merges are tier 3-4 and need the full verdict anyway; nobody merges a nightly fix automatically
 - 2026-11-28 · ~S-nightly-002 ~S-nightly-003 ~S-nightly-004 ~S-nightly-006 · decision: none -- tier 4 review round 1 (sonnet, opus security lens): a layer reading stdin ate the entries after it; outcomes matched anywhere in the line; nights not run before a green one were never sent; a symlinked or committed VERDICT put a secret or repo text into the session; OTHER_NOTIFY_CMD was on argv; the fix agent could push, tag, or turn its own notification off unseen
+- 2026-11-28 · +S-nightly-007 +S-nightly-008 · decision: none -- tier 4 review round 2 (opus security lens, sonnet): without timeout(1) ls-remote never ran and a push went unseen, and a remote that failed to read was silent; the agent worked in the checkout, where an ignored .env turned the next night green; its own pushed branch read as a violation; a colleague's push in the window read as the agent's. A worktree of its own was chosen over checking `git status --ignored` alone: the check still runs (by mtime, untracked and ignored files included), but only a separate worktree keeps a well-meant fix out of the checkout the next night runs

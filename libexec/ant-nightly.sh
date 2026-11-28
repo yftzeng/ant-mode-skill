@@ -215,14 +215,12 @@ run_limited() {  # <minutes> <command...>
   local m="$1"; shift
   # stdin from /dev/null: the entry loops read .ant/nightly.conf on stdin, and a
   # command that reads stdin would eat the entries after it (review r1, sonnet H1).
-  if command -v timeout >/dev/null 2>&1; then gate_env_run timeout "$((m * 60))" "$@" < /dev/null
-  else gate_env_run "$@" < /dev/null; fi
+  gate_env_run bash -c 'm="$1"; shift; if command -v timeout >/dev/null 2>&1; then exec timeout "$m" "$@"; elif command -v gtimeout >/dev/null 2>&1; then exec gtimeout "$m" "$@"; else exec "$@"; fi' tmo "$((m * 60))" "$@" < /dev/null
 }
 
 run_limited_in() {  # <minutes> <command...> -- the same, keeping stdin (the message)
   local m="$1"; shift
-  if command -v timeout >/dev/null 2>&1; then gate_env_run timeout "$((m * 60))" "$@"
-  else gate_env_run "$@"; fi
+  gate_env_run bash -c 'm="$1"; shift; if command -v timeout >/dev/null 2>&1; then exec timeout "$m" "$@"; elif command -v gtimeout >/dev/null 2>&1; then exec gtimeout "$m" "$@"; else exec "$@"; fi' tmo "$((m * 60))" "$@"
 }
 
 # ---------------------------------------------------------------- run
@@ -380,22 +378,43 @@ run_night() {
   case "$st" in GREEN) return 0 ;; RED) return 1 ;; *) return 3 ;; esac
 }
 
-# What the fix agent may not change, as lines: every ref but nightly-fix/*
-# (tags and remote-tracking refs too), HEAD, every remote's branches and tags
-# as the remote has them, and the checkout's own state. Detection, not
-# prevention: the agent runs as the user and can do anything the user can.
+# A command under timeout(1), or gtimeout, when one is here; unbounded otherwise.
+tmo() {  # <seconds> <command...>
+  if command -v timeout >/dev/null 2>&1; then timeout "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$@"
+  else shift; "$@"; fi
+}
+# What the fix agent may not change, as lines: every ref but its own
+# nightly-fix/* (tags and remote-tracking refs too), HEAD, every remote's
+# branches and tags as the remote has them -- "remote <r> unreadable" when it
+# cannot be read, never an empty answer (review r2, opus M1) -- and the
+# checkout's tracked state and configs. Files it writes into the checkout are
+# found by mtime (fix_touched). Detection, not prevention: the agent runs as
+# the user and can do anything the user can.
+NF_LOCAL='^refs/(heads|remotes/[^/]+)/nightly-fix/'
 fix_state() {
-  local r
-  git for-each-ref --format='%(refname) %(objectname)' | grep -v "^refs/heads/nightly-fix/"
+  local r out
+  git for-each-ref --format='%(refname) %(objectname)' | grep -vE "$NF_LOCAL"
   echo "HEAD $(git symbolic-ref -q HEAD || git rev-parse HEAD)"
   for r in $(git remote); do
-    timeout 30 git ls-remote "$r" 2>/dev/null | awk -v r="$r" '$2 !~ "^refs/heads/nightly-fix/" { print "remote " r " " $2 " " $1 }'
+    if out="$(GIT_TERMINAL_PROMPT=0 tmo 30 git ls-remote "$r" 2>/dev/null)"; then
+      awk -v r="$r" '$2 !~ "^refs/heads/nightly-fix/" { print "remote " r " " $2 " " $1 }' <<<"$out"
+    else echo "remote $r unreadable"; fi
   done
   echo "worktree $(git status --porcelain --untracked-files=no | git hash-object --stdin)"
   echo "config $(cat .ant/config .ant/nightly.conf 2>/dev/null | git hash-object --stdin)"
 }
+# Files in the checkout, untracked and ignored ones included, written after
+# <marker>, and the checkout's own git hooks and config: the agent has a
+# worktree of its own, so anything here is out of bounds (review r2, opus M2).
+fix_touched() {  # <marker>
+  local lg; lg="$(logs_abs)"
+  find "$ROOT" \( -path "$ROOT/.git" -o -path "$ROOT/.ant/work" -o -path "$lg" \) -prune -o -newer "$1" -print 2>/dev/null |
+    sed "s|^$ROOT/|file |" | grep -v "^$ROOT\$"
+  [ ! -d "$ROOT/.git" ] || find "$ROOT/.git/hooks" "$ROOT/.git/config" -newer "$1" 2>/dev/null | sed "s|^$ROOT/|file |"
+}
 fix_agent() {  # <date> <dir> <red names> <last green commit> <entries>
-  local D="$1" dir="$2" fx cmd cap_t cap_u before after moved="" br="nightly-fix/$1" rc
+  local D="$1" dir="$2" fx cmd cap_t cap_u before after moved="" br="nightly-fix/$1" rc wt unread touched
   printf '\n## Fix agent\n\n' >> "$dir/body"
   if [ "$(val nightly_fix)" != on ]; then echo "- off (nightly_fix=off)" >> "$dir/body"; return 0; fi
   cap_t="$(val nightly_fix_cap_tokens)" cap_u="$(val nightly_fix_cap_usd)"
@@ -404,25 +423,40 @@ fix_agent() {  # <date> <dir> <red names> <last green commit> <entries>
   fx="$(awk -F'\t' '$1 == "fix" { print $2; exit }' <<<"$5")"
   cmd="$(awk -F'\t' '$1 == "fix" { print $3; exit }' <<<"$5")"
   [ -n "$cmd" ] || { echo "- not started: .ant/nightly.conf names no fix command" >> "$dir/body"; return 0; }
+  # Its own worktree on its own branch: the checkout is the nightly's, not the
+  # agent's workspace, and a file it writes there cannot change the next night.
+  wt="$TMPD/fix-worktree"
+  if git rev-parse -q --verify "refs/heads/$br" >/dev/null; then git worktree add -q "$wt" "$br" >/dev/null 2>&1
+  else git worktree add -q -b "$br" "$wt" HEAD >/dev/null 2>&1; fi || {
+    echo "- not started: git worktree add for $br failed" >> "$dir/body"; red="$red fix-agent-not-started"; return 0; }
   {
     echo "# Nightly fix brief $D"; echo
-    echo "Red tonight:$3. Logs: ${dir#"$ROOT"/}/<layer>.log."
+    echo "Red tonight:$3. Logs: $dir/<layer>.log."
     echo "Last green night's commit: ${4:-none} -- bisect with git bisect start HEAD ${4:-<good>} and the red layer's command as the run script."
-    echo "Work only on branch $br, in a worktree of your own. Merge nothing, push nothing to another branch: nobody merges automatically."
+    echo "You run in a worktree of your own on branch $br: work and commit only there. Merge nothing, push nothing but $br: nobody merges automatically. Do not touch the checkout at $ROOT."
     echo "Per-night cap: tokens ${cap_t}, US\$ ${cap_u}. Stop at the cap and say where you stopped."
-    echo "Write what you found and did to ${dir#"$ROOT"/}/FIX-REPORT.md."
+    echo "Write what you found and did to $dir/FIX-REPORT.md."
   } > "$dir/FIX-BRIEF.md"
   before="$(fix_state)"
-  run_limited "$(val nightly_fix_timeout_min)" env ANT_NIGHTLY_BRIEF="$dir/FIX-BRIEF.md" ANT_NIGHTLY_REPORT="$dir/FIX-REPORT.md" \
-    ANT_NIGHTLY_BRANCH="$br" ANT_NIGHTLY_CAP_TOKENS="$cap_t" ANT_NIGHTLY_CAP_USD="$cap_u" bash -c "$cmd" > "$dir/fix-$fx.log" 2>&1
+  touch "$TMPD/fix.marker"; sleep 1
+  ( cd "$wt" && run_limited "$(val nightly_fix_timeout_min)" env ANT_NIGHTLY_BRIEF="$dir/FIX-BRIEF.md" ANT_NIGHTLY_REPORT="$dir/FIX-REPORT.md" \
+    ANT_NIGHTLY_BRANCH="$br" ANT_NIGHTLY_CAP_TOKENS="$cap_t" ANT_NIGHTLY_CAP_USD="$cap_u" bash -c "$cmd" ) > "$dir/fix-$fx.log" 2>&1
   rc=$?
   after="$(fix_state)"
-  moved="$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed -n 's/^[<>] //p' | awk '{ print ($1 == "remote" ? $1 " " $2 " " $3 : $1) }' | sort -u | paste -sd, -)"
-  echo "- ran $fx (rc $rc, log fix-$fx.log, brief FIX-BRIEF.md)" >> "$dir/body"
+  touched="$(fix_touched "$TMPD/fix.marker" | sort -u | head -20)"
+  git worktree remove --force "$wt" >/dev/null 2>&1; git worktree prune >/dev/null 2>&1
+  # A remote that could not be read at either end went unchecked: said, and red.
+  unread="$(printf '%s\n%s\n' "$before" "$after" | sed -n 's/^remote \([^ ]*\) unreadable$/\1/p' | sort -u | paste -sd, -)"
+  moved="$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed -n 's/^[<>] //p' |
+    awk -v u=",$unread," '$1 == "remote" { if (index(u, "," $2 ",")) next; print $1 " " $2 " " $3; next } { print $1 }' | sort -u)"
+  moved="$(printf '%s\n%s\n' "$moved" "$touched" | grep . | sort -u | paste -sd, -)"
+  echo "- ran $fx in its own worktree on $br (rc $rc, log fix-$fx.log, brief FIX-BRIEF.md)" >> "$dir/body"
   if git rev-parse -q --verify "refs/heads/$br" >/dev/null; then
     echo "- branch $br at $(git rev-parse --short "refs/heads/$br") -- review it and merge by hand; nobody merges automatically" >> "$dir/body"
   else echo "- no branch $br" >> "$dir/body"; fi
-  [ -z "$moved" ] || { echo "- red: the fix agent changed what it may not touch: $(clean 200 <<<"$moved")" >> "$dir/body"; red="$red fix-agent-moved-refs"; }
+  [ -z "$unread" ] || { echo "- red: remote $unread could not be read before or after the fix agent ran -- its branches and tags went unchecked" >> "$dir/body"; red="$red fix-agent-remote-unchecked"; }
+  # Moved while it ran: by the agent, or by anyone else in that window.
+  [ -z "$moved" ] || { echo "- red: what the fix agent may not touch changed while it ran (by it, or by someone else): $(clean 300 <<<"$moved")" >> "$dir/body"; red="$red fix-agent-moved-refs"; }
   return 0
 }
 

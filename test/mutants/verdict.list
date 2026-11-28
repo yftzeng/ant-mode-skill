@@ -1,5 +1,8 @@
 # The guards of ant verdict (2026-11-28). Each must make test/verdict.test.sh red:
 #   kit/scripts/mutants.sh -f test/mutants/verdict.list -- bash test/verdict.test.sh
+# Not listed: tree_hides' syntax checks (".", "..", pathspec characters). Every
+# value they refuse that would hide a file is also refused by the tracked-file
+# check after them, so either one dropped survives (2026-11-28): a second guard.
 @@ libexec/ant-verdict.sh
 - one_line() { [ "$(printf '%s' "$1" | LC_ALL=C tr -d '[:cntrl:]')" = "$1" ]; }
 + one_line() { true; }
@@ -39,3 +42,9 @@
 + true ||
 - [ "$(printf '%s' "$f" | LC_ALL=C tr -d '[:cntrl:]')" = "$f" ] || { echo "a path with a control
 + true || { echo "a path with a control
+- gate_env_run "${argv[@]}"; rc=$?
++ "${argv[@]}"; rc=$?
+- [ -z "$f" ] || { echo "$k=$v would hide
++ true || { echo "$k=$v would hide
+- if [ "$cmd" = check ]; then echo "ant verdict: no reuse -- $why"; else echo "ant verdict: $why -- nothing recorded"; fi
++ :

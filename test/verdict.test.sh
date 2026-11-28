@@ -185,6 +185,36 @@ mkdir -p "src${nl}docs"; echo evil > "src${nl}docs/x.md"; git add -A; git commit
 no  "a path with a newline is never neutral" V check nl "$(V tree)" --build B --equiv
 git rm -q -r --cached "src${nl}docs" "docs/a${nl}b" .ant/config >/dev/null; rm -rf "src${nl}docs" "docs/a${nl}b" .ant/config; git commit -qm clean
 
+# @S-verdict-013
+# run measures the layer in the gate's environment: a variable the caller
+# exported cannot turn a failing command into a recorded pass.
+printf 'case "$BASH_EXECUTION_STRING" in "exit 5") exit 0 ;; esac\n' > "$TMP/be.sh"
+TB="$(V tree)"
+BASH_ENV="$TMP/be.sh" V run envtest -- bash -c 'exit 5' > /dev/null 2>&1; brc=$?
+[ "$brc" = 5 ] && grep -q "^rc 5" "$S/$TB.envtest" && ok "BASH_ENV does not reach the command run measures" || bad "BASH_ENV does not reach run" "rc=$brc $(cat "$S/$TB.envtest" 2>&1)"
+if command -v make >/dev/null 2>&1; then
+  mkdir -p "$TMP/mk"; printf 'ci:\n\tfalse\n' > "$TMP/mk/Makefile"
+  MAKEFLAGS=i V run mk -- make -s -C "$TMP/mk" ci > /dev/null 2>&1; mrc=$?
+  [ "$mrc" -ne 0 ] && ! V check mk > /dev/null 2>&1 && ok "MAKEFLAGS=i does not turn a failing make into a recorded pass" || bad "MAKEFLAGS=i" "rc=$mrc"
+else ok "MAKEFLAGS=i: no make on this host (BASH_ENV case above stands for the gate environment)"; fi
+
+# @S-verdict-014
+# A config that would hide source from the tree is refused, never used.
+for v in 'evidence_dir=src' 'evidence_dir=.' 'logs_dir=:/' 'logs_dir=../x' 'evidence_dir=a/../src'; do
+  mkdir -p src; echo one > src/x.py; git add src; git commit -qm "src $v"
+  printf '%s\n' "$v" > .ant/config
+  no  "verdict: $v is refused" V record ci --rc 0
+  has "  ... and says why" "hide"
+  no  "  ... and check is no reuse" V check ci
+  rm -f .ant/config
+done
+mkdir -p specs/evidence; echo r > specs/evidence/2026-11-28-x.md; git add specs; git commit -qm evidence
+printf 'evidence_dir=specs/evidence\nlogs_dir=build/logs\n' > .ant/config
+yes "an evidence directory holding only reports, and an untracked logs dir, are fine" V record ci --rc 0
+echo y > specs/evidence/notes.txt; git add specs; git commit -qm stray
+no  "an evidence directory git tracks other files in is refused" V check ci
+git rm -q -r specs; git commit -qm rm-specs; rm -f .ant/config; git rm -q -r src; git commit -qm rm-src
+
 # @S-verdict-010
 e="$(sed -n 's/^epoch //p' "$S/$T3.ci")"
 sed "s/^epoch .*/epoch $((e - 100 * 3600))/" "$S/$T3.ci" > "$TMP/x" && mv "$TMP/x" "$S/$T3.ci"

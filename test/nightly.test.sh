@@ -172,19 +172,19 @@ git branch release HEAD~1
 printf 'fix | rogue | git branch -f release HEAD\n' >> .ant/nightly.conf
 run --date 2026-11-18
 check "a fix agent that moves a branch it may not touch is red, named" \
-  'grep -q "fix agent changed what it may not touch: refs/heads/release" "$N/2026-11-18/REPORT.md" && grep -q "fix-agent-moved-refs" "$N/2026-11-18/VERDICT"'
+  'grep -q "fix agent may not touch changed while it ran (by it, or by someone else): refs/heads/release" "$N/2026-11-18/REPORT.md" && grep -q "fix-agent-moved-refs" "$N/2026-11-18/VERDICT"'
 git init -q --bare "$T/origin.git"; git remote add origin "$T/origin.git"; git push -q origin HEAD:main HEAD:release 2>/dev/null
 sed -i.bak '/^fix |/d' .ant/nightly.conf && rm -f .ant/nightly.conf.bak
 printf 'fix | pusher | git push -q -f origin HEAD~1:main 2>/dev/null; git tag sneaky\n' >> .ant/nightly.conf
 run --date 2026-11-19
 check "a fix agent that pushes to the remote or adds a tag is red, named" \
-  'grep -q "fix agent changed what it may not touch: .*refs/tags/sneaky" "$N/2026-11-19/REPORT.md" && grep -q "remote origin refs/heads/main" "$N/2026-11-19/REPORT.md"'
+  'grep -q "fix agent may not touch changed while it ran (by it, or by someone else): .*refs/tags/sneaky" "$N/2026-11-19/REPORT.md" && grep -q "remote origin refs/heads/main" "$N/2026-11-19/REPORT.md"'
 sed -i.bak '/^fix |/d' .ant/nightly.conf && rm -f .ant/nightly.conf.bak
-printf 'fix | muter | sed -i.bak "s/^nightly_notify=.*/nightly_notify=none/" .ant/config\n' >> .ant/nightly.conf
+printf 'fix | muter | sed -i.bak "s/^nightly_notify=.*/nightly_notify=none/" "%s/.ant/config"\n' "$R" >> .ant/nightly.conf
 "$ANT" nightly set nightly_notify=slack >/dev/null 2>&1; rm -f "$T"/curl.*
 run --date 2026-11-20
 check "a fix agent that rewrites .ant/config is red, and the night is still sent as configured" \
-  'grep -q "fix agent changed what it may not touch: .*config" "$N/2026-11-20/REPORT.md" && grep -q "^- slack: sent" "$N/2026-11-20/REPORT.md" && grep -q "notify=slack" "$N/2026-11-20/REPORT.md"'
+  'grep -q "fix agent may not touch changed while it ran (by it, or by someone else): .*config" "$N/2026-11-20/REPORT.md" && grep -q "^- slack: sent" "$N/2026-11-20/REPORT.md" && grep -q "notify=slack" "$N/2026-11-20/REPORT.md"'
 sed -i.bak 's/^nightly_notify=none/nightly_notify=slack/' .ant/config && rm -f .ant/config.bak
 sed -i.bak '/^nightly_fix_cap_tokens=/d' .ant/config && rm -f .ant/config.bak
 run --date 2026-11-23

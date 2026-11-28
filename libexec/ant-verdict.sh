@@ -66,6 +66,34 @@ store_ok() {  # real directories (or absent), never symlinks, and nothing in it 
     [ -z "$(git ls-files -- .ant/work/verdicts 2>/dev/null | head -1)" ]
 }
 now_epoch() { date -u +%s; }
+# The tree leaves out evidence_dir= and a relative logs_dir= (source_tree). A
+# value that would hide source -- ".", "..", a pathspec, a directory git
+# tracks files in (for evidence_dir: anything but its <date>-<change>.md
+# reports) -- would make a changed tree read as the recorded one, so it is
+# refused rather than measured: one definition of the tree, ant evidence's,
+# and no reuse on a config that bends it (review r2, opus M4). Prints why.
+tree_hides() {
+  local k v c f
+  for k in evidence_dir logs_dir; do
+    if [ "$k" = evidence_dir ]; then v="$(evidence_dir)"; else v="$(logs_dir)"; case "$v" in /*) continue ;; esac; fi
+    v="${v%/}"
+    [ -n "$v" ] || { echo "$k= is empty"; return 0; }
+    case "$v" in :*|*'*'*|*'?'*|*'['*|*'\'*) echo "$k=$v is a pathspec, not a directory: it would hide source from the tree"; return 0 ;; esac
+    local IFS=/
+    for c in $v; do
+      case "$c" in ""|.|..) echo "$k=$v steps out of a plain directory: it would hide source from the tree"; return 0 ;; esac
+    done
+    unset IFS
+    if [ "$k" = evidence_dir ]; then
+      f="$({ git ls-files -- "$v"; git ls-files --others --exclude-standard -- "$v"; } 2>/dev/null |
+        grep -vE "^$(printf '%s' "$v" | sed 's/[.]/\\./g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9][a-z0-9-]*\.md\$" | head -1)"
+    else
+      f="$(git ls-files -- "$v" 2>/dev/null | head -1)"
+    fi
+    [ -z "$f" ] || { echo "$k=$v would hide $(printf '%s' "$f" | LC_ALL=C tr -d '[:cntrl:]' | cut -c1-120) from the tree"; return 0; }
+  done
+  return 1
+}
 
 # A record's keys, each exactly once, or rc 1. Prints "key<TAB>value" lines.
 read_record() {  # <file>
@@ -143,6 +171,7 @@ cmd="${1:-}"
 case "$cmd" in
   tree)
     [ $# -eq 0 ] || usage
+    if why="$(tree_hides)"; then echo "ant verdict: $why -- refused" >&2; exit 2; fi
     source_tree || { echo "ant verdict: cannot read the working state" >&2; exit 2; }
     exit 0 ;;
   prune)
@@ -177,12 +206,20 @@ done
 [ -z "$run" ] || valid_run "$run" || { echo "ant verdict: bad --run '$run'" >&2; exit 2; }
 [ -z "$build" ] || valid_build "$build" || { echo "ant verdict: bad --build" >&2; exit 2; }
 
+if why="$(tree_hides)"; then
+  if [ "$cmd" = check ]; then echo "ant verdict: no reuse -- $why"; else echo "ant verdict: $why -- nothing recorded"; fi
+  exit 1
+fi
+
 if [ "$cmd" = run ]; then
   [ -z "$tree" ] && [ "$rc_set" = 0 ] && [ -z "$command" ] && [ -z "$age" ] && [ "$equiv" = 0 ] && [ "${#argv[@]}" -gt 0 ] || usage
   command="${argv[*]}"
   one_line "$command" || { echo "ant verdict: the command takes one line of text, no control character" >&2; exit 2; }
   t0="$(source_tree)" || { echo "ant verdict: cannot read the working state -- nothing run"; exit 2; }
-  "${argv[@]}"; rc=$?
+  # The gate's environment, as every layer gets: MAKEFLAGS=i or a BASH_ENV in
+  # the caller's shell must not turn a failing command into a recorded pass
+  # (review r2, opus M3).
+  gate_env_run "${argv[@]}"; rc=$?
   bash "${BASH_SOURCE[0]}" record "$layer" "$t0" --rc "$(( rc > 255 ? 255 : rc ))" --cmd "$command" ${run:+--run "$run"} ${build:+--build "$build"} >&2 || true
   exit "$rc"
 fi

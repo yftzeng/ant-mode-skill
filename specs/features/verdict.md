@@ -78,6 +78,14 @@ Feature: verdict
     Then  a record whose time is not a UTC timestamp, whose commit is not a sha or none, or whose epoch has a leading zero is no reuse, and it decides alone (no --equiv)
     And   a store any file of which git tracks is not reused and not written: a cloned repo cannot ship its verdicts
     And   a path between two trees that holds a newline or another control character is never neutral
+  @S-verdict-013
+  Scenario: run measures the command in the gate's environment
+    When  ant verdict run runs a command with MAKEFLAGS=i, GNUMAKEFLAGS or a BASH_ENV exported by the caller
+    Then  the command sees only the gate's allow-list (gate_env_run), so a failing make is recorded as failing
+  @S-verdict-014
+  Scenario: a config that would hide source from the tree is refused
+    Given evidence_dir= or a relative logs_dir= that is ".", has a ".." or empty component, is a pathspec (":", "*", "?", "[", a backslash), or names a directory git tracks files in (evidence_dir: anything but its <date>-<change>.md reports, untracked files included)
+    Then  tree exits 2, record and run record nothing and exit 1, and check is no reuse, each naming the key and a file it would hide
 ```
 
 ## Must NOT
@@ -87,3 +95,4 @@ Feature: verdict
 - 2026-11-28 · created · decision: none -- no feature reuses a layer's result: evidence runs every layer fresh (S-evidence-022 chose not to reuse across runs); a verdict store keyed by the exact tree is a separate capability, ported from a repo adapter
 - 2026-11-28 · +S-verdict-001..010 +N-verdict-001 · decision: none -- ported from a repo's interim verdict script (record | check | tree, exact tree, rc 0 only, missing store = no reuse) with its review's LOWs fixed: a newline in --cmd could forge a first "rc 0" line, --rc defaulted to 0, an environment variable moved the store, verdicts never expired or were pruned; equivalence reuse compares trees, not patch-ids, because two branches with the same patch-id can still differ in what their base brought in
 - 2026-11-28 · +S-verdict-011 +S-verdict-012 · decision: none -- tier 4 review round 1 (sonnet, opus security lens): record writes what the caller claims (run measures it), a committed store came with a clone, an octal epoch fell through to --equiv, a path with a newline passed the per-line neutral ERE
+- 2026-11-28 · +S-verdict-013 +S-verdict-014 · decision: none -- tier 4 review round 2 (opus security lens): run measured the command in the caller's whole environment (MAKEFLAGS=i recorded a failing make ci as a pass), and evidence_dir=src made every src change keep the recorded tree. Refusing such a config was chosen over measuring the tree with them included: that would give ant verdict a second definition of the tree, unlike ant evidence's, and logs written during a run would move it

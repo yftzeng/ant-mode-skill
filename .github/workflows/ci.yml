@@ -9,7 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      # Pinned by commit: a tag can be moved (v4.3.1).
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
       - run: sudo apt-get install -y shellcheck
       # The last line is the verdict: ALL PASS, PASS with skips, or FAILED.
       - run: bash ci.sh

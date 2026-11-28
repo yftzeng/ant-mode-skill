@@ -3,6 +3,7 @@
 # Not listed: verdict_of's symlink/owner test and nights()' -type f guard the same
 # read; each alone holds, so either one dropped survives. Dropped together
 # (2026-11-28, by hand) the suite went red: "a VERDICT that is a symlink is not a night".
+# Not listed either: fix_state's config hash -- fix_touched sees the same edit by mtime.
 @@ libexec/ant-nightly.sh
 - nightly_merge) [ "$v" = nobody ] ;;
 + nightly_merge) true ;;
@@ -30,8 +31,8 @@
 + if false; then over=
 - elif [ -n "$ere" ] && [ -n "$changed" ] && grep -qE -- "$ere" <<<"$changed" 2>/dev/null; then why=
 + elif false; then why=
-- [ -z "$moved" ] || { echo "- red: the fix agent changed
-+ true || { echo "- red: the fix agent changed
+- [ -z "$moved" ] || { echo "- red: what the fix agent may not touch
++ true || { echo "- red: what the fix agent may not touch
 - if [ "$cap_t" = none ] && [ "$cap_u" = none ]; then
 + if false; then
 - if conf_has nightly_merge && [ "$(conf nightly_merge | tr -d '\r')" != nobody ]; then
@@ -40,8 +41,8 @@
 + if [ "$st" = GREEN ] && [ "$(val nightly_notify_on)" != always ]; then
 - elif [ "$s" != GREEN ]; then echo
 + else echo
-- if command -v timeout >/dev/null 2>&1; then gate_env_run timeout "$((m * 60))" "$@" < /dev/null
-+ if command -v timeout >/dev/null 2>&1; then gate_env_run timeout "$((m * 60))" "$@"
+- tmo "$((m * 60))" "$@" < /dev/null
++ tmo "$((m * 60))" "$@"
 - "nightly $1: GREEN "*) echo GREEN ;;
 + *GREEN*) echo GREEN ;;
 - extra=" -- no run recorded on $gaps";
@@ -52,11 +53,21 @@
 + elif [ "$s" != GREEN ]; then echo "nightly: $l -- ant nightly status"; fi
 - printf '%s\n' "$msg" | run_limited_in 1 bash "$TMPD/notify.sh"
 + printf '%s\n' "$msg" | run_limited_in 1 bash -c "$u"
-- timeout 30 git ls-remote "$r" 2>/dev/null |
-+ true |
-- echo "config $(cat .ant/config .ant/nightly.conf 2>/dev/null | git hash-object --stdin)"
-+ :
+- if out="$(GIT_TERMINAL_PROMPT=0 tmo 30 git ls-remote "$r" 2>/dev/null)"; then
++ if out="$(true)"; then
+- else echo "remote $r unreadable"; fi
++ else :; fi
+- else shift; "$@"; fi
++ else return 1; fi
+- [ -z "$unread" ] || { echo "- red: remote
++ true || { echo "- red: remote
+- touched="$(fix_touched "$TMPD/fix.marker" | sort -u | head -20)"
++ touched=""
+- ( cd "$wt" && run_limited
++ ( run_limited
+- NF_LOCAL='^refs/(heads|remotes/[^/]+)/nightly-fix/'
++ NF_LOCAL='^refs/heads/nightly-fix/'
 - [ ! -f "$ROOT/.ant/config" ] || { cp "$ROOT/.ant/config" "$TMPD/config" && NSNAP="$TMPD/config"; }
 + :
-- git for-each-ref --format='%(refname) %(objectname)' | grep -v "^refs/heads/nightly-fix/"
-+ git for-each-ref --format='%(refname) %(objectname)' refs/heads | grep -v "^refs/heads/nightly-fix/"
+- git for-each-ref --format='%(refname) %(objectname)' | grep -vE "$NF_LOCAL"
++ git for-each-ref --format='%(refname) %(objectname)' refs/heads | grep -vE "$NF_LOCAL"
