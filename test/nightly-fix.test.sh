@@ -146,10 +146,10 @@ repo '( sleep 3; echo SKIP_FLAKY=1 > '"$X"'/.env ) > /dev/null 2>&1 < /dev/null 
 check "a child the agent leaves running is red, stopped, and cannot turn the next night green" \
   'report 2026-11-26 | grep -q "processes it left running" && [ ! -e .env ] && grep -q "^nightly 2026-11-27: RED" .ant/work/logs/nightly/2026-11-27/VERDICT'
 X="$(nx)"
-repo '( sleep 3; printf "nightly_notify=none\n" > '"$X"'/.ant/config ) > /dev/null 2>&1 < /dev/null &'
+repo 'sed -i.bak "s/^nightly_notify=.*/nightly_notify=none/" '"$X"'/.ant/config'
 "$ANT" nightly set nightly_notify=session-start >/dev/null 2>&1; git commit -qam notify
 "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
-check "  ... and the night is reported with the settings read before it ran" 'report 2026-11-26 | grep -q "notify=session-start" && report 2026-11-26 | grep -q "^- session-start: shown"'
+check "the night is reported with the settings read before the agent ran, though it rewrote .ant/config" 'report 2026-11-26 | grep -q "notify=session-start" && report 2026-11-26 | grep -q "^- session-start: shown"'
 X="$(nx)"
 repo 'git commit -q --allow-empty -m fix; mkdir -p '"$X"'/.ant/work/logs/ant; echo "commit $(git rev-parse HEAD)" > '"$X"'/.ant/work/logs/ant/last-gate'
 "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
@@ -195,6 +195,68 @@ repo 'true'
 git worktree add -q "$T/stale-wt" nightly-fix/2026-11-26 2>/dev/null; rm -rf "$T/stale-wt"
 "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
 check "a stale worktree left by a killed night does not stop a re-run of that date" '! report 2026-11-26 | grep -q "not started"'
+
+# @S-nightly-011
+# Round 5: the night's own record survives the agent, and a red night does
+# not turn green at the same commit (the primary guard).
+UNIT='[ -f .env ] && . ./.env; [ "${SKIP_FLAKY:-0}" = 1 ] && exit 0; exit 4'
+X="$(nx)"
+repo 'echo SKIP_FLAKY=1 > '"$X"'/.env; kill -9 "$(cat "$(dirname "$(dirname "$ANT_NIGHTLY_REPORT")")/.lock/pid")"; sleep 1' "$UNIT"
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+check "an agent that kills the runner leaves tonight RED, written before it ran" 'grep -q "^nightly 2026-11-26: RED" .ant/work/logs/nightly/2026-11-26/VERDICT && grep -q "did not finish" .ant/work/logs/nightly/2026-11-26/VERDICT'
+"$ANT" nightly run --date 2026-11-27 > "$T/o2" 2>&1
+check "  ... and the next night at the same commit is not green, though its layers pass" \
+  'grep -q "^nightly 2026-11-27: RED" .ant/work/logs/nightly/2026-11-27/VERDICT && report 2026-11-27 | grep -q "unchanged commit" && report 2026-11-27 | grep -q "^| unit | layer | pass"'
+X="$(nx)"
+repo 'echo SKIP_FLAKY=1 > '"$X"'/.env; chmod 500 "$(dirname "$ANT_NIGHTLY_REPORT")"' "$UNIT"
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+chmod -R u+rwx .ant/work/logs 2>/dev/null
+check "an agent that makes tonight's directory read-only: the night is still written, red, named" \
+  'grep -q "^nightly 2026-11-26: RED" .ant/work/logs/nightly/2026-11-26/VERDICT && report 2026-11-26 | grep -q "tonight.s report directory"'
+X="$(nx)"
+repo 'echo SKIP_FLAKY=1 > '"$X"'/.env; rm -rf "$(dirname "$ANT_NIGHTLY_REPORT")"' "$UNIT"
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+check "an agent that removes tonight's directory: the night is still written, red" \
+  'grep -q "^nightly 2026-11-26: RED" .ant/work/logs/nightly/2026-11-26/VERDICT && report 2026-11-26 | grep -q "tonight.s report directory"'
+repo 'rm -f "$(dirname "$ANT_NIGHTLY_REPORT")/VERDICT"; mkdir "$(dirname "$ANT_NIGHTLY_REPORT")/VERDICT"'
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+check "an agent that puts a directory where VERDICT goes: it is still a one-line file, red" \
+  '[ -f .ant/work/logs/nightly/2026-11-26/VERDICT ] && grep -q "^nightly 2026-11-26: RED" .ant/work/logs/nightly/2026-11-26/VERDICT && report 2026-11-26 | grep -q "tonight.s report directory (VERDICT replaced)"'
+repo 'true' 'test -f "'"$T"'/green-now"'
+"$ANT" nightly run --date 2026-11-25 > "$T/o" 2>&1
+mkdir -p .ant/work/logs/nightly/2026-11-26; git rev-parse HEAD > .ant/work/logs/nightly/2026-11-26/COMMIT; echo partial > .ant/work/logs/nightly/2026-11-26/REPORT.md
+touch "$T/green-now"; "$ANT" nightly run --date 2026-11-27 > "$T/o" 2>&1
+check "a night that started and did not finish is RED, its report kept, not 'no run recorded'" \
+  'grep -q "^nightly 2026-11-26: RED (the run started and did not finish)" .ant/work/logs/nightly/2026-11-26/VERDICT && grep -qx partial .ant/work/logs/nightly/2026-11-26/REPORT.md'
+check "  ... and tonight, green at its commit, is red: unchanged commit, red before" 'grep -q "^nightly 2026-11-27: RED" .ant/work/logs/nightly/2026-11-27/VERDICT && report 2026-11-27 | grep -q "unchanged commit"'
+"$ANT" nightly run --date 2026-11-28 > "$T/o" 2>&1
+check "  ... it stays red while the commit is the same" 'grep -q "^nightly 2026-11-28: RED" .ant/work/logs/nightly/2026-11-28/VERDICT'
+git commit -q --allow-empty -m "nightly: the 11-25 red was a flake (seen)"
+"$ANT" nightly run --date 2026-11-29 > "$T/o" 2>&1
+check "  ... and a new commit clears it" 'grep -q "^nightly 2026-11-29: GREEN" .ant/work/logs/nightly/2026-11-29/VERDICT'
+rm -f "$T/green-now"
+# A find(1) without -cnewer (BusyBox) must not turn the check off silently.
+FB="$T/fbin"; mkdir -p "$FB"; RF="$(command -v find)"
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = -cnewer ] && { echo "find: unrecognized: -cnewer" >&2; exit 1; }; done\nexec %s "$@"\n' "$RF" > "$FB/find"; chmod +x "$FB/find"
+X="$(nx)"
+repo 'echo SKIP_FLAKY=1 > '"$X"'/.env' "$UNIT"
+PATH="$FB:$PATH" "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+check "a find without -cnewer makes the night red and says so, never a silent pass" 'report 2026-11-26 | grep -q "no -cnewer"'
+# logs_dir spelled with ./, .. or // is the same directory: no false red.
+for v in ./.ant/work/logs .ant/work/../work/logs .ant//work/logs; do
+  repo 'echo ok > "$ANT_NIGHTLY_REPORT"'
+  printf 'logs_dir=%s\n' "$v" >> .ant/config; git commit -qam "logs $v"
+  "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+  check "logs_dir=$v gives a well-behaved agent no false red" '[ -f .ant/work/logs/nightly/2026-11-26/REPORT.md ] && ! grep -q "may not touch" .ant/work/logs/nightly/2026-11-26/REPORT.md'
+done
+# TERM to the runner's whole process group stops the agent too.
+repo 'echo $$ > "'"$T"'/agent.pid"; sleep 30; touch "'"$T"'/agent-survived"'
+rm -f "$T/agent.pid" "$T/agent-survived"
+perl -e 'setpgrp(0,0); exec @ARGV' "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1 & rp=$!
+n=0; while [ ! -s "$T/agent.pid" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
+kill -TERM -- "-$rp" 2>/dev/null; wait "$rp" 2>/dev/null; sleep 2
+check "TERM to the runner's process group stops the agent with it" '[ -s "$T/agent.pid" ] && ! kill -0 "$(cat "$T/agent.pid")" 2>/dev/null && grep -q "^nightly 2026-11-26: RED" .ant/work/logs/nightly/2026-11-26/VERDICT'
+kill "$(cat "$T/agent.pid" 2>/dev/null)" 2>/dev/null
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

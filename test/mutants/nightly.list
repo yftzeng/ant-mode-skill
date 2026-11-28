@@ -71,20 +71,12 @@
 + git hash-object --stdin
 - grep -vE "^refs/(heads|remotes/[^/]+)/nightly-fix/$1 "
 + grep -vE "^refs/(heads|remotes/[^/]+)/nightly-fix/"
-- find "$ROOT" -path "$(glob_lit "$ROOT")/.git" -prune -o -cnewer "$1" -print 2>/dev/null |
-+ find "$ROOT" -path "$(glob_lit "$ROOT")/.git" -prune -o -newer "$1" -print 2>/dev/null |
-- [ -z "$cd" ] || find "$cd/hooks" -cnewer "$1" 2>/dev/null |
-+ [ -z "$cd" ] || find "$cd/hooks" -newer "$1" 2>/dev/null |
 - $0 == d || $0 == d "/FIX-REPORT.md" || $0 == d "/" l { next }
 + index($0, d) == 1 { next }
-- left=1; kill -TERM -- "-$ap" 2>/dev/null; sleep 1; kill -KILL -- "-$ap" 2>/dev/null
-+ left=0; kill -TERM -- "-$ap" 2>/dev/null; sleep 1; kill -KILL -- "-$ap" 2>/dev/null
 - printf '%s' "${body%x}" > "$dir/body"
 + :
 - [ -d "$TMPD" ] || { mkdir -p "$TMPD"; tamper=
 + [ -d "$TMPD" ] || { mkdir -p "$TMPD"; :
-- d="$(printf '%s' "$2" | sed 's|//*|/|g; s|/$||')"
-+ d="$2"
 - while IFS= read -r o; do [ -e "$o" ] || git worktree remove --force "$o" >/dev/null 2>&1 || :; done
 + while IFS= read -r o; do git worktree prune; done
 - if [ -n "$NSNAP_SET" ]; then sed -n "s/^$1=//p" <<<"$NSNAP" | head -1; return 0; fi
@@ -93,3 +85,29 @@
 + $0 == r { next }
 - out="$(cd "$wt" && run_agent
 + out="$(run_agent
+- if [ -n "$pn" ] && [ "$pc" = "$commit" ] && [ "$(status_of "$pn" "$(verdict_of "$pn")")" = RED ]; then
++ if false; then
+- echo "$pv" > "$dir/VERDICT"
++ :
+- if [ -d "$NBASE/$gd" ] && [ ! -L "$NBASE/$gd" ] && [ -n "$(ls -A "$NBASE/$gd" 2>/dev/null)" ]; then
++ if false; then
+- if ! find "$ref" -prune -cnewer "$ref" >/dev/null 2>&1; then
++ if false; then
+- phys() { (cd "$1" 2>/dev/null && pwd -P) ||
++ phys() { false ||
+- if [ ! -d "$dir" ] || [ -L "$dir" ]; then dbad=removed;
++ if false; then dbad=removed;
+- elif [ ! -w "$dir" ] || [ ! -x "$dir" ]; then dbad="made read-only";
++ elif false; then dbad="made read-only";
+- [ ! -e "$dir/$o" ] || { [ -f "$dir/$o" ] && [ ! -L "$dir/$o" ]; } || { dbad=
++ true || { dbad=
+- trap 'kill -TERM -- "-$ap" 2>/dev/null; kill -TERM "$tp" 2>/dev/null; sleep 1; kill -KILL -- "-$ap" 2>/dev/null; exit 143' TERM INT HUP QUIT
++ :
+- unread touched="" tamper=""
++ unread touched tamper=""
+- [ -z "$cd" ] || find "$(phys "$cd")/hooks" -cnewer "$ref" 2>/dev/null
++ [ -z "$cd" ] || find "$(phys "$cd")/hooks" -newer "$ref" 2>/dev/null
+- { find "$rp" \( "${skip[@]}" \) -prune -o -cnewer "$ref" -print 2>/dev/null
++ { find "$rp" \( "${skip[@]}" \) -prune -o -newer "$ref" -print 2>/dev/null
+- left="$(group_live "$ap" | LC_ALL=C tr -cd '[:alnum:] ,._/-' | cut -c1-200)"
++ left=""

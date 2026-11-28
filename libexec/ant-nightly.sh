@@ -177,7 +177,8 @@ curl_post() {  # <url> <content type> <body file> -- prints the HTTP code; the U
     -H "Content-Type: $2" --data-binary @"$3" 2>/dev/null
 }
 notify_one() {  # <channel> <message> -> "<channel>: <outcome>"
-  local ch="$1" msg="$2" b="$TMPD/body" code rc u t
+  local ch="$1" msg="$2" b code rc u t
+  b="$(mktemp "$TMPD/body.XXXXXX")" || { echo "$ch: not sent -- no temp file"; return 0; }
   case "$ch" in
     none) return 0 ;;
     session-start) echo "session-start: shown at the next session start"; return 0 ;;
@@ -252,18 +253,30 @@ run_night() {
   trap "rm -rf '$TMPD' '$NBASE/.lock'" EXIT
 
   # The nights before this one that no run wrote: skipped, never silent.
-  local last dn g gaps=""
+  local last dn g gaps="" unfinished=""
   dn="$(day_of "$D")"
   last="$(nights "$D" | awk -v t="$D" '$0 < t' | tail -1)"
   if [ -n "$last" ]; then
     g=$(( $(day_of "$last") + 1 )); [ "$g" -ge $((dn - 7)) ] || g=$((dn - 7))
     while [ "$g" -lt "$dn" ]; do
-      local gd; gd="$(date_of "$g")"
-      mkdir -p "$NBASE/$gd"
-      { echo "# Nightly $gd"; echo; echo "No run was recorded this night: the scheduler did not start it, or the host was down. Written by the run of $D."; echo
-        echo "nightly $gd: SKIPPED (no run recorded)"; } > "$NBASE/$gd/REPORT.md"
-      echo "nightly $gd: SKIPPED (no run recorded)" > "$NBASE/$gd/VERDICT"
-      gaps="${gaps:+$gaps, }$gd"
+      local gd gc0; gd="$(date_of "$g")"
+      # A night that started -- its directory holds what a run writes -- and
+      # wrote no verdict was killed or crashed: RED, its report kept, never
+      # relabelled as a night no run started (r5 opus M1).
+      if [ -d "$NBASE/$gd" ] && [ ! -L "$NBASE/$gd" ] && [ -n "$(ls -A "$NBASE/$gd" 2>/dev/null)" ]; then
+        gc0="$(head -1 "$NBASE/$gd/COMMIT" 2>/dev/null | tr -cd '0-9a-f' | cut -c1-12)"
+        rm -rf "$NBASE/$gd/VERDICT"
+        echo "nightly $gd: RED (the run started and did not finish) at ${gc0:-unknown}" > "$NBASE/$gd/VERDICT"
+        [ -e "$NBASE/$gd/REPORT.md" ] || { echo "# Nightly $gd"; echo; echo "The run started and wrote no verdict: it was killed or crashed. Written by the run of $D."; echo
+          echo "nightly $gd: RED (the run started and did not finish) at ${gc0:-unknown}"; } > "$NBASE/$gd/REPORT.md"
+        unfinished="${unfinished:+$unfinished, }$gd"
+      else
+        rm -rf "${NBASE:?}/$gd"; mkdir -p "$NBASE/$gd"
+        { echo "# Nightly $gd"; echo; echo "No run was recorded this night: the scheduler did not start it, or the host was down. Written by the run of $D."; echo
+          echo "nightly $gd: SKIPPED (no run recorded)"; } > "$NBASE/$gd/REPORT.md"
+        echo "nightly $gd: SKIPPED (no run recorded)" > "$NBASE/$gd/VERDICT"
+        gaps="${gaps:+$gaps, }$gd"
+      fi
       g=$((g + 1))
     done
   fi
@@ -344,7 +357,21 @@ run_night() {
       red=" nothing"; printf '\n- red: .ant/nightly.conf names no layer, replay or walk to run -- a night that ran nothing is not green\n' >> "$dir/body"
     fi
     # The fix agent first: a branch it moved and may not touch is red too.
-    [ -z "$red" ] || fix_agent "$D" "$dir" "$red" "$gc" "$all"
+    [ -z "$red" ] || fix_agent "$D" "$dir" "$red" "$gc" "$all" "$commit"
+    # The primary guard (r5 opus M1): a night whose layers pass at the very
+    # commit the last night that ran was red at is not green. Something
+    # outside the tree changed -- a flake, an agent's write, a setsid child --
+    # and the file checks above are only the second line. A new commit
+    # (an empty one saying why will do) clears it.
+    if [ -z "$red" ]; then
+      local pn pc
+      pn="$(for d in $(nights "$D" | awk -v t="$D" '$0 < t' | sort -r); do [ -f "$NBASE/$d/COMMIT" ] && { echo "$d"; break; }; done)"
+      pc="$(head -1 "$NBASE/$pn/COMMIT" 2>/dev/null)"
+      if [ -n "$pn" ] && [ "$pc" = "$commit" ] && [ "$(status_of "$pn" "$(verdict_of "$pn")")" = RED ]; then
+        red=" unchanged-commit-red-before"
+        printf '\n- red: unchanged commit %s, red on %s -- a flake, or something outside the tree changed; a new commit clears it\n' "${commit:0:12}" "$pn" >> "$dir/body"
+      fi
+    fi
     if [ -z "$red" ]; then verdict="nightly $D: GREEN ($nl layers, $nw walks) at ${commit:0:12}"
     else verdict="nightly $D: RED ($(wc -w <<<"$red" | tr -d ' ') red:$(clean 200 <<<"$red")) at ${commit:0:12}"
     fi
@@ -358,6 +385,7 @@ run_night() {
   elif [ -n "$gaps" ]; then
     extra=" -- no run recorded on $gaps"; [ "$before" -lt 2 ] || extra="$extra -- ESCALATED: $before nights skipped in a row"
   fi
+  [ -z "$unfinished" ] || extra="$extra -- RED, started and did not finish: $unfinished"
   # Notify: red, skipped and escalated nights; green ones too with notify_on=always.
   local ch out=""
   if [ "$st" = GREEN ] && [ -z "$extra" ] && [ "$(val nightly_notify_on)" != always ]; then
@@ -369,6 +397,12 @@ run_night() {
       out="$out$(notify_one "$ch" "$msg" | sed 's/^/- /')"$'\n'
     done
   fi
+  # Tonight's directory, as the runner left it: a fix agent may have removed
+  # it, made it read-only, or put a directory where a file goes.
+  [ -d "$dir" ] && [ ! -L "$dir" ] || { rm -rf "$dir"; mkdir -p "$dir"; }
+  chmod u+rwx "$dir" 2>/dev/null
+  for f in REPORT.md VERDICT; do [ ! -e "$dir/$f" ] || { [ -f "$dir/$f" ] && [ ! -L "$dir/$f" ]; } || rm -rf "${dir:?}/$f"; done
+  [ -f "$dir/body" ] || : > "$dir/body"
   {
     echo "# Nightly $D"; echo
     echo "- commit: $commit ($(git log -1 --format=%s 2>/dev/null | clean 100))"
@@ -378,9 +412,9 @@ run_night() {
     echo; cat "$dir/body"
     echo; echo "## Notifications"; echo; printf '%s\n' "${out:-- none}" | grep .
     echo; echo "$verdict"
-  } > "$dir/REPORT.md"
+  } > "$dir/REPORT.md" || echo "ant nightly: could not write $dir/REPORT.md" >&2
   rm -f "$dir/body"
-  echo "$verdict" > "$dir/VERDICT"
+  echo "$verdict" > "$dir/VERDICT" || { echo "ant nightly: could not write $dir/VERDICT -- this night has no record" >&2; return 2; }
   echo "  report: ${dir#"$ROOT"/}/REPORT.md"
   echo "$verdict"
   case "$st" in GREEN) return 0 ;; RED) return 1 ;; *) return 3 ;; esac
@@ -416,51 +450,69 @@ fix_state() {  # <date>
   cd="$(git rev-parse --git-common-dir 2>/dev/null)"
   echo "git-config $(git config --file "$cd/config" --list 2>/dev/null | grep -v "^branch\.nightly-fix/$1\." | git hash-object --stdin)"
 }
-# A path for find -path, matched literally: find takes a glob (r3 opus L4,
-# r4 sonnet: $ROOT too), with "//" collapsed and no trailing "/" (r4 opus L3).
-glob_lit() { printf '%s' "$1" | sed 's|//*|/|g; s|\(.\)/$|\1|; s/[][*?\\]/\\&/g'; }
+# A path for find -path, matched literally: find takes a glob (r4 sonnet).
+glob_lit() { printf '%s' "$1" | sed 's/[][*?\\]/\\&/g'; }
+# A directory's physical path (".", "..", "//" and symlinks resolved), or the
+# text cleaned of "//" and a trailing "/" when it does not exist.
+phys() { (cd "$1" 2>/dev/null && pwd -P) || printf '%s' "$1" | sed 's|//*|/|g; s|\(.\)/$|\1|'; }
 # What changed in the checkout while the agent ran, by change time (ctime,
 # which a same-user process cannot set back) against <ref>, a file whose
 # mtime is the start time the runner held in memory (r4 opus M1): tracked,
-# untracked and ignored files, .ant/work and the logs included, the checkout
-# directory itself (a file copied in with its old mtime shows there), and the
-# repository's git hooks. Left out: .git (refs and config are compared as
-# state) and what the agent is told to write or the runner writes meanwhile --
-# tonight's directory entry, FIX-REPORT.md and the fix log (r4 opus M3).
-fix_touched() {  # <ref> <tonight's dir> <fix log name>
-  local cd n d
-  d="$(printf '%s' "$2" | sed 's|//*|/|g; s|/$||')"
-  find "$ROOT" -path "$(glob_lit "$ROOT")/.git" -prune -o -cnewer "$1" -print 2>/dev/null |
-    awk -v r="$ROOT" -v d="$d" -v l="$3" '$0 == d || $0 == d "/FIX-REPORT.md" || $0 == d "/" l { next }
-      $0 == r { print "file ."; next } index($0, r "/") == 1 { print "file " substr($0, length(r) + 2) }'
-  cd="$(git rev-parse --git-common-dir 2>/dev/null)"
-  [ -z "$cd" ] || find "$cd/hooks" -cnewer "$1" 2>/dev/null | sed "s|^$ROOT/||; s|^|file |"
+# untracked and ignored files, .ant/work and the logs included (the logs
+# also when logs_dir= is outside the checkout), the checkout directory itself
+# (a file deleted at its top shows there), and the repository's git hooks.
+# Left out: .git (refs and config are compared as state), the runner's own
+# temp directories (TMPDIR may be inside the checkout), and what the agent is
+# told to write or the runner writes meanwhile -- tonight's directory entry,
+# FIX-REPORT.md and the fix log (r4 opus M3). Paths are compared physically
+# on both sides (r5 sonnet M1). Paths through ENVIRON: awk -v expands "\".
+fix_touched() {  # <ref> <tonight's dir> <fix log name> <runner dirs to leave out...>
+  local ref="$1" d l="$3" rp lg cd x
+  rp="$(phys "$ROOT")"; d="$(phys "$2")"; lg="$(phys "$(logs_abs)")"
+  shift 3
+  local -a skip=(-path "$(glob_lit "$rp")/.git")
+  for x in "$@"; do skip+=(-o -path "$(glob_lit "$(phys "$x")")"); done
+  { find "$rp" \( "${skip[@]}" \) -prune -o -cnewer "$ref" -print 2>/dev/null
+    case "$lg/" in "$rp"/*) ;; *) find "$lg" \( "${skip[@]}" \) -prune -o -cnewer "$ref" -print 2>/dev/null ;; esac
+    cd="$(git rev-parse --git-common-dir 2>/dev/null)"
+    [ -z "$cd" ] || find "$(phys "$cd")/hooks" -cnewer "$ref" 2>/dev/null
+  } | FT_R="$rp" FT_D="$d" FT_L="$l" awk 'BEGIN { r = ENVIRON["FT_R"]; d = ENVIRON["FT_D"]; l = ENVIRON["FT_L"] }
+      $0 == d || $0 == d "/FIX-REPORT.md" || $0 == d "/" l { next }
+      $0 == r { print "file ."; next } index($0, r "/") == 1 { print "file " substr($0, length(r) + 2); next } { print "file " $0 }'
 }
 # The agent in a process group of its own, under a time limit the runner
 # keeps itself (timeout(1) would move it into a group of timeout's), so what
-# it leaves running is found and stopped (r4 opus M2). A child that calls
-# setsid or setpgid leaves the group: detection, not containment.
-# Prints "<rc> <left>" -- left 1 when something of the group outlived it.
+# it leaves running is found, named and stopped (r4 opus M2). A child that
+# calls setsid or setpgid -- `set -m` in its command is enough -- leaves the
+# group: detection, not containment. A TERM, INT, HUP or QUIT to the runner
+# stops the agent's group too (r5 opus L1).
+# Prints "<rc> <what was left running, or nothing>".
+group_live() {  # <pgid> -- its members that are not zombies, "pid comm", or nothing
+  if ps -eo pgid= -o stat= -o pid= -o comm= >/dev/null 2>&1; then
+    ps -eo pgid= -o stat= -o pid= -o comm= 2>/dev/null | awk -v g="$1" '$1 == g && $2 !~ /^Z/ { printf "%s%s %s", (n++ ? ", " : ""), $3, $4 }'
+  elif kill -0 -- "-$1" 2>/dev/null; then echo "unknown"; fi
+}
 run_agent() {  # <minutes> <log> <command...>
-  local m="$1" log="$2" ap tp rc left=0 n=0
+  local m="$1" log="$2" ap tp rc left="" n=0
   shift 2
   set -m
   ( exec < /dev/null > "$log" 2>&1; gate_env_run "$@" ) & ap=$!
   set +m
+  trap 'kill -TERM -- "-$ap" 2>/dev/null; kill -TERM "$tp" 2>/dev/null; sleep 1; kill -KILL -- "-$ap" 2>/dev/null; exit 143' TERM INT HUP QUIT
   ( sleep $((m * 60)) & s=$!; trap 'kill "$s" 2>/dev/null; exit 0' TERM; wait "$s"
     kill -TERM -- "-$ap" 2>/dev/null; sleep 5; kill -KILL -- "-$ap" 2>/dev/null ) > /dev/null 2>&1 & tp=$!
   wait "$ap"; rc=$?
+  trap - TERM INT HUP QUIT
   kill -TERM "$tp" 2>/dev/null; wait "$tp" 2>/dev/null
-  # Its group outlives it only through what it left running (zombies are
-  # reaped within moments; look three times).
-  while kill -0 -- "-$ap" 2>/dev/null && [ "$n" -lt 3 ]; do sleep 0.2; n=$((n + 1)); done
-  if kill -0 -- "-$ap" 2>/dev/null; then
-    left=1; kill -TERM -- "-$ap" 2>/dev/null; sleep 1; kill -KILL -- "-$ap" 2>/dev/null
-  fi
+  # Its group outlives it only through what it left running; zombies do not
+  # count (a PID 1 that does not reap them is not the agent's doing).
+  while [ -n "$(group_live "$ap")" ] && [ "$n" -lt 3 ]; do sleep 0.2; n=$((n + 1)); done
+  left="$(group_live "$ap" | LC_ALL=C tr -cd '[:alnum:] ,._/-' | cut -c1-200)"
+  if [ -n "$left" ]; then kill -TERM -- "-$ap" 2>/dev/null; sleep 1; kill -KILL -- "-$ap" 2>/dev/null; fi
   echo "$rc $left"
 }
-fix_agent() {  # <date> <dir> <red names> <last green commit> <entries>
-  local D="$1" dir="$2" fx cmd cap_t cap_u before after moved="" br="nightly-fix/$1" rc wt wtb unread touched tamper="" t0 ref out left body o
+fix_agent() {  # <date> <dir> <red names> <last green commit> <entries> <commit>
+  local D="$1" dir="$2" fx cmd cap_t cap_u before after moved="" br="nightly-fix/$1" rc wt wtb unread touched="" tamper="" t0 ref out left body o
   printf '\n## Fix agent\n\n' >> "$dir/body"
   if [ "$(val nightly_fix)" != on ]; then echo "- off (nightly_fix=off)" >> "$dir/body"; return 0; fi
   cap_t="$(val nightly_fix_cap_tokens)" cap_u="$(val nightly_fix_cap_usd)"
@@ -494,23 +546,45 @@ fix_agent() {  # <date> <dir> <red names> <last green commit> <entries>
   before="$(fix_state "$D")"
   # The report so far is held in memory while the agent runs and written
   # back after: the agent cannot rewrite it (r4 opus M3).
-  body="$(cat "$dir/body"; echo x)"; rm -f "$dir/body"
-  # The start time is held in memory, after a second has passed, so nothing
-  # the runner did before it reads as changed (r4 opus M1).
+  body="$(cat "$dir/body"; echo x)"
+  # Tonight's record, written before the agent starts: RED, as the night is.
+  # An agent that stops the runner -- kill -9, a removed or read-only
+  # directory -- leaves a red night behind, not a gap (r5 opus M1).
+  local pv; pv="nightly $D: RED ($(( $(wc -w <<<"$3") + 1 )) red:$(clean 200 <<<"$3") fix-agent-unfinished) at ${6:0:12} -- the run did not finish: the fix agent was running"
+  { echo "# Nightly $D"; echo; printf '%s' "${body%x}"; echo; echo "- the fix agent is running; this report is replaced when the run finishes"; echo; echo "$pv"; } > "$dir/REPORT.md"
+  echo "$pv" > "$dir/VERDICT"
+  # The start time is held in memory, a second after the runner's last write,
+  # and the agent starts only once the clock is past it: on a filesystem with
+  # one-second timestamps its first write is still newer (r5 opus L3).
   sleep 1; t0="$(date +%s)"
+  while [ "$(date +%s)" -le "$t0" ]; do sleep 0.1; done
   out="$(cd "$wt" && run_agent "$(val nightly_fix_timeout_min)" "$dir/fix-$fx.log" env ANT_NIGHTLY_BRIEF="$dir/FIX-BRIEF.md" ANT_NIGHTLY_REPORT="$dir/FIX-REPORT.md" \
     ANT_NIGHTLY_BRANCH="$br" ANT_NIGHTLY_CAP_TOKENS="$cap_t" ANT_NIGHTLY_CAP_USD="$cap_u" bash -c "$cmd")"
-  rc="${out%% *}" left="${out##* }"
-  [ "$left" != 1 ] || tamper="processes it left running (stopped)"
+  rc="${out%% *}" left="${out#* }"; [ "$left" != "$out" ] || left=""
+  [ -z "$left" ] || tamper="processes it left running (stopped: $left)"
   after="$(fix_state "$D")"
   # The reference for "changed since t0" is made now, in a directory the agent
   # never saw, from the time in memory.
+  # UTC on both sides: a local time is ambiguous in the autumn DST hour (r5 opus L2).
   ref="$(mktemp -d)/ref"
-  touch -t "$(date -d "@$t0" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$t0" +%Y%m%d%H%M.%S)" "$ref" 2>/dev/null ||
+  TZ=UTC0 touch -t "$(TZ=UTC0 date -d "@$t0" +%Y%m%d%H%M.%S 2>/dev/null || TZ=UTC0 date -r "$t0" +%Y%m%d%H%M.%S)" "$ref" 2>/dev/null ||
     { tamper="${tamper:+$tamper, }the checkout check (no reference time)"; }
-  touched="$(fix_touched "$ref" "$dir" "fix-$fx.log" | sort -u | head -20)"
+  # A find without -cnewer (BusyBox) would check nothing, silently: probed,
+  # and red when it cannot (r5 opus M2).
+  if ! find "$ref" -prune -cnewer "$ref" >/dev/null 2>&1; then
+    tamper="${tamper:+$tamper, }the checkout check (this find has no -cnewer: nothing was checked)"
+  else touched="$(fix_touched "$ref" "$dir" "fix-$fx.log" "$wtb" "$(dirname "$ref")" | sort -u | head -20)"; fi
   rm -rf "$(dirname "$ref")"
-  printf '%s' "${body%x}" > "$dir/body"
+  # Tonight's directory as the agent left it: removed, read-only, a symlink,
+  # or VERDICT / REPORT.md made something else -- put right, and named.
+  local dbad=""
+  if [ ! -d "$dir" ] || [ -L "$dir" ]; then dbad=removed; rm -rf "$dir"; mkdir -p "$dir"
+  elif [ ! -w "$dir" ] || [ ! -x "$dir" ]; then dbad="made read-only"; chmod u+rwx "$dir"; fi
+  for o in VERDICT REPORT.md; do
+    [ ! -e "$dir/$o" ] || { [ -f "$dir/$o" ] && [ ! -L "$dir/$o" ]; } || { dbad="${dbad:+$dbad, }$o replaced"; rm -rf "${dir:?}/$o"; }
+  done
+  [ -z "$dbad" ] || tamper="${tamper:+$tamper, }tonight's report directory ($dbad)"
+  rm -f "$dir/body"; printf '%s' "${body%x}" > "$dir/body"
   # The runner's temp directory removed: say so, and make it again.
   [ -d "$TMPD" ] || { mkdir -p "$TMPD"; tamper="${tamper:+$tamper, }the runner's temp directory (removed)"; }
   git worktree remove --force "$wt" >/dev/null 2>&1; rm -rf "$wtb"

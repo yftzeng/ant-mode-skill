@@ -31,7 +31,9 @@ git init -q . && git config user.email t@example.invalid && git config user.name
 mkdir -p .ant/work; echo '*' > .ant/work/.gitignore
 echo a > app.txt; mkdir -p pages; echo p > pages/login.txt; git add -A; git commit -qm one
 N=.ant/work/logs/nightly
-run() { "$ANT" nightly run "$@" > "$T/out" 2>&1; }
+# Each night at a commit of its own: a night green at the commit the night
+# before was red at is red by rule (S-nightly-011, test/nightly-fix.test.sh).
+run() { git commit -q --allow-empty -m "night $*" 2>/dev/null; "$ANT" nightly run "$@" > "$T/out" 2>&1; }
 
 # @S-nightly-001
 check "unconfigured: status says the skill asks first" \
@@ -175,7 +177,7 @@ check "a fix agent that moves a branch it may not touch is red, named" \
   'grep -q "fix agent may not touch changed while it ran (by it, or by someone else): refs/heads/release" "$N/2026-11-18/REPORT.md" && grep -q "fix-agent-moved-refs" "$N/2026-11-18/VERDICT"'
 git init -q --bare "$T/origin.git"; git remote add origin "$T/origin.git"; git push -q origin HEAD:main HEAD:release 2>/dev/null
 sed -i.bak '/^fix |/d' .ant/nightly.conf && rm -f .ant/nightly.conf.bak
-printf 'fix | pusher | git push -q -f origin HEAD~1:main 2>/dev/null; git tag sneaky\n' >> .ant/nightly.conf
+printf 'fix | pusher | git push -q -f origin HEAD~2:main 2>/dev/null; git tag sneaky\n' >> .ant/nightly.conf
 run --date 2026-11-19
 check "a fix agent that pushes to the remote or adds a tag is red, named" \
   'grep -q "fix agent may not touch changed while it ran (by it, or by someone else): .*refs/tags/sneaky" "$N/2026-11-19/REPORT.md" && grep -q "remote origin refs/heads/main" "$N/2026-11-19/REPORT.md"'
