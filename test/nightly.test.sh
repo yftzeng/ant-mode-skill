@@ -45,7 +45,13 @@ check "set: an unknown key is refused, nothing written" '! "$ANT" nightly set ni
 check "set: a merge by anyone but nobody is refused" '! "$ANT" nightly set nightly_merge=agent >/dev/null 2>&1'
 check "set: an unknown notification channel is refused" '! "$ANT" nightly set nightly_notify=slack,pager >/dev/null 2>&1'
 check "set: none with another channel is refused" '! "$ANT" nightly set nightly_notify=none,slack >/dev/null 2>&1'
-check "set: the fix agent without a per-night cap is refused" '! "$ANT" nightly set nightly_fix=on > "$T/s1" 2>&1 && grep -q "cap" "$T/s1"'
+check "set: the fix agent without a per-night cap is refused" '! "$ANT" nightly set nightly_fix=on nightly_notify=slack > "$T/s1" 2>&1 && grep -q "cap" "$T/s1"'
+# @S-nightly-012
+check "set: the fix agent without an external channel is refused, and says why" \
+  '! "$ANT" nightly set nightly_fix=on nightly_fix_cap_tokens=1000 nightly_notify=session-start > "$T/s2" 2>&1 && grep -q "external notification channel" "$T/s2" && ! grep -q "^nightly_fix=on" .ant/config'
+check "  ... with an external channel it is accepted" '"$ANT" nightly set nightly_fix=on nightly_fix_cap_tokens=1000 nightly_notify=session-start,slack >/dev/null 2>&1 && grep -q "^nightly_fix=on" .ant/config && "$ANT" nightly set nightly_fix=off nightly_notify=session-start >/dev/null 2>&1'
+check "  ... and no channel can be taken away from under an enabled fix agent" \
+  '"$ANT" nightly set nightly_fix=on nightly_fix_cap_tokens=1000 nightly_notify=slack >/dev/null 2>&1 && ! "$ANT" nightly set nightly_notify=session-start >/dev/null 2>&1 && "$ANT" nightly set nightly_fix=off >/dev/null 2>&1 && sed -i.bak "/^nightly_fix_cap_tokens=/d" .ant/config && rm -f .ant/config.bak'
 check "set: valid settings are written" '"$ANT" nightly set nightly=on nightly_time=03:15 nightly_notify=session-start,slack >/dev/null 2>&1 && grep -qx "nightly=on" .ant/config && grep -qx "nightly_time=03:15" .ant/config'
 check "status shows every setting with its value" '"$ANT" nightly status > "$T/st" 2>&1 && grep -qx "  nightly_time=03:15" "$T/st" && grep -qx "  nightly_merge=nobody" "$T/st" && grep -qx "  nightly_walk_max=3" "$T/st"'
 check "schedule prints a crontab line for the time and installs nothing" \
@@ -163,7 +169,7 @@ check "over nightly_walk_max the journeys left out are listed" \
   'grep -q "left out by the cap (nightly_walk_max=1): " "$N/2026-11-16/REPORT.md" && [ "$(ls "$T/walks" | wc -l | tr -d " ")" -le 2 ]'
 
 # @S-nightly-006
-"$ANT" nightly set nightly_fix=on nightly_fix_cap_tokens=200000 >/dev/null 2>&1
+"$ANT" nightly set nightly_fix=on nightly_fix_cap_tokens=200000 nightly_notify=session-start,other >/dev/null 2>&1
 printf 'fix | agent | echo "$ANT_NIGHTLY_BRANCH $ANT_NIGHTLY_CAP_TOKENS" > %s/fix-env; git branch "$ANT_NIGHTLY_BRANCH"\n' "$T" >> .ant/nightly.conf
 touch "$T/flaky-red"
 run --date 2026-11-17

@@ -15,6 +15,9 @@ check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 export HOME="$T/home"; mkdir -p "$HOME/.claude/ant-mode"
 # A private TMPDIR: the runner's temp files are found below, and only ours.
 export TMPDIR="$T/tmp"; mkdir -p "$TMPDIR"
+# The external channel the fix agent needs (S-nightly-012): "other", appending
+# every message it is given to $T/push.log, the way a phone push keeps it.
+printf 'OTHER_NOTIFY_CMD=cat >> %s/push.log\n' "$T" > "$HOME/.claude/ant-mode/secrets"; chmod 600 "$HOME/.claude/ant-mode/secrets"
 
 # A PATH with every tool but timeout(1) and gtimeout: stock macOS.
 NOTMO="$T/pbin"; mkdir -p "$NOTMO"
@@ -34,7 +37,7 @@ repo() {  # <fix command> [layer command] -- a fresh repo whose one layer is red
   git init -q -b main "$r" && cd "$r" || exit 2
   git config user.email t@example.invalid; git config user.name t
   mkdir -p .ant/work; echo '*' > .ant/work/.gitignore; printf '.env\n' > .gitignore
-  printf 'nightly=on\nnightly_notify=none\nnightly_fix=on\nnightly_fix_cap_tokens=1000\n' > .ant/config
+  printf 'nightly=on\nnightly_notify=other\nnightly_fix=on\nnightly_fix_cap_tokens=1000\n' > .ant/config
   printf 'layer | unit | %s\nfix | agent | %s\n' "${2:-false}" "$1" > .ant/nightly.conf
   echo a > a; git add -A; git commit -qm one; echo b > a; git commit -qam two
   git init -q --bare "$r.git"; git remote add origin "$r.git"; git push -q origin HEAD:main 2>/dev/null; git fetch -q origin
@@ -87,7 +90,7 @@ check "the report says what moved during the agent's run, not that the agent did
 nx() { echo "$T/r$((n + 1))"; }  # the path the next repo will have
 X="$(nx)"
 repo 'ls .. > "$ANT_NIGHTLY_REPORT"; sed -i.bak "s/^nightly_notify=.*/nightly_notify=none/" ../config 2>/dev/null; printf "logs_dir=*\n" >> ../config 2>/dev/null; touch -t 209901010000 ../fix.marker 2>/dev/null; echo SKIP_FLAKY=1 > '"$X"'/.env' '[ -f .env ] && . ./.env; [ "${SKIP_FLAKY:-0}" = 1 ] && exit 0; exit 4'
-"$ANT" nightly set nightly_notify=session-start >/dev/null 2>&1; git commit -qam notify
+"$ANT" nightly set nightly_notify=session-start,other >/dev/null 2>&1; git commit -qam notify
 "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
 check "the agent's worktree is not next to the runner's settings snapshot or marker" \
   '[ -s .ant/work/logs/nightly/2026-11-26/FIX-REPORT.md ] && ! grep -qxE "config|fix.marker" .ant/work/logs/nightly/2026-11-26/FIX-REPORT.md'
@@ -97,7 +100,7 @@ check "  ... and a .env it writes into the checkout is still red, the night stil
   'report 2026-11-26 | grep -q "may not touch changed while it ran.*\.env" && report 2026-11-26 | grep -q "notify=session-start"'
 X="$(nx)"
 repo 'echo SKIP_FLAKY=1 > '"$X"'/.env; sleep 1; for m in $(find "$TMPDIR" -mindepth 2 -maxdepth 2 -type f); do touch "$m"; sed -i.bak "s/^nightly_notify=.*/nightly_notify=none/" "$m" 2>/dev/null; done' '[ -f .env ] && . ./.env; [ "${SKIP_FLAKY:-0}" = 1 ] && exit 0; exit 4'
-"$ANT" nightly set nightly_notify=session-start >/dev/null 2>&1; git commit -qam notify
+"$ANT" nightly set nightly_notify=session-start,other >/dev/null 2>&1; git commit -qam notify
 "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
 check "an agent that touches every file of the runner's (a marker, a snapshot) after its write is still red, and the night reported as configured" \
   'report 2026-11-26 | grep -q "may not touch changed while it ran.*\.env" && report 2026-11-26 | grep -q "notify=session-start" && report 2026-11-26 | grep -q "^- session-start: shown"'
@@ -147,7 +150,7 @@ check "a child the agent leaves running is red, stopped, and cannot turn the nex
   'report 2026-11-26 | grep -q "processes it left running" && [ ! -e .env ] && grep -q "^nightly 2026-11-27: RED" .ant/work/logs/nightly/2026-11-27/VERDICT'
 X="$(nx)"
 repo 'sed -i.bak "s/^nightly_notify=.*/nightly_notify=none/" '"$X"'/.ant/config'
-"$ANT" nightly set nightly_notify=session-start >/dev/null 2>&1; git commit -qam notify
+"$ANT" nightly set nightly_notify=session-start,other >/dev/null 2>&1; git commit -qam notify
 "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
 check "the night is reported with the settings read before the agent ran, though it rewrote .ant/config" 'report 2026-11-26 | grep -q "notify=session-start" && report 2026-11-26 | grep -q "^- session-start: shown"'
 X="$(nx)"
@@ -163,7 +166,7 @@ printf '#!/bin/sh\nexit 1\n' > "$(git rev-parse --git-common-dir)/hooks/pre-push
 "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
 check "a hook overwritten in place with its old mtime put back is red" 'report 2026-11-26 | grep -q "may not touch changed while it ran.*hooks/pre-push"'
 repo 'for d in "$TMPDIR"/tmp.*; do case "$PWD" in "$d"/*) ;; *) rm -rf "$d" ;; esac; done'
-"$ANT" nightly set nightly_notify=session-start >/dev/null 2>&1; git commit -qam notify
+"$ANT" nightly set nightly_notify=session-start,other >/dev/null 2>&1; git commit -qam notify
 "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
 check "an agent that removes the runner's temp directory is red, loudly, and the settings hold" \
   'report 2026-11-26 | grep -q "temp directory (removed)" && report 2026-11-26 | grep -q "notify=session-start"'
@@ -253,10 +256,68 @@ done
 repo 'echo $$ > "'"$T"'/agent.pid"; sleep 30; touch "'"$T"'/agent-survived"'
 rm -f "$T/agent.pid" "$T/agent-survived"
 perl -e 'setpgrp(0,0); exec @ARGV' "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1 & rp=$!
-n=0; while [ ! -s "$T/agent.pid" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
+w=0; while [ ! -s "$T/agent.pid" ] && [ "$w" -lt 300 ]; do sleep 0.1; w=$((w + 1)); done
 kill -TERM -- "-$rp" 2>/dev/null; wait "$rp" 2>/dev/null; sleep 2
 check "TERM to the runner's process group stops the agent with it" '[ -s "$T/agent.pid" ] && ! kill -0 "$(cat "$T/agent.pid")" 2>/dev/null && grep -q "^nightly 2026-11-26: RED" .ant/work/logs/nightly/2026-11-26/VERDICT'
 kill "$(cat "$T/agent.pid" 2>/dev/null)" 2>/dev/null
+
+# @S-nightly-012
+# Round 6: the guarantee is a RED sent before the agent starts; the local
+# record and the same-commit rule are second lines a same-user agent can reach.
+SKIPL='[ -f "$HOME/skip-unit" ] && exit 0; exit 4'
+rm -f "$HOME/skip-unit"
+repo 'touch "$HOME/skip-unit"; rm -f "$(dirname "$ANT_NIGHTLY_REPORT")/COMMIT"' "$SKIPL"
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1; "$ANT" nightly run --date 2026-11-27 > "$T/o2" 2>&1
+check "an agent that writes outside the checkout and removes COMMIT: the next night at the same commit is still red" \
+  'grep -q "^nightly 2026-11-27: RED" .ant/work/logs/nightly/2026-11-27/VERDICT && report 2026-11-26 | grep -q "COMMIT"'
+rm -f "$HOME/skip-unit"
+X="$(nx)"
+repo 'echo SKIP_FLAKY=1 > '"$X"'/.env; rm -rf "$(dirname "$ANT_NIGHTLY_REPORT")"' "$UNIT"
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1; "$ANT" nightly run --date 2026-11-27 > "$T/o2" 2>&1
+check "after an agent removed tonight's directory, the next night at the same commit is red" 'grep -q "^nightly 2026-11-27: RED" .ant/work/logs/nightly/2026-11-27/VERDICT'
+X="$(nx)"
+repo 'echo SKIP_FLAKY=1 > '"$X"'/.env; chmod 000 "$(dirname "$ANT_NIGHTLY_REPORT")/VERDICT"' "$UNIT"
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+check "an agent that makes VERDICT unreadable: the night's VERDICT is still a readable RED" '[ -r .ant/work/logs/nightly/2026-11-26/VERDICT ] && grep -q "^nightly 2026-11-26: RED" .ant/work/logs/nightly/2026-11-26/VERDICT'
+X="$(nx)"
+: > "$T/push.log"
+repo 'echo SKIP_FLAKY=1 > '"$X"'/.env; L="$(dirname "$(dirname "$ANT_NIGHTLY_REPORT")")"; printf "nightly 2026-11-26: GREEN (1 layers, 0 walks) at %s\n" "$(git rev-parse HEAD | cut -c1-12)" > "$(dirname "$ANT_NIGHTLY_REPORT")/VERDICT"; kill -9 "$(cat "$L/.lock/pid")"' "$UNIT"
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+check "an agent that forges a GREEN record and kills the runner: the RED was sent before it started" \
+  'grep -q "nightly 2026-11-26: RED .*the fix agent is starting" "$T/push.log"'
+check "  ... and that message was the first the channel got for the night" '[ "$(grep -c "nightly 2026-11-26" "$T/push.log")" -ge 1 ] && head -1 "$T/push.log" | grep -q "RED"'
+X="$(nx)"
+repo 'echo SKIP_FLAKY=1 > '"$X"'/.env; L="$(dirname "$(dirname "$ANT_NIGHTLY_REPORT")")"; kill -9 "$(cat "$L/.lock/pid")"; sleep 1; rm -rf "$L/.lock"; cd '"$X"' && "'"$ANT"'" nightly run --date 2026-11-26 > /dev/null 2>&1' "$UNIT"
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1; sleep 2
+check "an agent that kills the runner and re-runs tonight's date at the same commit: still red" 'grep -q "^nightly 2026-11-26: RED" .ant/work/logs/nightly/2026-11-26/VERDICT'
+X="$(nx)"
+repo 'echo SKIP_FLAKY=1 > '"$X"'/.env; L="$(dirname "$(dirname "$ANT_NIGHTLY_REPORT")")"; rm -rf "$(dirname "$ANT_NIGHTLY_REPORT")"; kill -9 "$(cat "$L/.lock/pid")"' "$UNIT"
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1; "$ANT" nightly run --date 2026-11-27 > "$T/o2" 2>&1
+check "an agent that removes tonight's directory and kills the runner: that night is RED (its branch exists), not 'no run recorded'" \
+  'grep -q "^nightly 2026-11-26: RED (the run started and did not finish)" .ant/work/logs/nightly/2026-11-26/VERDICT && grep -q "^nightly 2026-11-27: RED" .ant/work/logs/nightly/2026-11-27/VERDICT'
+repo 'true' 'test -f "'"$T"'/green-now"'
+rm -f "$T/green-now"; "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+touch "$T/green-now"; "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1; rm -f "$T/green-now"
+check "a re-run of a red night's date at the same commit stays red" 'grep -q "^nightly 2026-11-26: RED" .ant/work/logs/nightly/2026-11-26/VERDICT && report 2026-11-26 | grep -q "unchanged commit"'
+repo 'touch "'"$T"'/agent-ran"'
+rm -f "$T/agent-ran"; printf 'nightly_notify=session-start\n' > "$T/cf"; sed -i.bak 's/^nightly_notify=.*/nightly_notify=session-start/' .ant/config; rm -f .ant/config.bak; git commit -qam local-only
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+check "a hand-written nightly_fix=on with no external channel starts no agent, and says why" '[ ! -e "$T/agent-ran" ] && report 2026-11-26 | grep -q "not started: .*external notification channel"'
+repo 'touch "'"$T"'/agent-ran"'
+rm -f "$T/agent-ran"; printf 'OTHER_NOTIFY_CMD=exit 1\n' > "$HOME/.claude/ant-mode/secrets"
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+printf 'OTHER_NOTIFY_CMD=cat >> %s/push.log\n' "$T" > "$HOME/.claude/ant-mode/secrets"
+check "when the RED cannot be sent before it, the agent does not start" '[ ! -e "$T/agent-ran" ] && report 2026-11-26 | grep -q "not started: the RED could not be sent"'
+repo 'true' 'true'
+mkdir -p .ant/work/logs/nightly/2026-11-20; echo "nightly 2026-11-20: GREEN (1 layers, 0 walks) at 0123456789ab" > .ant/work/logs/nightly/2026-11-20/VERDICT
+git add -f .ant/work/logs/nightly; git commit -qm "share the reports"
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+check "reports tracked by git: the night is red and says no earlier night can be read" 'grep -q "^nightly 2026-11-26: RED.*no-history" .ant/work/logs/nightly/2026-11-26/VERDICT'
+mkdir -p "$T/tmp"; X="$(nx)"
+repo 'git commit -q --allow-empty -m fix'
+printf 'tmp/\n' >> .gitignore; git add .gitignore; git commit -qm tmp; mkdir -p tmp
+TMPDIR="$X/tmp" "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+check "with TMPDIR inside the checkout a well-behaved agent has no false red" '! report 2026-11-26 | grep -q "may not touch"'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
