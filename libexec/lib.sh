@@ -621,12 +621,26 @@ gauntlet_hash() {
 NAME_ERE='^[a-z0-9][a-z0-9-]*$'
 
 # A command a repo or a user configured, under a time limit: timeout(1) or
-# gtimeout (GNU coreutils; both stop the command's whole process group), else
-# unbounded -- the caller says so (have_bound). rc 124 = out of time.
+# gtimeout (GNU coreutils; both signal the command's whole process group, TERM
+# then KILL 2 s later), else unbounded -- the caller says so (have_bound).
 have_bound() { command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; }
 bounded() {  # <seconds> <command...>
   local s="$1"; shift
-  if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"
-  elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$s" "$@"
+  if command -v timeout >/dev/null 2>&1; then timeout -k 2 "$s" "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then gtimeout -k 2 "$s" "$@"
   else "$@"; fi
+}
+# bounded_first <seconds> <command string>: the first 4 KB of what it prints,
+# on stdout. Its output goes to a file outside the repo, not a pipe: a child
+# it leaves holding the pipe open cannot hold the caller past the bound.
+# rc 124 only when the bound ran out (a command that itself exits 124 is 1).
+bounded_first() {
+  local s="$1" f rc t0=$SECONDS
+  f="$(mktemp "${TMPDIR:-/tmp}/ant-bound.XXXXXX")" || return 2
+  bounded "$s" bash -c "$2" > "$f" 2>/dev/null < /dev/null; rc=$?
+  head -c 4096 "$f"; rm -f "$f"
+  # KILL after TERM was ignored: timeout exits 137, and that is out of time too.
+  if [ "$rc" = 137 ] && [ $((SECONDS - t0)) -ge "$s" ]; then rc=124
+  elif [ "$rc" = 124 ] && [ $((SECONDS - t0)) -lt "$s" ]; then rc=1; fi
+  return "$rc"
 }

@@ -52,6 +52,10 @@ SIDE="$(git rev-parse HEAD)"
 git checkout -q -
 check "hotfix status: an open row with no --skipped is listed (an empty field is not merged away)" \
   '"$ANT" hotfix status > "$T/st" 2>&1 && grep -qx "  ${SIDE:0:7} open since [0-9T:-]*Z: side fix" "$T/st" && last "$T/st" | grep -qx "ant hotfix: 2 open"'
+"$ANT" hotfix start $'title\033]0;set\007 and \033[2J clear' > /dev/null 2>&1
+check "hotfix status: ledger text reaches the terminal with no control character" \
+  '"$ANT" hotfix status > "$T/st2" 2>&1 && grep -q "title\]0;set and \[2J clear" "$T/st2" && ! LC_ALL=C grep -q $'"'"'\033'"'"' "$T/st2"'
+awk -F'\t' -v OFS='\t' '$3 !~ /^title/' "$L" > "$L.tmp" && mv "$L.tmp" "$L"
 check "hotfix clear: a HEAD that does not contain the hotfix leaves it open" \
   '! "$ANT" hotfix clear "$SIDE" > "$T/c2" 2>&1 && grep -q "does not contain" "$T/c2" && awk -F"\t" -v s="$SIDE" "\$1==s && \$5==\"open\"" "$L" | grep -q .'
 check "hotfix clear: a passing gate on a HEAD that contains it closes it with HEAD and a time" \

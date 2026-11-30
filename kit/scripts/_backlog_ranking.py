@@ -378,6 +378,11 @@ def check(text: str, cfg: Config | None = None) -> list[str]:
             bad.append(f"no ranking block found (neither the summary nor {ids}) -- edited away, or deleted?")
         return bad
 
+    # A summary whose per-priority counts do not read compares only its total:
+    # where the repo set the summary keys, that is drift (review B r2).
+    if "total" in d and "summary" not in d and sum(cnt.values()) and \
+            {"backlog_summary_re", "backlog_summary_item_re"} & c.set_keys:
+        bad.append("the summary line's per-priority counts do not read (backlog_summary_item_re=)")
     if "summary" in d:
         for pri in c.priorities:
             if pri in d["summary"] and d["summary"][pri] != cnt[pri]:
@@ -463,10 +468,16 @@ def deployed_shas(text: str, cfg: Config | None = None) -> list[str]:
     c = cfg or active()
     out = []
     for line in text.split("\n"):
-        if _claims_undeployed(line, c):
-            continue  # "never deployed `abc1234`" records no deploy
-        # A custom backlog_deployed_re= group reaches git's argv: a commit id only.
-        out += [m.group(1) for m in c.deployed.finditer(line) if re.fullmatch(r"[0-9a-f]{7,40}", m.group(1))]
+        bare = c.quote.sub(lambda q: " " * len(q.group(0)), line) if c.quote else line
+        neg = [n.span() for n in c.undeployed.finditer(bare)]
+        for m in c.deployed.finditer(line):
+            # "never deployed `abc1234`": the claim overlaps the record, so no
+            # deploy; "deployed `abc1234`; the rest not deployed" still is one.
+            if any(a < m.end() and m.start() < b for a, b in neg):
+                continue
+            # A custom backlog_deployed_re= group reaches git's argv: a commit id only.
+            if re.fullmatch(r"[0-9a-f]{7,40}", m.group(1)):
+                out.append(m.group(1))
     return list(dict.fromkeys(out))
 
 
@@ -592,8 +603,23 @@ def _tally(c: Config, cnt: dict[str, int]) -> str:
     return " / ".join(f"{p} {cnt[p]}" for p in c.priorities)
 
 
+def _outside(c: Config) -> bool:
+    """A backlog that resolves outside the repo (an absolute backlog=, a ../
+    path, a committed link to ~/.aws/credentials) is not read: the file a
+    clone brings must not choose which of the user's files get printed."""
+    if c.root is None:
+        return False
+    try:
+        c.backlog_file().resolve().relative_to(Path(c.root).resolve())
+        return False
+    except ValueError:
+        return True
+
+
 def _read(c: Config) -> tuple[str | None, str]:
     f = c.backlog_file()
+    if _outside(c):
+        return None, str(f)
     try:
         return f.read_text(encoding="utf-8"), str(f)
     except OSError:
@@ -604,6 +630,10 @@ def _missing(c: Config, name: str, verb: str) -> int:
     """A backlog= that names no file is a moved file, never a clean one; the
     default path missing is a repo without a backlog: check says SKIPPED (its
     last line, so a skip never reads as a pass), show cannot show anything."""
+    if _outside(c):
+        print(f"  ✗ backlog={c.path} resolves outside the repository: not read")
+        print(f"{name}: FAILED (backlog={c.path} outside the repository)")
+        return 1
     if "backlog" in c.set_keys:
         print(f"  ✗ backlog={c.path} is set and there is no such file -- moved, or renamed?")
         print(f"{name}: FAILED (backlog={c.path} missing)")
@@ -669,10 +699,14 @@ def cmd_check(c: Config, name: str, deployed: str) -> int:
         failed.append(f"{len(drift)} drift(s)")
     elif declared(text, c):
         d = declared(text, c)
-        read = (["the summary"] if "total" in d else []) + [f"table {t}" for t in d.get("tables", {})]
-        print(f"  ✓ {' and '.join(read)} match the entries ({_tally(c, cnt)}; {sum(cnt.values())} open)")
+        read = ([] if "total" not in d else ["the summary"] if "summary" in d else ["the summary's total"])
+        read += [f"table {t}" for t in d.get("tables", {})]
+        print(f"  ✓ {' and '.join(read)} {'match' if len(read) > 1 else 'matches'} the entries"
+              f" ({_tally(c, cnt)}; {sum(cnt.values())} open)")
         if "total" not in d:
             print("  - no summary line read (backlog_summary_re=): only the tables were cross-checked")
+        elif "summary" not in d:
+            print("  - the summary's per-priority counts do not read (backlog_summary_item_re=): only its total was checked")
     else:
         print("  - no summary line and no ranking table found: the counts are not cross-checked"
               " (backlog_summary_re=, backlog_tables=)")

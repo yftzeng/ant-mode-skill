@@ -121,7 +121,7 @@ kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼
 - `ANT_GATE_ENV_PASS=VAR1,VAR2` 把指定的呼叫端變數傳給單次 `ant evidence` 的各關卡層；載入器、shell 選項與 git 重新定位類變數一律拒絕，名稱寫進報告並隨 commit 帶走。
 - `ant nightly`：修復 agent 只在它撤回不了的通知管道下執行（Slack、email 或指令；Discord 與 Telegram 同類）；`ant nightly set` 依一次呼叫留下的值判斷；機密檢查雜湊權限、擁有者、大小與內容，遇到 FIFO 不會卡住；通知檔被改動是獨立的紅燈；紅燈夜晚被跳過的重跑不再重送。
 - `ant backlog` 與 `references/backlog.md`：依 Domain、Dependence、Impact 排序 backlog，Fastest 與 Optimal、批次切點、4-6 列的表格與依顯示寬度繪製的時間軸；數量、漂移、有時間閘的項目與懸空的 commit 引用都來自 kit 的 `scripts/_backlog_ranking.py` 與 `_backlog_dangling_shas.py`，repo 自己的 lint 不需 plugin 也能執行；每個 repo 特有的字詞都是 `.ant/config` 裡的 `backlog*` 鍵。已經自有 `scripts/_backlog_ranking.py` 的 repo，要在 `ant init` 前移除它，否則 `ant init` 會回報它與 kit 不同。
-- `antchup` skill（改編自 pstack 的 ketchup，MIT）依 `ant status` 幫使用者跟上進度：持有中的 claim、從各自檔案讀出的背景工作、佇列、部署階段（取自你自己的 git config 的指令，絕不取自 repo 的檔案），以及有人該做的事，一行一個事實，唯讀；repo 文字印出時不帶控制字元或雙向文字字元。
+- `antchup` skill（改編自 pstack 的 ketchup，MIT）依 `ant status` 幫使用者跟上進度：持有中的 claim、從各自檔案讀出的背景工作、佇列、部署階段（取自你自己的 git config 的指令，逐一 repo 設定；絕不取自 `.ant/config` 或其他 clone 帶來的檔案），以及有人該做的事，一行一個事實，唯讀；repo 文字印出時不帶控制字元或雙向文字字元。
 
 ## 0.10.0 的變更
 

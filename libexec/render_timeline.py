@@ -79,10 +79,25 @@ L10N = {
               "wait": "等 {w}", "aside": "主线之外  ", "fastest": "Fastest：",
               "eta": "预计 {e} 全部完成", "join": "、"},
 }
-#: A range or "unknown": two numbers joined by -, –, ~ or "to".
-# The whole value: "20-40 min", "1-2 h", "1 h - 2 h", "unknown" -- not a date
-# such as "2026-12-01", which a search would find a "range" inside.
-RANGE = re.compile(r"^\s*(?:\d+(?:\.\d+)?\s*[^\d\s-]*\s*(?:-|–|~|to)\s*\d+(?:\.\d+)?\s*[^\d\s-]*|unknown|未知)\s*$", re.I)
+# An ETA is a range somewhere in the value ("20-40 min", "~1-2 h", "1h30-2h",
+# "1-2 working days") or "unknown" -- not a point, and not a date: "2026-12-01"
+# and "2026-12" hold no range, and a "range" whose end is below its start
+# ("12-01") is a date too (review B r2: the whole-value rule refused real ETAs).
+_RANGE = re.compile(r"(?<![\d.:-])(\d+(?:[.:]\d+)?)\s*[^\d\s-]{0,6}\s*(?:\d+\s*[^\d\s-]{0,6}\s*)?(?:-|–|~|to|到)\s*(\d+(?:\.\d+)?)(?![\d.:-])", re.I)
+_DATE = re.compile(r"\b(?:19|20)\d\d-\d{1,2}\b")
+
+
+def is_range(v: str) -> bool:
+    v = str(v).strip()
+    if re.fullmatch(r"(?i)unknown|未知", v):
+        return True
+    if _DATE.search(v):
+        return False
+    for m in _RANGE.finditer(v):
+        a, b = float(m.group(1).replace(":", ".")), float(m.group(2))
+        if b >= a:
+            return True
+    return False
 
 
 def hours_text(h: int, lang: str = "en") -> str:
@@ -110,8 +125,9 @@ def check(rows: list[dict], plan: dict) -> list[str]:
     bad: list[str] = []
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         return ["rows.json is a list of objects ({\"n\": ..., \"item\": ...})"]
-    if not isinstance(plan, dict) or not all(isinstance(m, dict) for m in plan.get("milestones") or []):
-        return ["plan.json is an object whose milestones are objects"]
+    if not isinstance(plan, dict) or not isinstance(plan.get("milestones", []), list) \
+            or not all(isinstance(m, dict) and isinstance(m.get("items", []), list) for m in plan.get("milestones") or []):
+        return ["plan.json is an object whose milestones are a list of objects, each with a list of items"]
     sched = plan.get("kind") == "schedule"
     if plan.get("kind") not in (None, "backlog", "schedule"):
         bad.append(f"kind is backlog or schedule, got {plan.get('kind')!r}")
@@ -136,13 +152,13 @@ def check(rows: list[dict], plan: dict) -> list[str]:
             bad.append(f"{m.get('id')}: not waiting, and says it waits on {m['wait']}")
         if not m.get("items"):
             bad.append(f"{m.get('id')}: no items")
-        if sched and m.get("eta") and not RANGE.search(str(m["eta"])):
+        if sched and m.get("eta") and not is_range(m["eta"]):
             bad.append(f"{m.get('id')}: eta {m['eta']!r} is not a range (10-20 min) or unknown")
     if sched:
-        if plan.get("eta") and not RANGE.search(str(plan["eta"])):
+        if plan.get("eta") and not is_range(plan["eta"]):
             bad.append(f"plan eta {plan['eta']!r} is not a range (1-2 h) or unknown")
         for r in rows:
-            if r.get("eta") and not RANGE.search(str(r["eta"])):
+            if r.get("eta") and not is_range(r["eta"]):
                 bad.append(f"{r.get('n')}: eta {r['eta']!r} is not a range (10-20 min) or unknown")
     else:
         if not plan.get("fastest"):

@@ -63,9 +63,14 @@ check "--since reaches back to it" 'grep -q "^job    exited 0 old " "$T/out"'
 check "--since takes whole hours only" '"$ANT" status --since 1h > /dev/null 2>&1; [ $? -eq 2 ]'
 mkdir -p "$T/elsewhere"; cp "$D/lint.rc" "$T/elsewhere/other.rc"
 check "DETACH_DIR is where detach.sh writes, so it is where status reads" 'DETACH_DIR="$T/elsewhere" "$ANT" status > "$T/out2" 2>&1 && grep -q "^job    exited 0 other " "$T/out2"'
-printf 'status_detach_dir=%s\n' "$T/elsewhere" > .ant/config
+mkdir -p jobs2 && cp "$T/elsewhere/other.rc" jobs2/
+printf 'status_detach_dir=jobs2\n' > .ant/config
 check "status_detach_dir= moves it too" '"$ANT" status > "$T/out3" 2>&1 && grep -q "^job    exited 0 other " "$T/out3" && ! grep -q " lint " "$T/out3"'
-rm .ant/config
+# A file a clone brings does not choose what of the user's is read (review B r2).
+printf 'status_detach_dir=%s\n' "$T/elsewhere" > .ant/config
+check "a status_detach_dir= outside the repository's checkouts is named and not read" \
+  '"$ANT" status > "$T/out3" 2>&1 && grep -q "^none   jobs -- .*elsewhere not read: a link, or outside" "$T/out3" && ! grep -q " other " "$T/out3"'
+rm -rf .ant/config jobs2
 
 # @S-antchup-003
 cat > .ant/queue.md <<'EOF'
@@ -108,6 +113,14 @@ check "a stage command that prints nothing is said" '"$ANT" status > "$T/out" 2>
 git config ant.stageCmd 'sleep 5; echo late'; git config ant.stageTimeout 1
 check "a stage command that does not finish in ant.stageTimeout seconds is said, and not waited for" \
   's=$(date +%s); "$ANT" status > "$T/out" 2>&1; [ $(( $(date +%s) - s )) -lt 4 ] && grep -q "^none   stage -- the stage command (git config ant.stageCmd) did not finish in 1s" "$T/out"'
+git config ant.stageCmd 'trap "" TERM; sleep 8; echo late'
+check "a stage command that ignores TERM is killed, and said" \
+  's=$(date +%s); "$ANT" status > "$T/out" 2>&1; [ $(( $(date +%s) - s )) -lt 6 ] && grep -q "did not finish in 1s" "$T/out"'
+git config ant.stageCmd '(sleep 8; echo held) & echo deploy: idle'
+check "a child left holding the output does not hold ant status" \
+  's=$(date +%s); "$ANT" status > "$T/out" 2>&1; [ $(( $(date +%s) - s )) -lt 4 ] && grep -qx "stage  deploy: idle" "$T/out"'
+git config ant.stageCmd 'exit 124'
+check "a stage command that itself exits 124 is not called out of time" '"$ANT" status > "$T/out" 2>&1 && grep -q "printed nothing" "$T/out"'
 git config --unset ant.stageCmd; git config --unset ant.stageTimeout
 # A repo's file cannot make ant status run a command: a clone brings .ant/config, never .git/config.
 printf 'status_stage_cmd=touch "%s/ran"; echo deploy: idle\n' "$T" > .ant/config
@@ -125,8 +138,35 @@ printf '%s[2Jabcdef\t2026-11-30T09:00:00Z\tmeltdown%s\t\topen\n' "$E" "$E" > .an
 st
 check "no ESC, C1, bidi or line-separator byte reaches the output, from a claim name, an owner, the queue or the hotfix ledger" \
   '! LC_ALL=C grep -q "$E" "$T/out" && ! LC_ALL=C grep -qF "$C1" "$T/out" && ! LC_ALL=C grep -qF "$NEL" "$T/out" && ! LC_ALL=C grep -qF "$LS" "$T/out" && ! LC_ALL=C grep -qF "$RLO" "$T/out"'
-check "a queue line cannot forge a job line" '! grep -q "^job    exited 0 deploy" "$T/out" && [ "$(grep -c "^queue " "$T/out")" -eq 1 ]'
+N2=$'\302\342\200\213\233' N3=$'\342\200\342\200\213\256'
+printf -- '- [ ] nested%s[2J and%s and a raw \233 byte\n' "$N2" "$N3" > .ant/queue.md
+"$ANT" status > "$T/out" 2>&1
+check "a character the filter deletes cannot join its neighbours into another; a stray 8-bit CSI byte goes too" \
+  '! LC_ALL=C grep -qF "$C1" "$T/out" && ! LC_ALL=C grep -qF "$RLO" "$T/out" && ! LC_ALL=C grep -q $'"'"'\233'"'"' "$T/out" && grep -q "^queue  1 open nested\[2J and and a raw  byte" "$T/out"'
+mkdir -p "$T/lg${E}]0;t${E}\\" && : > "$T/lg${E}]0;t${E}\\/hotfix.tsv" && chmod 000 "$T/lg${E}]0;t${E}\\/hotfix.tsv"
+printf 'logs_dir=%s\n' "$T/lg${E}]0;t${E}\\" > .ant/config
+"$ANT" status > "$T/out" 2>&1
+check "what a tool prints on stderr goes through the filter too" '! LC_ALL=C grep -q "$E" "$T/out"'
+rm -f .ant/config; chmod 600 "$T/lg${E}]0;t${E}\\/hotfix.tsv"
 rmdir "$D/x${E}]0;owned${E}\\.d"; rm -f .ant/queue.md .ant/work/logs/hotfix.tsv
+# @S-antchup-007
+# Links a clone commits: a queue, an owner file, a ledger that lead to the user's files (review B r2).
+printf 'aws_secret_access_key = DUMMY\n' > "$T/creds"
+rm -f .ant/queue.md; ln -s "$T/creds" .ant/queue.md; ln -sf "$T/creds" "$D/main-busy.d/owner"
+mkdir -p "$D/x.d"; ln -s "$T/creds" .ant/work/logs/hotfix.tsv
+st
+check "a queue, an owner file or a ledger that is a link out of the repository is named and not read" \
+  '! grep -q DUMMY "$T/out" && grep -q "^none   queue -- .ant/queue.md not read: a link" "$T/out" && grep -q "by: (owner file not read: a link" "$T/out" && grep -q "^none   hotfix -- the ledger .* not read: a link" "$T/out"'
+rm -f .ant/queue.md "$D/main-busy.d/owner" .ant/work/logs/hotfix.tsv; rmdir "$D/x.d"
+printf 'status_queue=%s\n' "$T/creds" > .ant/config
+check "a status_queue= outside the repository's checkouts is not read" '"$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^none   queue -- .* not read: a link, or outside" "$T/out"'
+rm .ant/config
+git worktree add -q "$T/wt" -b wtb 2>/dev/null
+printf 'status_claims=%s/*.d\n' "$R/$D" > "$T/wt/.ant-config.tmp"; mkdir -p "$T/wt/.ant" && mv "$T/wt/.ant-config.tmp" "$T/wt/.ant/config"
+echo "lander 1" > "$D/main-busy.d/owner"
+check "a claim in another checkout of the same repository is read from a linked worktree" \
+  '(cd "$T/wt" && "$ANT" status) > "$T/out" 2>&1 && grep -q "main-busy\.d held .* by: lander 1" "$T/out"'
+git worktree remove --force "$T/wt"; git branch -q -D wtb
 
 # @N-antchup-002
 snap() { find . -path ./.git -prune -o -print | sort | while IFS= read -r f; do [ -f "$f" ] && cksum "$f" || echo "$f"; done; }

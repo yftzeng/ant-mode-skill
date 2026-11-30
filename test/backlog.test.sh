@@ -157,7 +157,27 @@ printf 'backlog_tables=R1=count:P1\n' > "$T/tonly.conf"
 mkdir -p "$T/tonly/.ant" "$T/tonly/docs" && cp "$T/tonly.md" "$T/tonly/docs/backlog.md" && cp "$T/tonly.conf" "$T/tonly/.ant/config"
 python3 "$KIT/_backlog_ranking.py" --root "$T/tonly" check > "$T/s4d" 2>&1; rc=$?
 check "a check that read only the tables never says the summary matched" \
-  '[ $rc -eq 0 ] && grep -q "✓ table R1 match the entries" "$T/s4d" && ! grep -q "summary and" "$T/s4d" && grep -q "no summary line read" "$T/s4d"'
+  '[ $rc -eq 0 ] && grep -q "✓ table R1 matches the entries" "$T/s4d" && ! grep -q "summary and" "$T/s4d" && grep -q "no summary line read" "$T/s4d"'
+
+# A summary whose per-priority counts do not read compares only its total (review B r2).
+mkdir -p "$T/parts/docs" "$T/parts/.ant"
+printf '%s\n' '# Backlog' '' 'Open items: 3 -- P1 3 / P2 0' '' '- `P1` **a**' '- `P2` **b**' '- `P2` **c**' > "$T/parts/docs/backlog.md"
+python3 "$KIT/_backlog_ranking.py" --root "$T/parts" check > "$T/s4e" 2>&1; rc=$?
+check "default keys: a summary whose parts do not read says only its total matched" \
+  '[ $rc -eq 0 ] && grep -q "✓ the summary.s total matches" "$T/s4e" && grep -q "per-priority counts do not read" "$T/s4e"'
+printf 'backlog=docs/backlog.md\nbacklog_summary_re=(?i)\\bopen items\\W{0,4}(?P<n>\\d+)\n' > "$T/parts/.ant/config"
+python3 "$KIT/_backlog_ranking.py" --root "$T/parts" check > "$T/s4f" 2>&1; rc=$?
+check "summary keys set: a summary whose per-priority counts do not read is drift" \
+  '[ $rc -eq 1 ] && grep -q "✗ the summary line.s per-priority counts do not read" "$T/s4f"'
+# A backlog that resolves outside the repository is not read (review B r2).
+printf -- '- `P1` **SECRET-LINE** x\n' > "$T/outside.md"
+mkdir -p "$T/ln/docs" && ln -s "$T/outside.md" "$T/ln/docs/backlog.md"
+python3 "$KIT/_backlog_ranking.py" --root "$T/ln" check > "$T/s4g" 2>&1; rc=$?
+check "a backlog that is a link out of the repository is not read, and fails" \
+  '[ $rc -eq 1 ] && ! grep -q SECRET "$T/s4g" && grep -q "outside the repository" "$T/s4g"'
+mkdir -p "$T/ln2/.ant" && printf 'backlog=../outside.md\n' > "$T/ln2/.ant/config"
+python3 "$KIT/_backlog_ranking.py" --root "$T/ln2" facts --pri P1 > "$T/s4h" 2>&1; rc=$?
+check "a backlog= outside the repository is not read" '[ $rc -ne 0 ] && ! grep -q SECRET "$T/s4h" && grep -q "outside the repository" "$T/s4h"'
 
 # @S-backlog-005
 mkdir -p notes
@@ -286,9 +306,9 @@ printf '\n> deployed `%s` on the night of the release\n' "${A1:0:9}" >> "$B"
 check "markers: a deploy the file records is a base too" '"$ANT" backlog check > "$T/s8d" 2>&1; grep -qF "the 1 deploy(s) the file records" "$T/s8d"'
 py <<'PY2'
 import sys; sys.path.insert(0, sys.argv[1]); import _backlog_ranking as R
-t = "- `P1` **a** -- never deployed `abc1234`\n- `P1` **b** -- not yet deployed `bcd2345`\n> deployed `cde3456` on Monday\n"
+t = "- `P1` **a** -- never deployed `abc1234`\n- `P1` **b** -- not yet deployed `bcd2345`\n> deployed `cde3456` on Monday\n> deployed `def4567`; the rest is not deployed yet\n"
 got = R.deployed_shas(t, R.Config({}))
-print(("ok   " if got == ["cde3456"] else "FAIL ") + f"a line that says never / not yet deployed records no deploy ({got})")
+print(("ok   " if got == ["cde3456", "def4567"] else "FAIL ") + f"a claim that overlaps a deploy record cancels it; one beside it does not ({got})")
 C = R.Config({"backlog_deployed_re": r"shipped (\S+)"})
 got = R.deployed_shas("shipped --help\nshipped abc1234\n", C)
 print(("ok   " if got == ["abc1234"] else "FAIL ") + f"a custom deploy record that is not a commit id is ignored ({got})")
@@ -347,6 +367,12 @@ sed 's/20-40 min/20 min/' "$T/srows.json" > "$T/srows2.json"
 check "schedule: a single-number ETA is refused" '! "$ANT" backlog timeline "$T/srows2.json" "$T/splan.json" > "$T/stl2" 2>&1 && grep -q "not a range" "$T/stl2"'
 sed 's/20-40 min/2026-12-01/' "$T/srows.json" > "$T/srows3.json"
 check "schedule: a date is not a range" '! "$ANT" backlog timeline "$T/srows3.json" "$T/splan.json" > "$T/stl3" 2>&1 && grep -q "not a range" "$T/stl3"'
+check "schedule: ranges with words around them are ranges; partial dates are not (review B r2)" \
+  'python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import render_timeline as T; ok = [\"~20-40 min\", \"20-40 min (est.)\", \"1h30-2h\", \"about 1-2 h\", \"1-2 working days\", \"1 到 2 小時\"]; no = [\"20 min\", \"2026-12\", \"12-01\", \"3\"]; sys.exit(0 if all(map(T.is_range, ok)) and not any(map(T.is_range, no)) else 1)" "$HOME_DIR/libexec"'
+printf '{"kind":"schedule","milestones":5}' > "$T/badplan.json"
+printf '{"kind":"schedule","milestones":[{"id":"a","title":"t","state":"ready","items":"12"}]}' > "$T/badplan2.json"
+check "timeline: milestones that are not a list, or items that are not a list, are refused with the shape" \
+  '! "$ANT" backlog timeline "$T/srows.json" "$T/badplan.json" > "$T/bp1" 2>&1 && ! "$ANT" backlog timeline "$T/srows.json" "$T/badplan2.json" > "$T/bp2" 2>&1 && grep -q "a list of objects, each with a list of items" "$T/bp1" && grep -q "a list of objects, each with a list of items" "$T/bp2"'
 python3 -c "import json,sys; r=json.load(open(sys.argv[1])); r.append(dict(r[0], item='a second row 1')); json.dump(r, open(sys.argv[2],'w'))" "$T/srows.json" "$T/srows4.json"
 check "timeline: two rows with the same n are refused" '! "$ANT" backlog timeline "$T/srows4.json" "$T/splan.json" > "$T/stl4" 2>&1 && grep -q "row 1 is in rows.json 2 times" "$T/stl4"'
 printf '["a"]' > "$T/notobj.json"

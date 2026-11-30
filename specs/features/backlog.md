@@ -30,13 +30,15 @@ Feature: backlog
     Then  check names it as drift
     And   with no table configured and no summary line, the counts print with a notice that nothing cross-checks them, and that is not a failure
     And   a summary line backlog_summary_re= is set for (even to its default) that matches nothing is drift, and so is a configured top or bands table with open entries whose rows do not read (an extra column, another row shape): rows that were not read never agree
-    And   a check that read only the tables never says the summary matched
+    And   a check that read only the tables never says the summary matched, and one that read only the summary's total says so
+    And   where backlog_summary_re= or backlog_summary_item_re= is set, a summary whose per-priority counts do not read, with entries open, is drift
 
   @S-backlog-005
   Scenario: a repo's own layout is keys, not code
     Given backlog=, backlog_priorities=, backlog_closed_re=, backlog_summary_re=, backlog_count_re=, backlog_top_re=, backlog_undeployed_re=, backlog_deployed_re= and backlog_quote_re= describe a backlog written in another language and on another scale
     Then  the counts, drift, deploy claims and time gate read it as they read the default layout
     And   a key that does not compile, a backlog* key that does not exist, or a malformed backlog_tables= fails with exit 2 naming the key; ant backlog config prints every key with its value and whether it is set or the default
+    And   a backlog that resolves outside the repository (an absolute or ../ backlog=, a committed link) is not read: check fails naming it, and nothing of the file is printed
 
   @S-backlog-006
   Scenario: an entry deferred to a date stays off the ranking
@@ -59,7 +61,7 @@ Feature: backlog
     When  ant backlog check runs with --deployed <sha>, or with deployed_sha_cmd= set, or with deploys recorded in the file ("deployed `<sha>`")
     Then  a line whose every named commit is an ancestor of a base is listed as stale with the base it was judged against, as a warning that does not fail the check
     And   a line with a commit not yet deployed, a quoted "not deployed", and a line between two entries are not listed; a claim that names no commit is listed apart as one git cannot judge
-    And   a line that says "not deployed", "not yet deployed" or "never deployed" records no deploy, whatever commit it names; a deploy record whose commit is not 7-40 hex is ignored
+    And   a deploy record that a "not deployed", "not yet deployed" or "never deployed" claim overlaps is no deploy ("never deployed `<sha>`"), one beside such a claim still is; a deploy record whose commit is not 7-40 hex is ignored
     And   deployed_sha_cmd= runs bounded to 20 s, and the output says which commit it gave, or that it did not finish
 
   @S-backlog-009
@@ -75,8 +77,8 @@ Feature: backlog
     When  ant backlog timeline runs
     Then  each milestone is one line with its glyph (● done, ◐ ready, ○ waiting) and its hours or "waits on <who>", each row appears under exactly one milestone with its size, the first line gives the hours left and the next milestone, and the last line is the Fastest ordering
     And   a row missing or placed twice, a waiting milestone that names no one, a ready one that names someone, or a missing Fastest line is refused with exit 1
-    And   a plan of kind schedule needs no Fastest and no sizes, and refuses an ETA that is not, as a whole, a range or "unknown" (a single number, a date)
-    And   two rows with the same n, or rows or a plan that are not objects, are refused with exit 1, not a traceback
+    And   a plan of kind schedule needs no Fastest and no sizes, and refuses an ETA that holds no range and is not "unknown" -- a single number, a date ("2026-12-01", "2026-12"), a "range" whose end is below its start ("12-01") -- while words around a range ("~20-40 min", "1-2 working days") are fine
+    And   two rows with the same n, or rows, a plan, milestones or items of another shape, are refused with exit 1, not a traceback
 
   @S-backlog-011
   Scenario: the counter ships in the kit
@@ -91,3 +93,4 @@ Feature: backlog
 ## Revisions
 - 2026-11-30 · created · +S-backlog-001..011 +N-backlog-001..002 · decision: none -- the backlog method and its counter lived in one repo's own skill and scripts; moved into ant-mode as a reference, a command and a kit file, with every repo-specific word a key in .ant/config
 - 2026-12-01 · ~S-backlog-004 ~S-backlog-006 ~S-backlog-008 ~S-backlog-010 ~N-backlog-001 · decision: none -- review round 1 (sonnet, opus security lens): a configured summary line that was gone, and top or bands rows that did not read, passed check, and a tables-only check said "the summary and tables match"; "never deployed `<sha>`" counted as a deploy record; a date that does not exist stopped show with a traceback; a duplicate row and a date-shaped ETA passed the timeline; deployed_sha_cmd ran unbounded and unnamed
+- 2026-12-01 · ~S-backlog-004 ~S-backlog-005 ~S-backlog-008 ~S-backlog-010 · decision: none -- review round 2 (opus security lens, sonnet): a summary whose per-priority counts did not read passed on its total; a backlog= or a committed link could make ant backlog print any file of the user's; a line with a deploy record and a later "not deployed" lost its record; the whole-value ETA rule refused real ranges and still took "2026-12"

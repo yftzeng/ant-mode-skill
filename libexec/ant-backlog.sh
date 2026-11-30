@@ -89,7 +89,8 @@ case "$cmd" in
     elif [ -n "$(conf deployed_sha_cmd)" ]; then
       # As ant stale reads it, bounded. Not a commit id: said, and judged without it.
       b="${ANT_BOUND_SECONDS:-20}"; [[ "$b" =~ ^[1-9][0-9]{0,2}$ ]] || b=20
-      d="$(bounded "$b" bash -c "$(conf deployed_sha_cmd)" 2>/dev/null < /dev/null | head -c 4096)"; drc=$?
+      have_bound || echo "  - deployed_sha_cmd runs unbounded: no timeout(1) or gtimeout here"
+      d="$(bounded_first "$b" "$(conf deployed_sha_cmd)")"; drc=$?
       d="$(printf '%s\n' "$d" | head -1 | tr -d '[:space:]')"
       if [ "$drc" = 124 ]; then echo "  - deployed_sha_cmd did not finish in ${b}s: the deployed state is unknown"
       elif [[ "$d" =~ ^[0-9a-f]{7,40}$ ]]; then dep="$d"; echo "  - the deployed commit: ${d:0:12}, from deployed_sha_cmd= in .ant/config"

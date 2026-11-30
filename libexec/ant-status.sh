@@ -37,7 +37,11 @@
 #                                          root, bounded (ant.stageTimeout=
 #                                          seconds, default 20, when timeout(1)
 #                                          or gtimeout is here)
-# A status_stage_cmd= in .ant/config is named and not run.
+# A status_stage_cmd= in .ant/config is named and not run. Set it per
+# repository (git config, not --global): a relative path in a global value
+# would run each clone's own script. git's own residual stays git's: an
+# embedded bare repository a clone carries, with the cwd inside it, has its
+# own config (safe.bareRepository=explicit closes that for git and for this).
 # Every line is printed through a filter: no control character, no C1 control,
 # no bidi, zero-width or line-separator character reaches the terminal.
 # Exit 0, or 2 on a usage error.
@@ -70,10 +74,16 @@ age() {  # <seconds>
 # hide or break the line -- bidi controls (U+061C, U+200E-200F, U+202A-202E,
 # U+2066-2069), zero-width ones (U+200B-200D, U+FEFF), the line and paragraph
 # separators (U+2028-2029). The set ant evidence's cell() strips, as UTF-8 bytes.
+# Invalid UTF-8 goes first (iconv -c: a stray 0x9b byte is CSI to an 8-bit
+# terminal), then whole characters, again until nothing changes: deleting one
+# must not join its neighbours into another (review B r2). Also the invisible
+# U+2060-2064 and the tag characters U+E0000-E007F.
 strip_unsafe() {
-  LC_ALL=C tr -d '\000-\011\013-\037\177' |
-    LC_ALL=C sed -e $'s/\xc2[\x80-\x9f]//g' -e $'s/\xd8\x9c//g' -e $'s/\xe2\x80[\x8b-\x8f]//g' \
-      -e $'s/\xe2\x80[\xa8-\xae]//g' -e $'s/\xe2\x81[\xa6-\xa9]//g' -e $'s/\xef\xbb\xbf//g'
+  { if command -v iconv >/dev/null 2>&1; then LC_ALL=C iconv -c -f UTF-8 -t UTF-8 2>/dev/null; else cat; fi; } |
+    LC_ALL=C tr -d '\000-\011\013-\037\177' |
+    LC_ALL=C sed -e ':a' -e $'s/\xc2[\x80-\x9f]//g' -e $'s/\xd8\x9c//g' -e $'s/\xe2\x80[\x8b-\x8f]//g' \
+      -e $'s/\xe2\x80[\xa8-\xae]//g' -e $'s/\xe2\x81[\xa0-\xa4\xa6-\xa9]//g' -e $'s/\xef\xbb\xbf//g' \
+      -e $'s/\xf3\xa0[\x80\x81][\x80-\xbf]//g' -e 'ta'
 }
 # One field of the repo's own text: one line, safe, at most n characters (not
 # bytes: a cut never splits a UTF-8 character; "…" marks it).
@@ -85,6 +95,23 @@ clean() {
         print }'
 }
 abs() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$ROOT" "$1" ;; esac; }
+
+# What a clone's files may make ant status read: only paths inside this
+# repository's own checkouts (git worktree list -- a claim in the main
+# checkout is read from a linked worktree), never through a link that leads
+# out of them: a committed .ant/queue.md -> ~/.aws/credentials, or an owner
+# file -> ~/.git-credentials, is named and not read (review B r2). DETACH_DIR
+# comes from your environment: yours.
+roots=()
+while IFS= read -r w; do
+  w="$(cd -P "$w" 2>/dev/null && pwd -P)" && roots+=("$w")
+done < <(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+roots+=("$(cd -P "$ROOT" && pwd -P)")
+if [ -n "${DETACH_DIR:-}" ]; then w="$(cd -P "$DETACH_DIR" 2>/dev/null && pwd -P)" && roots+=("$w"); fi
+under() { local r; for r in "${roots[@]}"; do case "$1/" in "$r"/*) return 0 ;; esac; done; return 1; }
+safe_dir() { local d; d="$(cd -P "$1" 2>/dev/null && pwd -P)" && under "$d"; }
+safe_file() { [ -f "$1" ] && [ ! -L "$1" ] && safe_dir "$(dirname "$1")"; }
+NOTREAD="not read: a link, or outside this repository's checkouts"
 
 main() {
 nclaim=0 nrun=0 nfin=0 ndied=0 nq=0
@@ -105,21 +132,30 @@ for pat in "${pats[@]}"; do
   # compgen -G: the glob expands, a path with a space stays one path.
   while IFS= read -r c; do
     [ -d "$c" ] || continue
-    found=1; nclaim=$((nclaim + 1))
+    found=1
+    if ! safe_dir "$c"; then echo "none   claim $(printf '%s' "${c#"$ROOT"/}" | clean) -- $NOTREAD"; continue; fi
+    nclaim=$((nclaim + 1))
     owner="(no owner file)"
-    [ -f "$c/owner" ] && owner="$(head -1 "$c/owner" | clean)"
+    if [ -e "$c/owner" ] || [ -L "$c/owner" ]; then
+      if safe_file "$c/owner"; then owner="$(head -1 "$c/owner" | clean)"; else owner="(owner file $NOTREAD)"; fi
+    fi
     echo "claim  $(printf '%s' "${c#"$ROOT"/}" | clean) held $(age $((now - $(mtime "$c")))) by: $owner"
   done < <(compgen -G "$pat" 2>/dev/null | sort)
 done
 [ "$found" = 1 ] || echo "none   claims -- no claim directory held (${claims:-${dd#"$ROOT"/}/*.d}; status_claims= sets where)"
 
 # ---- detached jobs: files only, never ps or pgrep (they match their own command line)
-if [ -d "$dd" ]; then
+if [ -d "$dd" ] && ! safe_dir "$dd"; then
+  echo "none   jobs -- $(printf '%s' "${dd#"$ROOT"/}" | clean) $NOTREAD"
+elif [ -d "$dd" ]; then
   names="$(cd "$dd" && for f in *.pid *.rc *.log; do [ -e "$f" ] && echo "${f%.*}"; done | sort -u)"
   njob=0
   for n in $names; do
     [[ "$n" =~ ^[A-Za-z0-9_-]+$ ]] || continue
     p="$dd/$n.pid" r="$dd/$n.rc" l="$dd/$n.log"
+    if [ -L "$p" ] || [ -L "$r" ] || [ -L "$l" ]; then
+      echo "job    unread $n -- a link among its files: $NOTREAD"; njob=1; continue
+    fi
     if [ -f "$r" ]; then
       a=$((now - $(mtime "$r")))
       [ "$a" -le $((since * 3600)) ] || continue
@@ -146,7 +182,9 @@ fi
 
 # ---- the queue
 q="$(conf status_queue)"; q="${q:-.ant/queue.md}"
-if [ -f "$(abs "$q")" ]; then
+if { [ -e "$(abs "$q")" ] || [ -L "$(abs "$q")" ]; } && ! safe_file "$(abs "$q")"; then
+  echo "none   queue -- $(printf '%s' "$q" | clean) $NOTREAD"
+elif [ -f "$(abs "$q")" ]; then
   while IFS= read -r line; do
     line="$(printf '%s' "$line" | clean 300)"
     t="$(sed -E 's/^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+//' <<<"$line")"
@@ -167,7 +205,7 @@ sc="$(git config --get ant.stagecmd 2>/dev/null)"
 if [ -n "$sc" ]; then
   tmo="$(git config --get ant.stagetimeout 2>/dev/null)"
   [[ "$tmo" =~ ^[1-9][0-9]{0,2}$ ]] || tmo=20
-  out="$(bounded "$tmo" bash -c "$sc" 2>/dev/null < /dev/null | head -c 4096)"; rc=$?
+  out="$(bounded_first "$tmo" "$sc")"; rc=$?
   out="$(printf '%s\n' "$out" | head -1 | clean)"
   if [ "$rc" = 124 ]; then echo "none   stage -- the stage command (git config ant.stageCmd) did not finish in ${tmo}s"
   elif [ -n "$out" ]; then echo "stage  $out$(have_bound || echo "  (unbounded: no timeout(1) here)")"
@@ -180,7 +218,9 @@ fi
 
 # ---- what a person owes: an open hotfix, an approval
 hl="$(logs_abs)/hotfix.tsv"
-if [ -f "$hl" ]; then
+if { [ -e "$hl" ] || [ -L "$hl" ]; } && ! safe_file "$hl"; then
+  echo "none   hotfix -- the ledger $(printf '%s' "${hl#"$ROOT"/}" | clean) $NOTREAD"
+elif [ -f "$hl" ]; then
   # awk splits on each tab: read with IFS=tab would merge the empty "skipped"
   # field of a row started with no --skipped, and lose its status. The unit
   # separator is not IFS whitespace, so read keeps empty fields.
@@ -197,4 +237,5 @@ fi
 
 echo "ant status: $nclaim claim(s), $nrun running, $nfin finished, $ndied died, $nq queued"
 }
-main | strip_unsafe
+# stderr too: a tool's error message can carry a path the repo chose.
+main 2>&1 | strip_unsafe
