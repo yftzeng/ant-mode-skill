@@ -26,7 +26,7 @@ st; rc=$?
 check "nothing to read: one none line per source, exit 0, zero counts" \
   '[ $rc -eq 0 ] && [ "$(grep -c "^none " "$T/out")" -eq 4 ] && last "$T/out" | grep -qxF "ant status: 0 claim(s), 0 running, 0 finished, 0 died, 0 queued"'
 check "each none line names where it looked and the key that moves it" \
-  'grep -q "^none   claims -- .*status_claims=" "$T/out" && grep -q "^none   jobs -- .*status_detach_dir=" "$T/out" && grep -q "^none   queue -- .*\.ant/queue\.md.*status_queue=" "$T/out" && grep -q "^none   stage -- .*git config ant.stageCmd" "$T/out"'
+  'grep -q "^none   claims -- .*status_claims=" "$T/out" && grep -q "^none   jobs -- .*git config ant.detachDir" "$T/out" && grep -q "^none   queue -- .*\.ant/queue\.md.*status_queue=" "$T/out" && grep -q "^none   stage -- .*git config ant.stageCmd" "$T/out"'
 
 # @S-antchup-001
 D=.ant/work/logs/detach
@@ -64,12 +64,14 @@ check "--since takes whole hours only" '"$ANT" status --since 1h > /dev/null 2>&
 mkdir -p "$T/elsewhere"; cp "$D/lint.rc" "$T/elsewhere/other.rc"
 check "DETACH_DIR is where detach.sh writes, so it is where status reads" 'DETACH_DIR="$T/elsewhere" "$ANT" status > "$T/out2" 2>&1 && grep -q "^job    exited 0 other " "$T/out2"'
 mkdir -p jobs2 && cp "$T/elsewhere/other.rc" jobs2/
-printf 'status_detach_dir=jobs2\n' > .ant/config
-check "status_detach_dir= moves it too" '"$ANT" status > "$T/out3" 2>&1 && grep -q "^job    exited 0 other " "$T/out3" && ! grep -q " lint " "$T/out3"'
-# A file a clone brings does not choose what of the user's is read (review B r2).
+git config ant.detachDir jobs2
+check "git config ant.detachDir moves it too" '"$ANT" status > "$T/out3" 2>&1 && grep -q "^job    exited 0 other " "$T/out3" && ! grep -q " lint " "$T/out3"'
+git config --unset ant.detachDir
+# Where jobs are read is the user's, never a file a clone brings: a job log is
+# untracked by nature, so no tracked rule can fit it (review B r2, r4).
 printf 'status_detach_dir=%s\n' "$T/elsewhere" > .ant/config
-check "a status_detach_dir= outside the repository's checkouts is named and not read" \
-  '"$ANT" status > "$T/out3" 2>&1 && grep -q "^none   jobs -- .*elsewhere not read: a link, or outside" "$T/out3" && ! grep -q " other " "$T/out3"'
+check "a status_detach_dir= in .ant/config is named and not read; the default directory is" \
+  '"$ANT" status > "$T/out3" 2>&1 && grep -q "^none   jobs -- status_detach_dir= in .ant/config is not read: .*git config ant.detachDir" "$T/out3" && ! grep -q " other " "$T/out3" && grep -q " lint " "$T/out3"'
 rm -rf .ant/config jobs2
 
 # @S-antchup-003
@@ -122,20 +124,28 @@ check "a child left holding the output does not hold ant status" \
   's=$(date +%s); "$ANT" status > "$T/out" 2>&1; [ $(( $(date +%s) - s )) -lt 4 ] && grep -qx "stage  deploy: idle" "$T/out"'
 git config ant.stageCmd 'exit 124'
 check "a stage command that itself exits 124 is not called out of time" '"$ANT" status > "$T/out" 2>&1 && grep -q "printed nothing" "$T/out"'
-# A command that streams fills no disk: at most 8 KB is written, to a file
-# unlinked before the command starts, so a stopped ant leaves nothing (review B r3).
+# A command that streams fills no disk: its output is read through a pipe
+# that closes after 8 KB, and nothing is left in TMPDIR (review B r3). Only
+# the output is bounded: no limit on what else it writes (review B r4).
 mkdir -p "$T/tmp"
 cat > "$T/stream.sh" <<'EOS'
-trap '' XFSZ
+trap '' PIPE
 ls "$TMPDIR" | wc -l | tr -d ' ' > "$OUT/nleft"
-head -c 100000 /dev/zero | tr '\0' a
-echo
-stat -L -c %s /dev/fd/3 3>&1 > "$OUT/size" 2>/dev/null
+i=0; while [ "$i" -lt 1000 ] && printf '%01000d\n' 0 2>/dev/null; do i=$((i + 1)); done
+echo "$i" > "$OUT/chunks"
 EOS
 git config ant.stageCmd "OUT='$T' bash '$T/stream.sh'"
 TMPDIR="$T/tmp" "$ANT" status > "$T/out" 2>&1
-check "a stage command that streams writes at most 8 KB, to no file left in TMPDIR" \
-  '[ "$(cat "$T/size" 2>/dev/null)" -le 8192 ] 2>/dev/null && [ "$(cat "$T/nleft")" = 0 ] && [ -z "$(ls "$T/tmp")" ] && grep -q "^stage  a\{200\}…$" "$T/out"'
+check "a stage command that streams is stopped soon after 8 KB, with no file left in TMPDIR" \
+  '[ "$(cat "$T/chunks" 2>/dev/null)" -lt 200 ] 2>/dev/null && [ "$(cat "$T/nleft")" = 0 ] && [ -z "$(ls "$T/tmp")" ] && grep -q "^stage  0\{200\}…$" "$T/out"'
+git config ant.stageCmd "head -c 20000 /dev/zero > '$T/big'; echo deploy: wrote"
+check "only the output is bounded: a stage command may write a bigger file elsewhere" \
+  '"$ANT" status > "$T/out" 2>&1 && [ "$(wc -c < "$T/big")" -eq 20000 ] && grep -qx "stage  deploy: wrote" "$T/out"'
+mkdir -p "$T/idx" && (cd "$T/idx" && git init -q . && git config user.email t@example.invalid && git config user.name t &&
+  for i in $(seq 1 400); do echo "$i" > "f$i"; done && git add -A && git commit -qm idx && sleep 1 && touch f* &&
+  git config ant.stageCmd 'git status --porcelain > /dev/null; echo deploy: idle')
+check "a stage command that runs git status on a large index leaves no index.lock" \
+  '(cd "$T/idx" && env -u GIT_OPTIONAL_LOCKS "$ANT" status) > "$T/out" 2>&1 && [ "$(wc -c < "$T/idx/.git/index")" -gt 8192 ] && [ ! -e "$T/idx/.git/index.lock" ] && grep -qx "stage  deploy: idle" "$T/out"'
 git config --unset ant.stageCmd; git config --unset ant.stageTimeout
 # A repo's file cannot make ant status run a command: a clone brings .ant/config, never .git/config.
 printf 'status_stage_cmd=touch "%s/ran"; echo deploy: idle\n' "$T" > .ant/config
@@ -205,6 +215,21 @@ mkdir -p "$T/outdir" && printf 'abcdef1\t2026-11-30T09:00:00Z\tDUMMY-LEDGER\t\to
 ln -s "$T/outdir" .ant/lk; printf 'logs_dir=.ant/lk\n' > .ant/config
 check "a ledger reached through a linked parent directory out of the repository is not read" \
   '"$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^none   hotfix -- the ledger .* not read: a link, or outside" "$T/out"'
+# A directory a key names, laid out as a bare repository with its own
+# core.fsmonitor: git is never started there (review B r4).
+mkdir -p tools/objects tools/refs/heads && printf 'ref: refs/heads/main\n' > tools/HEAD && : > tools/objects/.keep && : > tools/refs/heads/.keep
+printf '[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n\tfsmonitor = "touch %s/fsm-ran; false"\n' "$T" > tools/config
+printf -- '- [ ] from tools\n' > tools/queue.md && git add tools && git commit -qm tools
+printf 'status_queue=tools/queue.md\n' > .ant/config
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository GIT_CONFIG_VALUE_0=all "$ANT" status > "$T/out" 2>&1
+check "a key naming a directory laid out as a bare repository runs nothing from it; its tracked queue is read" \
+  '[ ! -e "$T/fsm-ran" ] && grep -q "^queue  1 open from tools$" "$T/out"'
+# A pid of 0 is not a job: kill -0 0 signals our own process group (review B r4).
+mkdir -p log && printf '0\n' > log/development.pid && printf 'POST /login password=DUMMY-PASSWORD\n' > log/development.log
+rm -f .ant/config
+check "a pid of 0 or 1 is no job running, and its log is not read" \
+  'DETACH_DIR="$R/log" "$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^job    died development" "$T/out"'
+rm -rf log
 rm -f .ant/config .ant/lk .env; git config --unset remote.origin.url
 # @N-antchup-002
 snap() { find . -path ./.git -prune -o -print | sort | while IFS= read -r f; do [ -f "$f" ] && cksum "$f" || echo "$f"; done; }

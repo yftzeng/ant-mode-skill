@@ -631,24 +631,41 @@ bounded() {  # <seconds> <command...>
   else "$@"; fi
 }
 # bounded_first <seconds> <command string>: the first 4 KB of what it prints,
-# on stdout. Its output goes to a file outside the repo, not a pipe: a child
-# it leaves holding the pipe open cannot hold the caller past the bound.
-# The file is unlinked before the command starts (fd 8 writes, fd 9 reads
-# back), so a stopped ant leaves nothing behind, and it holds at most 8 KB
-# (ulimit -f, no core): a command that streams stops there, never fills the
-# disk (review B r3). rc 124 only when the bound ran out (a command that
-# itself exits 124 is 1).
-bounded_first() {
-  local s="$1" f rc t0=$SECONDS
-  f="$(mktemp "${TMPDIR:-/tmp}/ant-bound.XXXXXX")" || return 2
+# on stdout. The command writes into a pipe (a FIFO, unlinked once both ends
+# are open); a reader copies at most 8 KB of it, byte by byte so nothing sits
+# in a buffer, into a file outside the repo (unlinked at once: a stopped ant
+# leaves nothing behind) and closes the pipe -- a command that streams is
+# stopped there by SIGPIPE, as | head -c stopped it. Only the output is
+# bounded: no ulimit, which bounded git's own index and packs and left
+# index.lock behind (review B r4). The caller waits for the command, never for
+# the reader: a child it leaves holding the pipe cannot hold the caller past
+# the bound (the reader gets a second more, then is stopped). It runs in a
+# subshell, so the caller's file descriptors stay its own. rc 124 only when
+# the bound ran out (a command that itself exits 124 is 1).
+# ms since the epoch where bash has EPOCHREALTIME (5.0+), else whole seconds:
+# whether the bound ran out is judged on the command's own run, not on a
+# second boundary crossed while it set up (review B r4).
+now_ms() { local t="${EPOCHREALTIME:-}"; if [ -n "$t" ]; then t="${t/[.,]/}"; echo $((10#$t / 1000)); else echo $((SECONDS * 1000)); fi; }
+bounded_first() (
+  s="$1"
+  f="$(mktemp "${TMPDIR:-/tmp}/ant-bound.XXXXXX")" || exit 2
+  d="$(mktemp -d "${TMPDIR:-/tmp}/ant-bound.XXXXXX")" || { rm -f "$f"; exit 2; }
+  mkfifo "$d/p" || { rm -rf "$f" "$d"; exit 2; }
   exec 8>"$f" 9<"$f"; rm -f "$f"
-  ( ulimit -c 0; ulimit -f 8; bounded "$s" bash -c "$2" ) >&8 2>/dev/null < /dev/null 8>&- 9<&-; rc=$?
-  head -c 4096 <&9; exec 8>&- 9<&-
+  dd bs=1 count=8192 < "$d/p" >&8 2>/dev/null 9<&- & hp=$!
+  exec 7>"$d/p"; rm -rf "$d"
+  t0="$(now_ms)"
+  ( ulimit -c 0; bounded "$s" bash -c "$2" ) >&7 2>/dev/null < /dev/null 7>&- 8>&- 9<&-; rc=$?
+  el=$(( $(now_ms) - t0 ))
+  exec 7>&-
+  i=0; while kill -0 "$hp" 2>/dev/null && [ "$i" -lt 20 ]; do sleep 0.05; i=$((i + 1)); done
+  kill "$hp" 2>/dev/null; wait "$hp" 2>/dev/null
+  head -c 4096 <&9
   # KILL after TERM was ignored: timeout exits 137, and that is out of time too.
-  if [ "$rc" = 137 ] && [ $((SECONDS - t0)) -ge "$s" ]; then rc=124
-  elif [ "$rc" = 124 ] && [ $((SECONDS - t0)) -lt "$s" ]; then rc=1; fi
-  return "$rc"
-}
+  if [ "$rc" = 137 ] && [ "$el" -ge $((s * 1000)) ]; then rc=124
+  elif [ "$rc" = 124 ] && [ "$el" -lt $((s * 1000)) ]; then rc=1; fi
+  exit "$rc"
+)
 # What a line may not carry to a terminal or to the model reading it: control
 # characters (ESC: cursor moves, OSC 52 clipboard writes), C1 controls
 # (U+0080-009F, such as the 8-bit CSI U+009B), and characters that reorder,

@@ -27,7 +27,6 @@
 #   status_claims=      claim directories, space separated, globs allowed; a
 #                       directory that exists is a claim held, its owner file
 #                       says by whom (default: every *.d directory in the detach dir)
-#   status_detach_dir=  where detach.sh writes (default: $DETACH_DIR, else <logs_dir>/detach)
 #   status_queue=       the queue, one item per line in order; "- [x]" is done,
 #                       "waits: <who>" names what it waits on (default .ant/queue.md);
 #                       another path must be a file git tracks, never the
@@ -39,6 +38,10 @@
 #                                          root, bounded (ant.stageTimeout=
 #                                          seconds, default 20, when timeout(1)
 #                                          or gtimeout is here)
+# Where detach.sh's jobs are read is yours too: a job log is untracked by
+# nature, so a clone's key could point at the user's own ignored logs:
+#   DETACH_DIR, else git config ant.detachDir '<dir>', else <logs_dir>/detach
+# A status_detach_dir= in .ant/config is named and not read (review B r4).
 # A status_stage_cmd= in .ant/config is named and not run. Set it per
 # repository (git config, not --global): a relative path in a global value
 # would run each clone's own script. git's own residual stays git's: an
@@ -91,13 +94,15 @@ abs() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$ROOT" "$1" 
 # checkout is read from a linked worktree), never through a link that leads
 # out of them: a committed .ant/queue.md -> ~/.aws/credentials, or an owner
 # file -> ~/.git-credentials, is named and not read (review B r2). DETACH_DIR
-# comes from your environment: yours.
-roots=()
+# comes from your environment, ant.detachDir from your git config: yours.
+wroots=()
 while IFS= read -r w; do
-  w="$(cd -P "$w" 2>/dev/null && pwd -P)" && roots+=("$w")
+  w="$(cd -P "$w" 2>/dev/null && pwd -P)" && wroots+=("$w")
 done < <(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
-roots+=("$(cd -P "$ROOT" && pwd -P)")
-if [ -n "${DETACH_DIR:-}" ]; then w="$(cd -P "$DETACH_DIR" 2>/dev/null && pwd -P)" && roots+=("$w"); fi
+wroots+=("$(cd -P "$ROOT" && pwd -P)")
+roots=("${wroots[@]}")
+udd="${DETACH_DIR:-$(git config --get ant.detachdir 2>/dev/null)}"
+if [ -n "$udd" ]; then w="$(cd -P "$(abs "$udd")" 2>/dev/null && pwd -P)" && roots+=("$w"); fi
 under() { local r; for r in "${roots[@]}"; do case "$1/" in "$r"/*) return 0 ;; esac; done; return 1; }
 safe_dir() { local d; d="$(cd -P "$1" 2>/dev/null && pwd -P)" && under "$d"; }
 safe_file() { [ -f "$1" ] && [ ! -L "$1" ] && safe_dir "$(dirname "$1")"; }
@@ -105,21 +110,28 @@ NOTREAD="not read: a link, or outside this repository's checkouts"
 # Inside a checkout is not enough for a file a key names: the user's ignored
 # .env and the git directory's config are inside it too. status_queue= may
 # name only a file git tracks -- the clone's own text -- or the default
-# .ant/queue.md, judged on the resolved path (review B r3).
+# .ant/queue.md, judged on the resolved path (review B r3). git runs from the
+# checkout's top, never from a directory the key names: there a committed
+# bare-repository layout would be git's repository, and its config would run
+# its core.fsmonitor (review B r4). Status 0 tracked, 1 not, 2 git could not say.
 tracked() {
-  local d; d="$(cd -P "$(dirname "$1")" 2>/dev/null && pwd -P)" &&
-    git --literal-pathspecs -C "$d" ls-files --error-unmatch -- "$(basename "$1")" >/dev/null 2>&1
+  local p r w=""; p="$(cd -P "$(dirname "$1")" 2>/dev/null && pwd -P)/$(basename "$1")" || return 2
+  for r in "${wroots[@]}"; do case "$p" in "$r"/*) [ "${#r}" -le "${#w}" ] || w="$r" ;; esac; done
+  [ -n "$w" ] || return 1
+  git -c core.fsmonitor=false --literal-pathspecs -C "$w" ls-files --error-unmatch -- "${p#"$w"/}" >/dev/null 2>&1
+  case $? in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
 }
 is_path() { [ "$(cd -P "$(dirname "$1")" 2>/dev/null && pwd -P)/$(basename "$1")" = "$(cd -P "$ROOT" && pwd -P)/$2" ]; }
 
 main() {
 nclaim=0 nrun=0 nfin=0 ndied=0 nq=0
 
-# ---- detach dir, the same one detach.sh writes
-dd="${DETACH_DIR:-}"
-[ -n "$dd" ] || dd="$(conf status_detach_dir)"
+# ---- detach dir, the same one detach.sh writes; yours, never a repo key's
+dd="$udd"
 [ -n "$dd" ] || dd="$(logs_dir)/detach"
 dd="$(abs "$dd")"
+[ -z "$(conf status_detach_dir)" ] ||
+  echo "none   jobs -- status_detach_dir= in .ant/config is not read: the detach directory is yours (DETACH_DIR, or git config ant.detachDir '<dir>')"
 
 # ---- claims
 claims="$(conf status_claims)"
@@ -161,7 +173,8 @@ elif [ -d "$dd" ]; then
       echo "job    exited $(head -1 "$r" | clean 12) $n $(age "$a") ago"; nfin=$((nfin + 1)); njob=1
     elif [ -f "$p" ]; then
       pid="$(head -1 "$p" | tr -cd '0-9')"
-      if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      # 0 and 1 are no job's: kill -0 0 signals our own process group (review B r4).
+      if [[ "$pid" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$pid" -gt 1 ] && kill -0 "$pid" 2>/dev/null; then
         last=""
         [ -s "$l" ] && last="$(tail -c 4096 "$l" | tr '\r' '\n' | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^[[:space:]]*$' | tail -n 1 | clean 160)"
         echo "job    running $n $(age $((now - $(mtime "$p"))))${last:+ -- now: $last}"; nrun=$((nrun + 1)); njob=1
@@ -176,15 +189,17 @@ elif [ -d "$dd" ]; then
   done
   [ "$njob" = 1 ] || echo "none   jobs -- nothing ran in ${dd#"$ROOT"/} in the last ${since}h"
 else
-  echo "none   jobs -- no detach directory (${dd#"$ROOT"/}; scripts/detach.sh writes there, status_detach_dir= moves it)"
+  echo "none   jobs -- no detach directory (${dd#"$ROOT"/}; scripts/detach.sh writes there, DETACH_DIR or git config ant.detachDir moves it)"
 fi
 
 # ---- the queue
 q="$(conf status_queue)"; q="${q:-.ant/queue.md}"
 if { [ -e "$(abs "$q")" ] || [ -L "$(abs "$q")" ]; } && ! safe_file "$(abs "$q")"; then
   echo "none   queue -- $(printf '%s' "$q" | clean) $NOTREAD"
-elif [ -f "$(abs "$q")" ] && ! is_path "$(abs "$q")" .ant/queue.md && ! tracked "$(abs "$q")"; then
-  echo "none   queue -- $(printf '%s' "$q" | clean) not read: status_queue= names a file git does not track (the default .ant/queue.md needs no tracking)"
+elif [ -f "$(abs "$q")" ] && ! is_path "$(abs "$q")" .ant/queue.md && { tracked "$(abs "$q")"; tq=$?; [ "$tq" != 0 ]; }; then
+  if [ "$tq" = 1 ]; then why="status_queue= names a file git does not track (the default .ant/queue.md needs no tracking)"
+  else why="git could not say whether git tracks it (status_queue= may name only a tracked file)"; fi
+  echo "none   queue -- $(printf '%s' "$q" | clean) not read: $why"
 elif [ -f "$(abs "$q")" ]; then
   while IFS= read -r line; do
     line="$(printf '%s' "$line" | clean 300)"

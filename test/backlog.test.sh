@@ -195,6 +195,15 @@ printf 'backlog_priorities=O D\nbacklog_item_re=^([OD])(.*)$\n' > "$T/trk/.ant/c
 python3 "$KIT/_backlog_ranking.py" --root "$T/trk" facts > "$T/s4k" 2>&1; rc=$?
 check "the default path committed as a link to an untracked file in the repository is not read" \
   '[ $rc -eq 1 ] && ! grep -q DUMMY "$T/s4k" && grep -q "is not a file git tracks" "$T/s4k"'
+# A backlog= in a directory laid out as a bare repository with its own
+# core.fsmonitor: git is never started there (review B r4).
+mkdir -p "$T/trk3/.ant" "$T/trk3/tools/objects" "$T/trk3/tools/refs/heads" && (cd "$T/trk3" && git init -q . &&
+  printf 'ref: refs/heads/main\n' > tools/HEAD && : > tools/objects/.keep && : > tools/refs/heads/.keep &&
+  printf '[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n\tfsmonitor = "touch %s/fsm-ran; false"\n' "$T" > tools/config &&
+  printf -- '- `P1` **a thing**\n' > tools/backlog.md && printf 'backlog=tools/backlog.md\n' > .ant/config && git add tools)
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository GIT_CONFIG_VALUE_0=all python3 "$KIT/_backlog_ranking.py" --root "$T/trk3" facts > "$T/s4l" 2>&1; rc=$?
+check "a backlog= in a directory laid out as a bare repository runs nothing from it, and is read when tracked" \
+  '[ ! -e "$T/fsm-ran" ] && [ $rc -eq 0 ] && grep -q "1 open" "$T/s4l"'
 
 # @S-backlog-005
 mkdir -p notes

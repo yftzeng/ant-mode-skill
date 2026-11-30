@@ -616,33 +616,43 @@ def _outside(c: Config) -> bool:
         return True
 
 
-def _untracked(c: Config) -> bool:
+def _untracked(c: Config) -> str:
     """Inside the repo is not enough: the user's git-ignored .env and the git
     directory's config are inside it too, and are the user's, not the clone's.
     So the file read must be one git tracks -- the repo's own committed text --
     unless it is the default path itself, reached through no link (a repo
     whose backlog is not added yet). A tree with no git anywhere above it was
-    not cloned, and is read as before (review B r3)."""
+    not cloned, and is read as before (review B r3). git runs from the
+    checkout's top with the path relative to it, never from a directory the
+    key names: there a committed bare-repository layout would be git's
+    repository, and its config would run its core.fsmonitor (review B r4).
+    Returns why the file is not read, or "" when it is."""
     if c.root is None:
-        return False
+        return ""
     f = c.backlog_file()
     if not f.is_file():
-        return False  # _missing says it
+        return ""  # _missing says it
     root = Path(c.root).resolve()
     rf = f.resolve()
     try:
         if rf.relative_to(root) == Path(DEFAULTS["backlog"]):
-            return False
+            return ""
     except ValueError:
-        return True  # outside: _outside names it
-    if not any((d / ".git").exists() for d in (root, *root.parents)):
-        return False
+        return "outside"  # _outside names it
+    top = next((d for d in (root, *root.parents) if (d / ".git").exists()), None)
+    if top is None:
+        return ""
     try:
-        t = subprocess.run(["git", "--literal-pathspecs", "ls-files", "--error-unmatch", "--", rf.name],
-                           cwd=rf.parent, capture_output=True, text=True)
+        t = subprocess.run(["git", "-c", "core.fsmonitor=false", "--literal-pathspecs", "ls-files",
+                            "--error-unmatch", "--", rf.relative_to(top).as_posix()],
+                           cwd=top, capture_output=True, text=True)
     except OSError:
-        return True
-    return t.returncode != 0
+        return "git could not say whether git tracks it (no git here)"
+    if t.returncode == 0:
+        return ""
+    if t.returncode == 1:
+        return "not tracked"
+    return f"git could not say whether git tracks it (rc {t.returncode})"
 
 
 def _read(c: Config) -> tuple[str | None, str]:
@@ -663,10 +673,15 @@ def _missing(c: Config, name: str, verb: str) -> int:
         print(f"  ✗ backlog={c.path} resolves outside the repository: not read")
         print(f"{name}: FAILED (backlog={c.path} outside the repository)")
         return 1
-    if _untracked(c):
+    why = _untracked(c)
+    if why == "not tracked":
         print(f"  ✗ backlog={c.path} is not a file git tracks: not read -- a backlog is the repo's own"
               " committed text, and a clone's .ant/config or link must not choose a file of yours (git add it)")
         print(f"{name}: FAILED (backlog={c.path} not tracked)")
+        return 1
+    if why:
+        print(f"  ✗ backlog={c.path}: {why}: not read")
+        print(f"{name}: FAILED (backlog={c.path} not read)")
         return 1
     if "backlog" in c.set_keys:
         print(f"  ✗ backlog={c.path} is set and there is no such file -- moved, or renamed?")
