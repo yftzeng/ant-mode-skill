@@ -450,7 +450,8 @@ base_features_dirs() {  # <base>
 # .ant/config (main, origin/main, refs/heads/main, refs/remotes/origin/main),
 # else the branch main, else master; nothing when none exists. Only a branch
 # counts, looked up by its exact ref -- never a tag (a tag named main would
-# stand for it), HEAD, @{u} or a revision (review A r1, opus M1). mainline=
+# stand for it), HEAD, @{u} or a revision (review A r1, opus M1); a symbolic
+# ref (origin/HEAD) is the branch it points at. mainline=
 # is read from the working .ant/config and HEAD's: when the two differ, or it
 # names no one branch, "!<why>" -- change_base keeps the recorded base and
 # says why.
@@ -464,6 +465,13 @@ mainline_ref() {
     case "$m" in refs/heads/?*|refs/remotes/?*) set -- "$m" ;; *) set -- "refs/heads/$m" "refs/remotes/$m" ;; esac
     for c in "$@"; do git -C "$ROOT" show-ref --verify -q -- "$c" 2>/dev/null && { r="$c"; n=$((n + 1)); }; done
     [ "$n" = 1 ] || { echo "!mainline= does not name one branch"; return 0; }
+    # A symbolic ref (origin/HEAD) stands for the branch it points at, so the
+    # trunk test compares branches, not spellings (review A r2, sonnet M1).
+    if c="$(git -C "$ROOT" symbolic-ref -q "$r" 2>/dev/null)"; then
+      case "$c" in refs/heads/?*|refs/remotes/?*) ;; *) echo "!mainline= does not name one branch"; return 0 ;; esac
+      git -C "$ROOT" show-ref --verify -q -- "$c" 2>/dev/null || { echo "!mainline= does not name one branch"; return 0; }
+      r="$c"
+    fi
     echo "$r"; return 0
   fi
   for m in main master; do

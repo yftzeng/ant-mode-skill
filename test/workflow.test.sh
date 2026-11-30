@@ -1053,6 +1053,12 @@ git checkout -q --detach main
 check "evidence: a detached HEAD (a CI checkout, a bisect) is the trunk: the base stays the recorded one" \
   '! "$ANT" evidence own --tier 1 > "$T/ml3" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; detached HEAD; trunk\)$" .ant/work/own/EVIDENCE.md || { cat "$T/ml3"; false; }'
 git checkout -q main
+# Review A r2 (sonnet M1): a symbolic ref is the branch it points at.
+git remote set-head origin main >/dev/null 2>&1
+sed -i.bak 's|^mainline=.*|mainline=origin/HEAD|' .ant/config && rm -f .ant/config.bak; git commit -q --no-verify -m "mainline=origin/HEAD" -- .ant/config
+git push -q origin main 2>/dev/null; git fetch -q origin
+check "evidence: mainline=origin/HEAD (a symbolic ref) is the branch it points at: main is still the trunk" \
+  '! "$ANT" evidence own --tier 1 > "$T/ml5" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; trunk\)$" .ant/work/own/EVIDENCE.md || { cat "$T/ml5"; false; }'
 sed -i.bak 's/^mainline=.*/mainline=HEAD/' .ant/config && rm -f .ant/config.bak; git commit -q --no-verify -m "mainline=HEAD" -- .ant/config
 check "evidence: a mainline= that names no branch (HEAD, @{u}, a tag) is not used, and the run says why" \
   '! "$ANT" evidence own --tier 1 > "$T/ml4" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -q "^  - base: [0-9a-f]\{12\} (recorded; mainline= does not name one branch)$" "$T/ml4" || { cat "$T/ml4"; false; }'
