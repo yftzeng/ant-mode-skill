@@ -29,7 +29,9 @@
 #                       says by whom (default: every *.d directory in the detach dir)
 #   status_detach_dir=  where detach.sh writes (default: $DETACH_DIR, else <logs_dir>/detach)
 #   status_queue=       the queue, one item per line in order; "- [x]" is done,
-#                       "waits: <who>" names what it waits on (default .ant/queue.md)
+#                       "waits: <who>" names what it waits on (default .ant/queue.md);
+#                       another path must be a file git tracks, never the
+#                       user's ignored .env or the git directory's config
 # The deploy chain's stage comes from a command, and a command a session runs
 # on "done?" must not come from a file a clone brings: so it is read from
 # your own git config, which no clone carries, never from .ant/config:
@@ -41,7 +43,10 @@
 # repository (git config, not --global): a relative path in a global value
 # would run each clone's own script. git's own residual stays git's: an
 # embedded bare repository a clone carries, with the cwd inside it, has its
-# own config (safe.bareRepository=explicit closes that for git and for this).
+# own config (safe.bareRepository=explicit closes that for git and for this),
+# and its committed worktrees/<x>/gitdir adds a directory to git worktree
+# list, which this reads as a checkout of the repository (the same setting
+# closes it).
 # Every line is printed through a filter: no control character, no C1 control,
 # no bidi, zero-width or line-separator character reaches the terminal.
 # Exit 0, or 2 on a usage error.
@@ -68,23 +73,8 @@ age() {  # <seconds>
   elif [ "$s" -lt 172800 ]; then echo "$((s / 3600))h"
   else echo "$((s / 86400))d"; fi
 }
-# What a line may not carry to a terminal or to the model reading it: control
-# characters (ESC: cursor moves, OSC 52 clipboard writes), C1 controls
-# (U+0080-009F, such as the 8-bit CSI U+009B), and characters that reorder,
-# hide or break the line -- bidi controls (U+061C, U+200E-200F, U+202A-202E,
-# U+2066-2069), zero-width ones (U+200B-200D, U+FEFF), the line and paragraph
-# separators (U+2028-2029). The set ant evidence's cell() strips, as UTF-8 bytes.
-# Invalid UTF-8 goes first (iconv -c: a stray 0x9b byte is CSI to an 8-bit
-# terminal), then whole characters, again until nothing changes: deleting one
-# must not join its neighbours into another (review B r2). Also the invisible
-# U+2060-2064 and the tag characters U+E0000-E007F.
-strip_unsafe() {
-  { if command -v iconv >/dev/null 2>&1; then LC_ALL=C iconv -c -f UTF-8 -t UTF-8 2>/dev/null; else cat; fi; } |
-    LC_ALL=C tr -d '\000-\011\013-\037\177' |
-    LC_ALL=C sed -e ':a' -e $'s/\xc2[\x80-\x9f]//g' -e $'s/\xd8\x9c//g' -e $'s/\xe2\x80[\x8b-\x8f]//g' \
-      -e $'s/\xe2\x80[\xa8-\xae]//g' -e $'s/\xe2\x81[\xa0-\xa4\xa6-\xa9]//g' -e $'s/\xef\xbb\xbf//g' \
-      -e $'s/\xf3\xa0[\x80\x81][\x80-\xbf]//g' -e 'ta'
-}
+# strip_unsafe (lib.sh): no control, C1, bidi, zero-width or line-separator
+# character reaches a terminal or the model reading the line.
 # One field of the repo's own text: one line, safe, at most n characters (not
 # bytes: a cut never splits a UTF-8 character; "…" marks it).
 clean() {
@@ -112,6 +102,15 @@ under() { local r; for r in "${roots[@]}"; do case "$1/" in "$r"/*) return 0 ;; 
 safe_dir() { local d; d="$(cd -P "$1" 2>/dev/null && pwd -P)" && under "$d"; }
 safe_file() { [ -f "$1" ] && [ ! -L "$1" ] && safe_dir "$(dirname "$1")"; }
 NOTREAD="not read: a link, or outside this repository's checkouts"
+# Inside a checkout is not enough for a file a key names: the user's ignored
+# .env and the git directory's config are inside it too. status_queue= may
+# name only a file git tracks -- the clone's own text -- or the default
+# .ant/queue.md, judged on the resolved path (review B r3).
+tracked() {
+  local d; d="$(cd -P "$(dirname "$1")" 2>/dev/null && pwd -P)" &&
+    git --literal-pathspecs -C "$d" ls-files --error-unmatch -- "$(basename "$1")" >/dev/null 2>&1
+}
+is_path() { [ "$(cd -P "$(dirname "$1")" 2>/dev/null && pwd -P)/$(basename "$1")" = "$(cd -P "$ROOT" && pwd -P)/$2" ]; }
 
 main() {
 nclaim=0 nrun=0 nfin=0 ndied=0 nq=0
@@ -184,6 +183,8 @@ fi
 q="$(conf status_queue)"; q="${q:-.ant/queue.md}"
 if { [ -e "$(abs "$q")" ] || [ -L "$(abs "$q")" ]; } && ! safe_file "$(abs "$q")"; then
   echo "none   queue -- $(printf '%s' "$q" | clean) $NOTREAD"
+elif [ -f "$(abs "$q")" ] && ! is_path "$(abs "$q")" .ant/queue.md && ! tracked "$(abs "$q")"; then
+  echo "none   queue -- $(printf '%s' "$q" | clean) not read: status_queue= names a file git does not track (the default .ant/queue.md needs no tracking)"
 elif [ -f "$(abs "$q")" ]; then
   while IFS= read -r line; do
     line="$(printf '%s' "$line" | clean 300)"

@@ -178,6 +178,23 @@ check "a backlog that is a link out of the repository is not read, and fails" \
 mkdir -p "$T/ln2/.ant" && printf 'backlog=../outside.md\n' > "$T/ln2/.ant/config"
 python3 "$KIT/_backlog_ranking.py" --root "$T/ln2" facts --pri P1 > "$T/s4h" 2>&1; rc=$?
 check "a backlog= outside the repository is not read" '[ $rc -ne 0 ] && ! grep -q SECRET "$T/s4h" && grep -q "outside the repository" "$T/s4h"'
+# Inside the repository but not the clone's: a backlog= naming the user's
+# ignored .env, or the git directory's config, is not read (review B r3).
+mkdir -p "$T/trk/.ant" && (cd "$T/trk" && git init -q . && printf '.env\n' >> .git/info/exclude)
+printf 'OPENAI_API_KEY=sk-DUMMY-2\n' > "$T/trk/.env"
+printf 'backlog=.env\nbacklog_priorities=O D\nbacklog_item_re=^([OD])(.*)$\n' > "$T/trk/.ant/config"
+python3 "$KIT/_backlog_ranking.py" --root "$T/trk" facts > "$T/s4i" 2>&1; rc=$?
+check "a backlog= naming a file git does not track (an ignored .env) is not read, and fails" \
+  '[ $rc -eq 1 ] && ! grep -q DUMMY "$T/s4i" && grep -q "backlog=.env is not a file git tracks" "$T/s4i"'
+printf 'backlog=.git/config\n' > "$T/trk/.ant/config"
+python3 "$KIT/_backlog_ranking.py" --root "$T/trk" check > "$T/s4j" 2>&1; rc=$?
+check "a backlog= in the git directory is not read, and check fails" \
+  '[ $rc -eq 1 ] && last "$T/s4j" | grep -qF "FAILED (backlog=.git/config not tracked)"'
+mkdir -p "$T/trk/docs" && ln -s ../.env "$T/trk/docs/backlog.md" && (cd "$T/trk" && git add docs/backlog.md)
+printf 'backlog_priorities=O D\nbacklog_item_re=^([OD])(.*)$\n' > "$T/trk/.ant/config"
+python3 "$KIT/_backlog_ranking.py" --root "$T/trk" facts > "$T/s4k" 2>&1; rc=$?
+check "the default path committed as a link to an untracked file in the repository is not read" \
+  '[ $rc -eq 1 ] && ! grep -q DUMMY "$T/s4k" && grep -q "is not a file git tracks" "$T/s4k"'
 
 # @S-backlog-005
 mkdir -p notes
@@ -207,6 +224,7 @@ backlog_undeployed_re=未部署
 backlog_quote_re=「[^」]*」
 backlog_lang=zh-TW
 EOF
+git add notes/待辦.md  # a backlog= names the repo's own committed text (review B r3)
 "$ANT" backlog > "$T/s5" 2>&1; rc=$?
 check "keys: a backlog in another language and on another scale is counted" \
   '[ $rc -eq 0 ] && last "$T/s5" | grep -qxF "ant backlog: 3 open (A 1 / B 2 / C 0)" || { cat "$T/s5"; false; }'
@@ -369,6 +387,8 @@ sed 's/20-40 min/2026-12-01/' "$T/srows.json" > "$T/srows3.json"
 check "schedule: a date is not a range" '! "$ANT" backlog timeline "$T/srows3.json" "$T/splan.json" > "$T/stl3" 2>&1 && grep -q "not a range" "$T/stl3"'
 check "schedule: ranges with words around them are ranges; partial dates are not (review B r2)" \
   'python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import render_timeline as T; ok = [\"~20-40 min\", \"20-40 min (est.)\", \"1h30-2h\", \"about 1-2 h\", \"1-2 working days\", \"1 到 2 小時\"]; no = [\"20 min\", \"2026-12\", \"12-01\", \"3\"]; sys.exit(0 if all(map(T.is_range, ok)) and not any(map(T.is_range, no)) else 1)" "$HOME_DIR/libexec"'
+check "schedule: a unit spelt out in full, or a range across units, is a range; a date with a year word is not (review B r3)" \
+  'python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import render_timeline as T; ok = [\"20 minutes - 40 minutes\", \"10 minutes to 20 minutes\", \"2 sprints - 3 sprints\", \"45 min - 1 h\", \"30 seconds-1 minutes\", \"1 working day - 2 working days\"]; no = [\"20 minutes\", \"12-01\", \"2026年12-01\", \"2026-12-01 to 2026-12-05\"]; sys.exit(0 if all(map(T.is_range, ok)) and not any(map(T.is_range, no)) else 1)" "$HOME_DIR/libexec"'
 printf '{"kind":"schedule","milestones":5}' > "$T/badplan.json"
 printf '{"kind":"schedule","milestones":[{"id":"a","title":"t","state":"ready","items":"12"}]}' > "$T/badplan2.json"
 check "timeline: milestones that are not a list, or items that are not a list, are refused with the shape" \

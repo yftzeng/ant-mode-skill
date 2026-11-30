@@ -67,8 +67,8 @@ case "$cmd" in
     # Not IFS=tab: a tab is IFS whitespace, so read would merge the empty
     # "skipped" field of a row started with no --skipped and lose its state.
     while IFS=$'\037' read -r sha started reason; do
-      # The ledger is a file a clone can bring: no control character reaches the terminal.
-      n=$((n + 1)); printf '  %s open since %s: %s\n' "${sha:0:7}" "$started" "$reason" | LC_ALL=C tr -d '\000-\011\013-\037\177'
+      # The ledger is a file a clone can bring: what ant status strips, this strips (lib.sh).
+      n=$((n + 1)); printf '  %s open since %s: %s\n' "${sha:0:7}" "$started" "$reason" | strip_unsafe
     done < <(awk -F'\t' -v OFS='\037' '$5 == "open" { print $1, $2, $3 }' "$L" 2>/dev/null)
     echo "ant hotfix: $n open"
     ;;

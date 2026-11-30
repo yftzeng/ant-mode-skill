@@ -55,7 +55,10 @@ check "hotfix status: an open row with no --skipped is listed (an empty field is
 "$ANT" hotfix start $'title\033]0;set\007 and \033[2J clear' > /dev/null 2>&1
 check "hotfix status: ledger text reaches the terminal with no control character" \
   '"$ANT" hotfix status > "$T/st2" 2>&1 && grep -q "title\]0;set and \[2J clear" "$T/st2" && ! LC_ALL=C grep -q $'"'"'\033'"'"' "$T/st2"'
-awk -F'\t' -v OFS='\t' '$3 !~ /^title/' "$L" > "$L.tmp" && mv "$L.tmp" "$L"
+"$ANT" hotfix start $'csi\302\233[2J nel\302\205 rlo\342\200\256 ls\342\200\250 end' > /dev/null 2>&1
+check "hotfix status: no C1, bidi or line-separator character either, as ant status (review B r3)" \
+  '"$ANT" hotfix status > "$T/st3" 2>&1 && grep -q "csi\[2J nel rlo ls end" "$T/st3" && ! LC_ALL=C grep -q $'"'"'\302[\200-\237]\|\342\200[\250-\256]'"'"' "$T/st3"'
+awk -F'\t' -v OFS='\t' '$3 !~ /^(title|csi)/' "$L" > "$L.tmp" && mv "$L.tmp" "$L"
 check "hotfix clear: a HEAD that does not contain the hotfix leaves it open" \
   '! "$ANT" hotfix clear "$SIDE" > "$T/c2" 2>&1 && grep -q "does not contain" "$T/c2" && awk -F"\t" -v s="$SIDE" "\$1==s && \$5==\"open\"" "$L" | grep -q .'
 check "hotfix clear: a passing gate on a HEAD that contains it closes it with HEAD and a time" \

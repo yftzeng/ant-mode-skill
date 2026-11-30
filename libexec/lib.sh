@@ -633,14 +633,39 @@ bounded() {  # <seconds> <command...>
 # bounded_first <seconds> <command string>: the first 4 KB of what it prints,
 # on stdout. Its output goes to a file outside the repo, not a pipe: a child
 # it leaves holding the pipe open cannot hold the caller past the bound.
-# rc 124 only when the bound ran out (a command that itself exits 124 is 1).
+# The file is unlinked before the command starts (fd 8 writes, fd 9 reads
+# back), so a stopped ant leaves nothing behind, and it holds at most 8 KB
+# (ulimit -f, no core): a command that streams stops there, never fills the
+# disk (review B r3). rc 124 only when the bound ran out (a command that
+# itself exits 124 is 1).
 bounded_first() {
   local s="$1" f rc t0=$SECONDS
   f="$(mktemp "${TMPDIR:-/tmp}/ant-bound.XXXXXX")" || return 2
-  bounded "$s" bash -c "$2" > "$f" 2>/dev/null < /dev/null; rc=$?
-  head -c 4096 "$f"; rm -f "$f"
+  exec 8>"$f" 9<"$f"; rm -f "$f"
+  ( ulimit -c 0; ulimit -f 8; bounded "$s" bash -c "$2" ) >&8 2>/dev/null < /dev/null 8>&- 9<&-; rc=$?
+  head -c 4096 <&9; exec 8>&- 9<&-
   # KILL after TERM was ignored: timeout exits 137, and that is out of time too.
   if [ "$rc" = 137 ] && [ $((SECONDS - t0)) -ge "$s" ]; then rc=124
   elif [ "$rc" = 124 ] && [ $((SECONDS - t0)) -lt "$s" ]; then rc=1; fi
   return "$rc"
+}
+# What a line may not carry to a terminal or to the model reading it: control
+# characters (ESC: cursor moves, OSC 52 clipboard writes), C1 controls
+# (U+0080-009F, such as the 8-bit CSI U+009B), and characters that reorder,
+# hide or break the line -- bidi controls (U+061C, U+200E-200F, U+202A-202E,
+# U+2066-2069), zero-width ones (U+200B-200D, U+FEFF), the line and paragraph
+# separators (U+2028-2029). The set ant evidence's cell() strips, as UTF-8 bytes.
+# Invalid UTF-8 goes first (iconv -c: a stray 0x9b byte is CSI to an 8-bit
+# terminal), then whole characters, again until nothing changes: deleting one
+# must not join its neighbours into another (review B r2). Also the invisible
+# U+2060-2064 and the tag characters U+E0000-E007F, and the over-range and
+# five-byte forms glibc's iconv -c keeps (review B r3). ant status and
+# ant hotfix status print through it.
+strip_unsafe() {
+  { if command -v iconv >/dev/null 2>&1; then LC_ALL=C iconv -c -f UTF-8 -t UTF-8 2>/dev/null; else cat; fi; } |
+    LC_ALL=C tr -d '\000-\011\013-\037\177' |
+    LC_ALL=C sed -e ':a' -e $'s/\xc2[\x80-\x9f]//g' -e $'s/\xd8\x9c//g' -e $'s/\xe2\x80[\x8b-\x8f]//g' \
+      -e $'s/\xe2\x80[\xa8-\xae]//g' -e $'s/\xe2\x81[\xa0-\xa4\xa6-\xa9]//g' -e $'s/\xef\xbb\xbf//g' \
+      -e $'s/\xf3\xa0[\x80\x81][\x80-\xbf]//g' \
+      -e $'s/\xf4[\x90-\xbf][\x80-\xbf]*//g' -e $'s/[\xf5-\xff][\x80-\xbf]*//g' -e 'ta'
 }

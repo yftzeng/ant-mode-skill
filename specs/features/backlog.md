@@ -39,6 +39,7 @@ Feature: backlog
     Then  the counts, drift, deploy claims and time gate read it as they read the default layout
     And   a key that does not compile, a backlog* key that does not exist, or a malformed backlog_tables= fails with exit 2 naming the key; ant backlog config prints every key with its value and whether it is set or the default
     And   a backlog that resolves outside the repository (an absolute or ../ backlog=, a committed link) is not read: check fails naming it, and nothing of the file is printed
+    And   so is one inside it that git does not track -- the user's ignored .env, the git directory's config, the default path committed as a link to either -- unless it is the default path itself, reached through no link; a tree with no git above it was not cloned and is read
 
   @S-backlog-006
   Scenario: an entry deferred to a date stays off the ranking
@@ -77,7 +78,7 @@ Feature: backlog
     When  ant backlog timeline runs
     Then  each milestone is one line with its glyph (● done, ◐ ready, ○ waiting) and its hours or "waits on <who>", each row appears under exactly one milestone with its size, the first line gives the hours left and the next milestone, and the last line is the Fastest ordering
     And   a row missing or placed twice, a waiting milestone that names no one, a ready one that names someone, or a missing Fastest line is refused with exit 1
-    And   a plan of kind schedule needs no Fastest and no sizes, and refuses an ETA that holds no range and is not "unknown" -- a single number, a date ("2026-12-01", "2026-12"), a "range" whose end is below its start ("12-01") -- while words around a range ("~20-40 min", "1-2 working days") are fine
+    And   a plan of kind schedule needs no Fastest and no sizes, and refuses an ETA that holds no range and is not "unknown" -- a single number, a date ("2026-12-01", "2026-12"), a "range" whose end is below its start with no unit on both sides ("12-01", "2026年12-01") -- while words around a range ("~20-40 min", "1-2 working days", "20 minutes - 40 minutes", "1 working day - 2 working days") and a range across units ("45 min - 1 h") are fine
     And   two rows with the same n, or rows, a plan, milestones or items of another shape, are refused with exit 1, not a traceback
 
   @S-backlog-011
@@ -94,3 +95,4 @@ Feature: backlog
 - 2026-11-30 · created · +S-backlog-001..011 +N-backlog-001..002 · decision: none -- the backlog method and its counter lived in one repo's own skill and scripts; moved into ant-mode as a reference, a command and a kit file, with every repo-specific word a key in .ant/config
 - 2026-12-01 · ~S-backlog-004 ~S-backlog-006 ~S-backlog-008 ~S-backlog-010 ~N-backlog-001 · decision: none -- review round 1 (sonnet, opus security lens): a configured summary line that was gone, and top or bands rows that did not read, passed check, and a tables-only check said "the summary and tables match"; "never deployed `<sha>`" counted as a deploy record; a date that does not exist stopped show with a traceback; a duplicate row and a date-shaped ETA passed the timeline; deployed_sha_cmd ran unbounded and unnamed
 - 2026-12-01 · ~S-backlog-004 ~S-backlog-005 ~S-backlog-008 ~S-backlog-010 · decision: none -- review round 2 (opus security lens, sonnet): a summary whose per-priority counts did not read passed on its total; a backlog= or a committed link could make ant backlog print any file of the user's; a line with a deploy record and a later "not deployed" lost its record; the whole-value ETA rule refused real ranges and still took "2026-12"
+- 2026-12-01 · ~S-backlog-005 ~S-backlog-010 · decision: none -- review round 3 (opus security lens, sonnet): inside the repository was not enough -- a backlog= naming the user's ignored .env or the git directory's config, or the default path committed as a link to one, printed it, so the file read must be one git tracks; the round-2 ETA rule refused a unit spelt out in full ("20 minutes - 40 minutes") and a range across units ("45 min - 1 h")

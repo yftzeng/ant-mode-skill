@@ -52,7 +52,7 @@ from typing import Callable, Iterable
 # the reference documents it, and a key not listed here is not read.
 KEYS: list[tuple[str, str, str]] = [
     ("backlog", "docs/backlog.md",
-     "the backlog file, relative to the repo root"),
+     "the backlog file, relative to the repo root; a file git tracks"),
     ("backlog_priorities", "P0 P1 P2 P3 P4",
      "the priority scale, highest first, space separated"),
     ("backlog_item_re", "",
@@ -616,9 +616,38 @@ def _outside(c: Config) -> bool:
         return True
 
 
+def _untracked(c: Config) -> bool:
+    """Inside the repo is not enough: the user's git-ignored .env and the git
+    directory's config are inside it too, and are the user's, not the clone's.
+    So the file read must be one git tracks -- the repo's own committed text --
+    unless it is the default path itself, reached through no link (a repo
+    whose backlog is not added yet). A tree with no git anywhere above it was
+    not cloned, and is read as before (review B r3)."""
+    if c.root is None:
+        return False
+    f = c.backlog_file()
+    if not f.is_file():
+        return False  # _missing says it
+    root = Path(c.root).resolve()
+    rf = f.resolve()
+    try:
+        if rf.relative_to(root) == Path(DEFAULTS["backlog"]):
+            return False
+    except ValueError:
+        return True  # outside: _outside names it
+    if not any((d / ".git").exists() for d in (root, *root.parents)):
+        return False
+    try:
+        t = subprocess.run(["git", "--literal-pathspecs", "ls-files", "--error-unmatch", "--", rf.name],
+                           cwd=rf.parent, capture_output=True, text=True)
+    except OSError:
+        return True
+    return t.returncode != 0
+
+
 def _read(c: Config) -> tuple[str | None, str]:
     f = c.backlog_file()
-    if _outside(c):
+    if _outside(c) or _untracked(c):
         return None, str(f)
     try:
         return f.read_text(encoding="utf-8"), str(f)
@@ -633,6 +662,11 @@ def _missing(c: Config, name: str, verb: str) -> int:
     if _outside(c):
         print(f"  ✗ backlog={c.path} resolves outside the repository: not read")
         print(f"{name}: FAILED (backlog={c.path} outside the repository)")
+        return 1
+    if _untracked(c):
+        print(f"  ✗ backlog={c.path} is not a file git tracks: not read -- a backlog is the repo's own"
+              " committed text, and a clone's .ant/config or link must not choose a file of yours (git add it)")
+        print(f"{name}: FAILED (backlog={c.path} not tracked)")
         return 1
     if "backlog" in c.set_keys:
         print(f"  ✗ backlog={c.path} is set and there is no such file -- moved, or renamed?")

@@ -86,6 +86,7 @@ st
 check "queue: items in file order, done / waits / open; headings, comments, blanks skipped" \
   'grep -qxF "queue  1 done fix the refund floor" "$T/out" && grep -qxF "queue  2 waits deploy the batch (waits: operator)" "$T/out" && grep -qxF "queue  3 open search accents" "$T/out" && grep -qxF "queue  4 waits rotate the old key -- waits: 12-19" "$T/out" && last "$T/out" | grep -q " 4 queued$"'
 mkdir -p plan; mv .ant/queue.md plan/next.txt; printf 'status_queue=plan/next.txt\n' > .ant/config
+git add plan/next.txt  # a queue a key names is a file git tracks (review B r3)
 check "status_queue= names the file" '"$ANT" status > "$T/out" 2>&1 && grep -q "^queue  1 done" "$T/out"'
 printf 'status_queue=plan/none.txt\n' > .ant/config
 check "a named queue that is not there is a none line naming it" '"$ANT" status > "$T/out" 2>&1 && grep -q "^none   queue -- no queue file (plan/none.txt" "$T/out"'
@@ -121,6 +122,20 @@ check "a child left holding the output does not hold ant status" \
   's=$(date +%s); "$ANT" status > "$T/out" 2>&1; [ $(( $(date +%s) - s )) -lt 4 ] && grep -qx "stage  deploy: idle" "$T/out"'
 git config ant.stageCmd 'exit 124'
 check "a stage command that itself exits 124 is not called out of time" '"$ANT" status > "$T/out" 2>&1 && grep -q "printed nothing" "$T/out"'
+# A command that streams fills no disk: at most 8 KB is written, to a file
+# unlinked before the command starts, so a stopped ant leaves nothing (review B r3).
+mkdir -p "$T/tmp"
+cat > "$T/stream.sh" <<'EOS'
+trap '' XFSZ
+ls "$TMPDIR" | wc -l | tr -d ' ' > "$OUT/nleft"
+head -c 100000 /dev/zero | tr '\0' a
+echo
+stat -L -c %s /dev/fd/3 3>&1 > "$OUT/size" 2>/dev/null
+EOS
+git config ant.stageCmd "OUT='$T' bash '$T/stream.sh'"
+TMPDIR="$T/tmp" "$ANT" status > "$T/out" 2>&1
+check "a stage command that streams writes at most 8 KB, to no file left in TMPDIR" \
+  '[ "$(cat "$T/size" 2>/dev/null)" -le 8192 ] 2>/dev/null && [ "$(cat "$T/nleft")" = 0 ] && [ -z "$(ls "$T/tmp")" ] && grep -q "^stage  a\{200\}…$" "$T/out"'
 git config --unset ant.stageCmd; git config --unset ant.stageTimeout
 # A repo's file cannot make ant status run a command: a clone brings .ant/config, never .git/config.
 printf 'status_stage_cmd=touch "%s/ran"; echo deploy: idle\n' "$T" > .ant/config
@@ -143,6 +158,10 @@ printf -- '- [ ] nested%s[2J and%s and a raw \233 byte\n' "$N2" "$N3" > .ant/que
 "$ANT" status > "$T/out" 2>&1
 check "a character the filter deletes cannot join its neighbours into another; a stray 8-bit CSI byte goes too" \
   '! LC_ALL=C grep -qF "$C1" "$T/out" && ! LC_ALL=C grep -qF "$RLO" "$T/out" && ! LC_ALL=C grep -q $'"'"'\233'"'"' "$T/out" && grep -q "^queue  1 open nested\[2J and and a raw  byte" "$T/out"'
+printf -- '- [ ] over-range \364\233\200\200 and five-byte \370\210\233\200\200 forms\n' > .ant/queue.md
+"$ANT" status > "$T/out" 2>&1
+check "an over-range or five-byte form iconv keeps leaves no 8-bit CSI byte (review B r3)" \
+  '! LC_ALL=C grep -q $'"'"'\233'"'"' "$T/out" && grep -q "^queue  1 open over-range  and five-byte  forms" "$T/out"'
 mkdir -p "$T/lg${E}]0;t${E}\\" && : > "$T/lg${E}]0;t${E}\\/hotfix.tsv" && chmod 000 "$T/lg${E}]0;t${E}\\/hotfix.tsv"
 printf 'logs_dir=%s\n' "$T/lg${E}]0;t${E}\\" > .ant/config
 "$ANT" status > "$T/out" 2>&1
@@ -168,6 +187,25 @@ check "a claim in another checkout of the same repository is read from a linked 
   '(cd "$T/wt" && "$ANT" status) > "$T/out" 2>&1 && grep -q "main-busy\.d held .* by: lander 1" "$T/out"'
 git worktree remove --force "$T/wt"; git branch -q -D wtb
 
+# Inside the checkout but not the clone's: the user's ignored .env, the git
+# directory's config. A key may name only a file git tracks (review B r3).
+printf 'OPENAI_API_KEY=sk-DUMMY-1\n' > .env; printf '.env\n' >> .git/info/exclude
+git config remote.origin.url 'https://u:ghp_DUMMYTOKEN@example.invalid/r.git'
+printf 'status_queue=.env\n' > .ant/config
+check "a status_queue= naming a file git does not track (an ignored .env) is named and not read" \
+  '"$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^none   queue -- .env not read: status_queue= names a file git does not track" "$T/out"'
+printf 'status_queue=.git/config\n' > .ant/config
+check "a status_queue= in the git directory is named and not read" \
+  '"$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^none   queue -- .git/config not read" "$T/out"'
+mkdir -p plan && printf -- '- [ ] tracked item\n' > plan/q.md && git add plan/q.md && git commit -qm q
+printf 'status_queue=plan/q.md\n' > .ant/config
+check "a status_queue= naming a file git tracks is read" '"$ANT" status > "$T/out" 2>&1 && grep -q "^queue  1 open tracked item$" "$T/out"'
+# A linked parent directory that leads out: the resolved path is judged (cd -P).
+mkdir -p "$T/outdir" && printf 'abcdef1\t2026-11-30T09:00:00Z\tDUMMY-LEDGER\t\topen\n' > "$T/outdir/hotfix.tsv"
+ln -s "$T/outdir" .ant/lk; printf 'logs_dir=.ant/lk\n' > .ant/config
+check "a ledger reached through a linked parent directory out of the repository is not read" \
+  '"$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^none   hotfix -- the ledger .* not read: a link, or outside" "$T/out"'
+rm -f .ant/config .ant/lk .env; git config --unset remote.origin.url
 # @N-antchup-002
 snap() { find . -path ./.git -prune -o -print | sort | while IFS= read -r f; do [ -f "$f" ] && cksum "$f" || echo "$f"; done; }
 git config ant.stageCmd 'echo deploy: idle'

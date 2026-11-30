@@ -113,7 +113,7 @@ Everything a repo writes its own way is a key in `.ant/config`; `ant backlog con
 
 | Key | Default | What |
 |---|---|---|
-| `backlog` | `docs/backlog.md` | the file; set and missing fails `ant backlog check` (moved, not clean); unset and missing is SKIPPED |
+| `backlog` | `docs/backlog.md` | the file; set and missing fails `ant backlog check` (moved, not clean); unset and missing is SKIPPED; a file outside the repo, or inside it but not tracked by git (other than the default path itself), is not read and fails |
 | `backlog_priorities` | `P0 P1 P2 P3 P4` | the scale, highest first |
 | `backlog_item_re` | derived from the scale | an entry line: group 1 the priority, group 2 the rest |
 | `backlog_closed_re` | `^~` or `(fixed` / `(done` after the priority | a match in the rest means the entry is not open (a format template line starts with `~`) |

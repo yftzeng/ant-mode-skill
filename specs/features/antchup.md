@@ -27,7 +27,7 @@ Feature: antchup
   Scenario: the deploy stage and what a person owes
     Given the user's own git config ant.stageCmd prints the deploy chain's stage, an open row in the hotfix ledger (with or without --skipped), and with approval=human a change started and not approved
     Then  it prints "stage <first line>", "hotfix <short sha> open since <time>: <reason>" and "approval <change> -- approval=human and not approved yet"
-    And   a stage command that prints nothing, or does not finish in ant.stageTimeout seconds (default 20) -- one that ignores TERM, or leaves a child holding its output, included -- is said, and no stage command is "none   stage -- ..."; a command that itself exits 124 is not called out of time
+    And   a stage command that prints nothing, or does not finish in ant.stageTimeout seconds (default 20) -- one that ignores TERM, or leaves a child holding its output, included -- is said; one that streams writes at most 8 KB, to a file unlinked before it starts, so nothing fills the disk or is left behind, and no stage command is "none   stage -- ..."; a command that itself exits 124 is not called out of time
     And   a status_stage_cmd= in .ant/config is named and never run: a clone brings .ant/config, never .git/config, and this runs on "done?"
 
   @S-antchup-006
@@ -35,7 +35,7 @@ Feature: antchup
     Given a claim directory's name, an owner file, a queue line or a hotfix row carrying ESC sequences, C1 controls, bidi controls or a line separator
     When  ant status runs
     Then  none of those characters reaches the output, on stdout or stderr, and every fact stays one line
-    And   a character the filter deletes cannot join its neighbours into another, and a stray 8-bit control byte goes too
+    And   a character the filter deletes cannot join its neighbours into another, and a stray 8-bit control byte goes too, inside an over-range or five-byte form included; ant hotfix status strips the same set
 
   @S-antchup-007
   Scenario: a file a clone brings does not choose what of the user's is read
@@ -43,6 +43,7 @@ Feature: antchup
     When  ant status runs
     Then  each is named "not read: a link, or outside this repository's checkouts" and nothing of its target is printed
     And   a claim directory in another checkout of the same repository (git worktree list) is read, and DETACH_DIR from the environment is the user's own
+    And   a link out reached through a linked parent directory is judged by where it resolves; and status_queue= naming a file inside the checkout that git does not track (the user's ignored .env, the git directory's config) is named "not read: status_queue= names a file git does not track" -- a tracked file, or the default .ant/queue.md, is read
 
   @S-antchup-005
   Scenario: a repo with none of the sources
@@ -59,3 +60,4 @@ Feature: antchup
 - 2026-11-30 · created · +S-antchup-001..005 +N-antchup-001..002 · decision: none -- the catch-up skill needs facts from files rather than memory; no feature gathered claims, detached jobs, the queue and the deploy stage in one read-only place
 - 2026-12-01 · ~S-antchup-004 +S-antchup-006 ~N-antchup-002 · decision: none -- review round 1 (sonnet, opus security lens): an open hotfix started with no --skipped was never shown (read with IFS=tab merged the empty field); the stage command came from .ant/config, so a cloned repo's file ran a command when the user said "done?" -- it now comes from the user's git config only, as usage_notify_cmd comes from the user's file only; repo text reached the terminal with ESC, C1 and bidi characters
 - 2026-12-01 · ~S-antchup-004 ~S-antchup-006 +S-antchup-007 · decision: none -- review round 2 (opus security lens, sonnet): a clone could still choose which of the user's files "done?" printed (a committed queue or owner file linked to a credentials file); the filter could be beaten by nesting and by stderr; a TERM-ignoring command or a child holding the pipe outlived the bound; a command's own exit 124 read as a timeout
+- 2026-12-01 · ~S-antchup-004 ~S-antchup-006 ~S-antchup-007 · decision: none -- review round 3 (opus security lens, sonnet): inside a checkout was not enough -- status_queue= naming the user's ignored .env or .git/config printed it, so a key-named queue must be a file git tracks; a streaming stage command filled the temp file until the bound; ant hotfix status stripped C0 only; glibc's iconv -c kept over-range forms carrying a 0x9b byte

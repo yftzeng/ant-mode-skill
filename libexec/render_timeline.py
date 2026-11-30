@@ -80,10 +80,14 @@ L10N = {
               "eta": "预计 {e} 全部完成", "join": "、"},
 }
 # An ETA is a range somewhere in the value ("20-40 min", "~1-2 h", "1h30-2h",
-# "1-2 working days") or "unknown" -- not a point, and not a date: "2026-12-01"
-# and "2026-12" hold no range, and a "range" whose end is below its start
-# ("12-01") is a date too (review B r2: the whole-value rule refused real ETAs).
-_RANGE = re.compile(r"(?<![\d.:-])(\d+(?:[.:]\d+)?)\s*[^\d\s-]{0,6}\s*(?:\d+\s*[^\d\s-]{0,6}\s*)?(?:-|–|~|to|到)\s*(\d+(?:\.\d+)?)(?![\d.:-])", re.I)
+# "1-2 working days", "20 minutes - 40 minutes") or "unknown" -- not a point,
+# and not a date: "2026-12-01" and "2026-12" hold no range, and a "range" whose
+# end is below its start ("12-01") is a date too (review B r2: the whole-value
+# rule refused real ETAs) -- unless a unit stands on both sides: "45 min - 1 h"
+# (review B r3: a unit of up to two words of 16 characters, and across units).
+_RANGE = re.compile(
+    r"(?<![\d.:-])(\d+(?:[.:]\d+)?)\s*((?:[^\d\s-]{1,16}\s*){0,2})(?:\d+\s*[^\d\s-]{0,16}\s*)?"
+    r"(?:-|–|~|to|到)\s*(\d+(?:\.\d+)?)(?![\d.:-])\s*([^\d\s-]?)", re.I)
 _DATE = re.compile(r"\b(?:19|20)\d\d-\d{1,2}\b")
 
 
@@ -94,8 +98,8 @@ def is_range(v: str) -> bool:
     if _DATE.search(v):
         return False
     for m in _RANGE.finditer(v):
-        a, b = float(m.group(1).replace(":", ".")), float(m.group(2))
-        if b >= a:
+        a, b = float(m.group(1).replace(":", ".")), float(m.group(3))
+        if b >= a or (m.group(2).strip() and m.group(4)):
             return True
     return False
 
