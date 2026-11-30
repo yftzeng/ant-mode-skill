@@ -220,10 +220,15 @@ rfile() { [ -f "$1" ] && [ ! -L "$1" ] && head -c 4096 "$1" 2>/dev/null; return 
 # owner and size (ls -ldn fields 1-5: no date column, which changes format
 # when the file turns six months old, r8 opus L4) and the content; a link's
 # target. Only a regular file is read: anything else (a FIFO, a device, a
-# directory) hashes differently every time, so it reads as changed and never
-# blocks the runner (r8 opus L1).
+# directory) hashes differently every time, so it reads as changed and does
+# not block the runner (r8 opus L1) -- one swapped in between the test and the
+# read still can (references/nightly.md).
 fhash() {
-  if [ -L "$1" ]; then printf 'link %s\n' "$(readlink "$1")" | git hash-object --stdin
+  # A link: its target, and what it points at when that is a regular file --
+  # a dotfile manager links ~/.curlrc, and the edit lands in the target
+  # (review A r1, opus N1).
+  if [ -L "$1" ]; then { printf 'link %s\n' "$(readlink "$1")"
+      if [ -f "$1" ]; then ls -ldnL "$1" 2>/dev/null | awk '{ print $1, $2, $3, $4, $5 }'; cat "$1" 2>/dev/null; fi; } | git hash-object --stdin
   elif [ -f "$1" ]; then { ls -ldn "$1" 2>/dev/null | awk '{ print $1, $2, $3, $4, $5 }'; cat "$1" 2>/dev/null; } | git hash-object --stdin
   elif [ -e "$1" ]; then printf 'not a regular file %s %s %s\n' "$$" "$RANDOM" "$(date +%s%N)" | git hash-object --stdin
   else echo none; fi
@@ -258,8 +263,10 @@ notify_one() {  # <channel> <message> -> "<channel>: <outcome>"
       printf '{"chat_id":"%s","text":"%s"}' "$(json_str "$(secret TELEGRAM_CHAT_ID)")" "$(json_str "$msg")" > "$b" ;;
     push) u="$(secret NTFY_URL)"; printf '%s\n' "$msg" > "$b" ;;
     email)
-      u="$(secret EMAIL_TO)"
-      [ -n "$u" ] || { echo "email: not sent -- EMAIL_TO is not in the secrets file"; return 0; }
+      # A blank or comment-only address is no address (S-nightly-014; review A
+      # r1, sonnet L6, opus L5): a permissive MTA would take it and say sent.
+      secret_set EMAIL_TO || { echo "email: not sent -- EMAIL_TO is not in the secrets file, or blank, or only a comment"; return 0; }
+      u="$(trim "$(secret EMAIL_TO)")"
       if command -v mail >/dev/null 2>&1; then printf '%s\n' "$msg" | mail -s "$(cut -c1-120 <<<"$msg")" "$u" >/dev/null 2>&1; rc=$?
       elif command -v sendmail >/dev/null 2>&1; then printf 'To: %s\nSubject: %s\n\n%s\n' "$u" "$(cut -c1-120 <<<"$msg")" "$msg" | sendmail -t >/dev/null 2>&1; rc=$?
       else echo "email: not sent -- neither mail nor sendmail is installed"; return 0; fi
@@ -738,10 +745,12 @@ fix_agent() {  # <date> <dir> <red names> <last green commit> <entries> <commit>
   # The notification secrets and ~/.curlrc: tonight's sends use the copy read
   # at the start, but a change is named -- the next night reads the file.
   local sh_after; sh_after="$(fhash "$SECRETS") $(fhash "${HOME:-/nonexistent}/.curlrc")"
-  [ "${sh_before%% *}" = "${sh_after%% *}" ] || tamper="${tamper:+$tamper, }the notification secrets file (changed)"
-  [ "${sh_before#* }" = "${sh_after#* }" ] || tamper="${tamper:+$tamper, }~/.curlrc (changed)"
+  local nchg=""
+  [ "${sh_before%% *}" = "${sh_after%% *}" ] || { tamper="${tamper:+$tamper, }the notification secrets file (changed)"; nchg=1; }
+  [ "${sh_before#* }" = "${sh_after#* }" ] || { tamper="${tamper:+$tamper, }~/.curlrc (changed)"; nchg=1; }
   # COMMIT, which the next night may read, is written again from memory.
-  local cm=""; [ -f "$dir/COMMIT" ] && [ ! -L "$dir/COMMIT" ] && cm="$(rfile "$dir/COMMIT")" || cm="(not a regular file)"
+  local cm="(not a regular file)"
+  if [ -f "$dir/COMMIT" ] && [ ! -L "$dir/COMMIT" ]; then cm="$(rfile "$dir/COMMIT")"; fi
   rm -rf "${dir:?}/COMMIT"; echo "$6" > "$dir/COMMIT"
   [ "$cm" = "$6" ] || tamper="${tamper:+$tamper, }tonight's COMMIT (removed or changed)"
   rm -f "$dir/body"; printf '%s' "${body%x}" > "$dir/body"
@@ -763,8 +772,9 @@ fix_agent() {  # <date> <dir> <red names> <last green commit> <entries> <commit>
   # A red of its own, so the message itself says it (r8 opus NIT 1): check the
   # channel and rotate those credentials before the next night, which reads
   # the files as they are then.
-  case "$tamper" in *"notification secrets file"*|*"curlrc"*)
-    echo "- red: a file that decides where messages go changed while the fix agent ran -- check the channel and rotate its credentials before the next night" >> "$dir/body"; red="$red fix-agent-changed-notify" ;; esac
+  # From the comparison itself, not the tamper text: that also carries the
+  # names of processes the agent left, which it chooses (review A r1, opus N4).
+  [ -z "$nchg" ] || { echo "- red: a file that decides where messages go changed while the fix agent ran -- check the channel and rotate its credentials before the next night" >> "$dir/body"; red="$red fix-agent-changed-notify"; }
   return 0
 }
 

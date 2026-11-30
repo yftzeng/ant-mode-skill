@@ -94,11 +94,21 @@ cd "$ROOT" || exit 2
 # commands reset the list (lib.sh).
 env_pass=""
 if [ -n "${ANT_GATE_ENV_PASS:-}" ]; then
+  # One line: read stops at a newline, and names after it would go unpassed
+  # without a word (review A r1, sonnet L9).
+  case "$ANT_GATE_ENV_PASS" in *$'\n'*|*$'\r'*)
+    echo "ant evidence: ANT_GATE_ENV_PASS holds a newline -- one line of names, commas or spaces between them" >&2; exit 2 ;; esac
   IFS=$', \t' read -r -a pass_names <<<"$ANT_GATE_ENV_PASS"
   for v in ${pass_names[@]+"${pass_names[@]}"}; do
+    [ -n "$v" ] || continue
     [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "ant evidence: ANT_GATE_ENV_PASS names '$(printf '%s' "$v" | LC_ALL=C tr -cd '[:alnum:]_.-' | cut -c1-40)', which is not a variable name" >&2; exit 2; }
-    case "$v" in MAKEFLAGS|GNUMAKEFLAGS|MFLAGS|MAKEFILES|MAKELEVEL|BASH_ENV|ENV)
-      echo "ant evidence: ANT_GATE_ENV_PASS names $v, which no layer is ever given (it changes what make or bash runs)" >&2; exit 2 ;; esac
+    # Never passed: what changes what make, bash or the loader runs, or where
+    # git looks (scripts/commit.sh refuses the git and loader ones outright;
+    # review A r1, opus L1). A runner's own flags (PYTEST_ADDOPTS,
+    # NODE_OPTIONS) pass on the caller's word and are named like any other.
+    case "$v" in MAKEFLAGS|GNUMAKEFLAGS|MFLAGS|MAKEFILES|MAKELEVEL|BASH_ENV|ENV|BASHOPTS|SHELLOPTS|PS4|IFS|PROMPT_COMMAND|LD_*|DYLD_*|\
+      GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_OBJECT_DIRECTORY|GIT_ALTERNATE_OBJECT_DIRECTORIES|GIT_COMMON_DIR|GIT_CONFIG*|GIT_EXEC_PATH|GIT_NAMESPACE)
+      echo "ant evidence: ANT_GATE_ENV_PASS names $v, which no layer is ever given (it changes what make, bash or the loader runs, or where git looks)" >&2; exit 2 ;; esac
     [ -n "${!v+x}" ] || { echo "ant evidence: ANT_GATE_ENV_PASS names $v, which is not set -- set it, or take it off the list" >&2; exit 2; }
     case " $env_pass " in *" $v "*) ;; *) env_pass="${env_pass:+$env_pass }$v" ;; esac
   done
@@ -240,8 +250,8 @@ IFS=$'\t' read -r base base_scope base_how <<<"$(change_base "$dir")" || :
 
 # The tier floor (S-evidence-011): a file this change has not committed yet
 # (against HEAD, both ends of a rename, untracked) that matches a floor key in
-# the working or HEAD's .ant/config sets the lowest tier this run may claim.
-# On a branch of its own (scope branch, S-evidence-030) the change's commits
+# the working or HEAD's .ant/config (on a branch, the base's too) sets the
+# lowest tier this run may claim. On a branch of its own (scope branch, S-evidence-030) the change's commits
 # since its base count too -- the whole diff, as scripts/commit.sh sees it when
 # the change lands: a WIP commit must not hide the floor. On the trunk only
 # what is not committed: other sessions' commits are not this change's.
@@ -253,7 +263,11 @@ if [ "$base_scope" = branch ] && [ -n "$base" ]; then
   # shellcheck disable=SC2034  # read by floor_holds (lib.sh)
   FLOOR_BASE_REV="$base"
 fi
+# On a branch what is not committed against HEAD counts too: a WIP-committed
+# file the working tree takes back is in the commit that lands (review A r1,
+# opus L3).
 floor_out="$({ git -c core.quotePath=false diff -z --name-only --no-renames "$floor_rev" -- 2>/dev/null
+  [ "$floor_rev" = HEAD ] || git -c core.quotePath=false diff -z --name-only --no-renames HEAD -- 2>/dev/null
   git -c core.quotePath=false ls-files -z --others --exclude-standard; } | sort -zu | tier_floor)" || {
   echo "  ✗ ${floor_out#! } does not compile (.ant/config) -- fix it; a floor that matches nothing is no floor"
   echo "ant evidence: FAILED (${floor_out#! } does not compile)"; exit 1; }

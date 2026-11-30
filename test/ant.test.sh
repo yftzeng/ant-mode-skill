@@ -220,6 +220,18 @@ check "evidence: ANT_GATE_ENV_PASS never passes MAKEFLAGS (nor a name that is no
   '! MAKEFLAGS=i ANT_GATE_ENV_PASS=MAKEFLAGS "$ANT" evidence with-deps --tier 1 > "$T/d8" 2>&1 && grep -q "names MAKEFLAGS, which no layer is ever given" "$T/d8" && ! ANT_GATE_ENV_PASS="A-B" "$ANT" evidence with-deps --tier 1 > "$T/d9" 2>&1 && grep -q "not a variable name" "$T/d9" || { cat "$T/d8" "$T/d9"; false; }'
 check "  ... and an exported list reaches no other command (ant verdict run)" \
   'PROBE_LAYER_ENV=1 ANT_GATE_ENV_PASS=PROBE_LAYER_ENV "$ANT" verdict run envp -- bash -c "[ -z \"\${PROBE_LAYER_ENV:-}\" ]" > "$T/d10" 2>&1 || { cat "$T/d10"; false; }'
+# Review A r1 (sonnet L1, opus L6): the list ant evidence builds is reset by
+# lib.sh, so an exported copy of it passes nothing either.
+check "  ... nor does an exported GATE_ENV_PASS_NAMES" \
+  'PROBE_LAYER_ENV=1 GATE_ENV_PASS_NAMES=PROBE_LAYER_ENV "$ANT" verdict run envp2 -- bash -c "[ -z \"\${PROBE_LAYER_ENV:-}\" ]" > "$T/d11" 2>&1 || { cat "$T/d11"; false; }'
+# Review A r1 (sonnet L9, opus L1): a second line of names is refused, not
+# dropped; an empty name between commas is skipped; LD_*, DYLD_*, the shell's
+# option variables and the git variables that point it elsewhere are never
+# passed.
+check "evidence: ANT_GATE_ENV_PASS with a newline is refused, an empty name between commas is skipped" \
+  '! PROBE_LAYER_ENV=1 ANT_GATE_ENV_PASS="$(printf "PROBE_LAYER_ENV\nOTHER_ONE")" "$ANT" evidence with-deps --tier 1 > "$T/d12" 2>&1 && grep -q "ANT_GATE_ENV_PASS holds a newline" "$T/d12" && ! PROBE_LAYER_ENV=1 ANT_GATE_ENV_PASS="PROBE_LAYER_ENV,,PROBE_LAYER_ENV" "$ANT" evidence with-deps --tier 1 > "$T/d13" 2>&1 && grep -qx "  ! gate env passed on your word (ANT_GATE_ENV_PASS): PROBE_LAYER_ENV" "$T/d13" || { cat "$T/d12" "$T/d13"; false; }'
+check "evidence: ANT_GATE_ENV_PASS never passes LD_PRELOAD, BASHOPTS or GIT_DIR" \
+  'r=0; for v in LD_PRELOAD BASHOPTS GIT_DIR; do ANT_GATE_ENV_PASS="$v" "$ANT" evidence with-deps --tier 1 > "$T/d14" 2>&1 && r=1; grep -q "names $v, which no layer is ever given" "$T/d14" || { cat "$T/d14"; r=1; }; done; [ "$r" = 0 ]'
 printf '%s\n' "$base_conf" | setconf
 
 # Measured on a real repo 2026-10-18: `make precommit` read the rest of the

@@ -983,9 +983,14 @@ check "evidence: after a rebase the approval is not drifted by another change's 
 check "evidence: after a rebase only this change's scenarios count; the base is the merge-base with the mainline" \
   '"$ANT" evidence mine --tier 1 > "$T/rb1" 2>&1 && grep -qx -- "- scenarios: +S-beta-001" .ant/work/mine/EVIDENCE.md && grep -qE "^- base: $(git rev-parse main) \(merge-base with main; recorded [0-9a-f]{12}; branch\)$" .ant/work/mine/EVIDENCE.md || { cat "$T/rb1"; grep "^- " .ant/work/mine/EVIDENCE.md; false; }'
 git branch -q -m main trunk; printf 'mainline=trunk\n' >> .ant/config
+# Review A r1 (opus M1): mainline= is read from the working .ant/config and
+# HEAD's; an edit not committed yet moves no base.
+check "evidence: a mainline= only in the working .ant/config is not used: the recorded base stands (another change's feature drifts the approval)" \
+  '! "$ANT" evidence mine --tier 1 > "$T/rb2a" 2>&1 && grep -q "gamma.md changed since approval" "$T/rb2a" || { cat "$T/rb2a"; false; }'
+git commit -q --no-verify -m "mainline=trunk" -- .ant/config
 check "evidence: mainline= names the mainline when it is neither main nor master" \
   '"$ANT" evidence mine --tier 1 > "$T/rb2" 2>&1 && grep -qx -- "- scenarios: +S-beta-001" .ant/work/mine/EVIDENCE.md && grep -q "^- base: .*merge-base with trunk" .ant/work/mine/EVIDENCE.md || { cat "$T/rb2"; false; }'
-sed -i.bak '/^mainline=/d' .ant/config && rm -f .ant/config.bak; git branch -q -m trunk main
+sed -i.bak '/^mainline=/d' .ant/config && rm -f .ant/config.bak; git commit -q --no-verify -m "no mainline=" -- .ant/config; git branch -q -m trunk main
 git checkout -q main
 check "evidence: on the mainline itself the recorded base stands" \
   '"$ANT" change new trunkwork >/dev/null 2>&1 && "$ANT" evidence trunkwork --tier 1 > "$T/rb3" 2>&1 && grep -qE "^- base: [0-9a-f]{40} \(recorded; trunk\)$" .ant/work/trunkwork/EVIDENCE.md || { cat "$T/rb3"; false; }'
@@ -1008,5 +1013,48 @@ check "evidence: a guard call a WIP commit removed keeps its content floor (the 
 git checkout -q main
 check "evidence: on the mainline a tier 4 file already committed still sets no floor" \
   '"$ANT" change new trunk2 >/dev/null 2>&1; printf "tier4_paths=^auth/\n" >> .ant/config && mkdir -p auth && echo t > auth/t.py && git add -A && git commit -q --no-verify -m "another session: policy and an auth file" && "$ANT" evidence trunk2 --tier 1 > "$T/wf3" 2>&1 || { cat "$T/wf3"; false; }'
+# Review A r1 (opus L2, L3): on a branch the floor keys of the base's
+# .ant/config count too, and what is not committed against HEAD counts as on
+# the trunk.
+git checkout -q -b wt-pol main; "$ANT" change new pol >/dev/null 2>&1
+sed -i.bak '/^tier4_paths=/d' .ant/config && rm -f .ant/config.bak; mkdir -p auth; echo x > auth/new.py
+git add -A; git commit -q --no-verify -m "wip: drop the policy, add an auth file"
+check "evidence: on a branch a WIP commit that drops a floor key keeps the base's floor" \
+  '! "$ANT" evidence pol --tier 1 > "$T/wf4" 2>&1 && grep -q "below the floor 4 set by auth/new.py (tier4_paths)" "$T/wf4" || { cat "$T/wf4"; false; }'
+git checkout -q main; git checkout -q -b wt-rev; "$ANT" change new rev >/dev/null 2>&1
+echo y > auth/rev.py; git add -A; git commit -q --no-verify -m "wip: an auth file"; git rm -q auth/rev.py
+check "evidence: on a branch a WIP-committed tier 4 file the working tree removes still sets the floor (the land commits the removal)" \
+  '! "$ANT" evidence rev --tier 1 > "$T/wf5" 2>&1 && grep -q "below the floor 4 set by auth/rev.py (tier4_paths)" "$T/wf5" || { cat "$T/wf5"; false; }'
+git commit -q --no-verify -m "drop it"; git checkout -q main
+
+# @S-evidence-029
+# Review A r1 (opus M1, sonnet L3): what counts as the mainline. A tag named
+# main, a remote-tracking copy of the branch HEAD is on, a detached HEAD, or a
+# mainline= that names no branch never move the base of work on the trunk:
+# the change's own commits stay its own.
+MB=$(mkrepo mainline); cd "$MB" || exit 2
+"$ANT" init >/dev/null 2>&1; git branch -M main
+printf 'suite | 1 | pass | true\n' > .ant/gauntlet.conf; git add -A; git commit -q --no-verify -m init
+git init -q --bare "$T/mainline-origin.git"; git remote add origin "$T/mainline-origin.git"
+"$ANT" change new own >/dev/null 2>&1
+feature delta "Delta" "S-delta-001|four" "- 2026-11-30 · +S-delta-001 · decision: none -- mine"
+git add -A; git commit -q --no-verify -m "delta, its test not written yet"
+check "evidence: on main the change's own committed scenario with no test is UNMAPPED (the recorded base)" \
+  '! "$ANT" evidence own --tier 1 > "$T/ml0" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; trunk\)$" .ant/work/own/EVIDENCE.md || { cat "$T/ml0"; false; }'
+git tag main HEAD
+check "evidence: a tag named main is not the mainline: on main the change's own commits still count" \
+  '! "$ANT" evidence own --tier 1 > "$T/ml1" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; trunk\)$" .ant/work/own/EVIDENCE.md || { cat "$T/ml1"; false; }'
+git tag -d main >/dev/null
+printf 'mainline=origin/main\n' >> .ant/config; git commit -q --no-verify -m "mainline=origin/main" -- .ant/config
+git push -q origin main 2>/dev/null; git fetch -q origin
+check "evidence: mainline=origin/main on the branch it tracks is the trunk: the change's pushed commits still count" \
+  '! "$ANT" evidence own --tier 1 > "$T/ml2" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; trunk\)$" .ant/work/own/EVIDENCE.md || { cat "$T/ml2"; false; }'
+git checkout -q --detach main
+check "evidence: a detached HEAD (a CI checkout, a bisect) is the trunk: the base stays the recorded one" \
+  '! "$ANT" evidence own --tier 1 > "$T/ml3" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; detached HEAD; trunk\)$" .ant/work/own/EVIDENCE.md || { cat "$T/ml3"; false; }'
+git checkout -q main
+sed -i.bak 's/^mainline=.*/mainline=HEAD/' .ant/config && rm -f .ant/config.bak; git commit -q --no-verify -m "mainline=HEAD" -- .ant/config
+check "evidence: a mainline= that names no branch (HEAD, @{u}, a tag) is not used, and the run says why" \
+  '! "$ANT" evidence own --tier 1 > "$T/ml4" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -q "^  - base: [0-9a-f]\{12\} (recorded; mainline= does not name one branch)$" "$T/ml4" || { cat "$T/ml4"; false; }'
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

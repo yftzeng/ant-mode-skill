@@ -279,16 +279,23 @@ floor_under() {  # <config text> [rev...]
 # waits for the commit that does it.
 # shellcheck disable=SC2120  # scripts/commit.sh passes no revisions; lib.sh's commit_floor does
 tier_floor() {  # [rev...] -- files on stdin; revs: read content from those, not the tree
-  local w h rw=0 rh=0 fw=0 fh=0 f
+  local w h b="" rw=0 rh=0 rb=0 fw=0 fh=0 fb=0 f
   _ff=()
   while IFS= read -r -d '' f; do _ff+=("$f"); done
   w="$(floor_under "$(cat "$ROOT/.ant/config" 2>/dev/null)" "$@")" || rw=$?
   h="$(floor_under "$(git -C "$ROOT" show HEAD:.ant/config 2>/dev/null)" "$@")" || rh=$?
+  # On a branch (FLOOR_BASE_REV, S-evidence-030) the base's policy too: a WIP
+  # commit that drops a key does not lift its floor (review A r1, opus L2).
+  if [ -n "$FLOOR_BASE_REV" ]; then b="$(floor_under "$(git -C "$ROOT" show "$FLOOR_BASE_REV:.ant/config" 2>/dev/null)" "$@")" || rb=$?; fi
   [ "$rw" -lt 2 ] || { echo "$w"; return 2; }
   [ "$rh" -lt 2 ] || { echo "$h"; return 2; }
+  [ "$rb" -lt 2 ] || { echo "$b"; return 2; }
   [ -z "$w" ] || fw="${w%%$'\t'*}"
   [ -z "$h" ] || fh="${h%%$'\t'*}"
-  if [ "$fh" -gt "$fw" ]; then echo "$h"; elif [ -n "$w" ]; then echo "$w"; fi
+  [ -z "$b" ] || fb="${b%%$'\t'*}"
+  if [ "$fh" -gt "$fw" ] && [ "$fh" -ge "$fb" ]; then echo "$h"
+  elif [ "$fb" -gt "$fw" ]; then echo "$b"
+  elif [ -n "$w" ]; then echo "$w"; fi
 }
 # Whether the key is set at all (an empty value is a deliberate "off").
 # The environment a gate or an evidence layer runs in: an allow-list, never
@@ -439,15 +446,28 @@ base_features_dirs() {  # <base>
   v="$(git -C "$ROOT" show "$1:.ant/config" 2>/dev/null | sed -n 's/^features=//p' | head -1)"
   printf '%s\n' ${v:-specs/features}
 }
-# The mainline other changes land on: mainline= in .ant/config (any ref),
-# else the branch main, else master; nothing when none resolves.
+# The mainline other changes land on, as a full branch ref: mainline= in
+# .ant/config (main, origin/main, refs/heads/main, refs/remotes/origin/main),
+# else the branch main, else master; nothing when none exists. Only a branch
+# counts, looked up by its exact ref -- never a tag (a tag named main would
+# stand for it), HEAD, @{u} or a revision (review A r1, opus M1). mainline=
+# is read from the working .ant/config and HEAD's: when the two differ, or it
+# names no one branch, "!<why>" -- change_base keeps the recorded base and
+# says why.
 mainline_ref() {
-  local m; m="$(conf mainline)"
-  # Never an option: the value reaches git as an argument.
-  case "$m" in -*) return 0 ;; esac
-  if [ -n "$m" ]; then git -C "$ROOT" rev-parse -q --verify "$m^{commit}" >/dev/null 2>&1 && echo "$m"; return 0; fi
+  local m mh c n=0 r=""
+  m="$(conf mainline | sed 's/[[:space:]]*$//')"
+  mh="$(git -C "$ROOT" show HEAD:.ant/config 2>/dev/null | sed -n 's/^mainline=//p' | head -1 | sed 's/[[:space:]]*$//')"
+  if [ -n "$m$mh" ]; then
+    [ "$m" = "$mh" ] || { echo "!mainline= differs between the working and HEAD's .ant/config"; return 0; }
+    # Prefixed, so the value never reaches git as an option.
+    case "$m" in refs/heads/?*|refs/remotes/?*) set -- "$m" ;; *) set -- "refs/heads/$m" "refs/remotes/$m" ;; esac
+    for c in "$@"; do git -C "$ROOT" show-ref --verify -q -- "$c" 2>/dev/null && { r="$c"; n=$((n + 1)); }; done
+    [ "$n" = 1 ] || { echo "!mainline= does not name one branch"; return 0; }
+    echo "$r"; return 0
+  fi
   for m in main master; do
-    git -C "$ROOT" rev-parse -q --verify "refs/heads/$m^{commit}" >/dev/null 2>&1 && { echo "$m"; return 0; }
+    git -C "$ROOT" show-ref --verify -q -- "refs/heads/$m" 2>/dev/null && { echo "refs/heads/$m"; return 0; }
   done
   return 0
 }
@@ -459,25 +479,36 @@ mainline_ref() {
 # mainline when that descends from the recorded one: what the mainline holds
 # is not this change's. scope: branch -- every commit since the base is this
 # change's (a worktree's own branch), so the tier floor reads them all
-# (S-evidence-030); trunk -- the mainline itself, or no mainline: other
-# sessions commit here too, so the floor reads only what is not committed.
+# (S-evidence-030); trunk -- the mainline itself or a remote's copy of the
+# branch HEAD is on (main with mainline=origin/main), a detached HEAD (a CI
+# checkout, a bisect), or no usable mainline: other sessions commit here too,
+# so the floor reads only what is not committed, and the recorded base stands.
+# A change whose recorded base a rebase rewrote (it started on WIP commits of
+# its branch) keeps that base: it is no ancestor of the merge-base.
 change_base() {  # <change dir>
-  local rec ml mb h scope=trunk
+  local rec ml mb h r scope=trunk how=recorded
   rec="$(cat "$1/base" 2>/dev/null)"
   if [ -z "$rec" ] || ! git -C "$ROOT" cat-file -e "$rec^{commit}" 2>/dev/null; then
     rec="$(git -C "$ROOT" rev-parse -q --verify HEAD)" || return 1
     printf '%s\ttrunk\tno recorded base: HEAD\n' "$rec"; return 0
   fi
   ml="$(mainline_ref)"
+  case "$ml" in '!'*) how="recorded; ${ml#!}"; ml="" ;; esac
   if [ -n "$ml" ]; then
     h="$(git -C "$ROOT" symbolic-ref -q HEAD 2>/dev/null)" || h=""
-    [ -n "$h" ] && [ "$h" = "$(git -C "$ROOT" rev-parse --symbolic-full-name "$ml" 2>/dev/null)" ] || scope=branch
+    if [ -z "$h" ]; then how="recorded; detached HEAD"
+    else
+      scope=branch
+      [ "$h" != "$ml" ] || scope=trunk
+      for r in $(git -C "$ROOT" remote 2>/dev/null); do [ "$ml" != "refs/remotes/$r/${h#refs/heads/}" ] || scope=trunk; done
+    fi
   fi
   if [ "$scope" = branch ] && mb="$(git -C "$ROOT" merge-base HEAD "$ml" 2>/dev/null)" && [ -n "$mb" ] && [ "$mb" != "$rec" ] &&
      git -C "$ROOT" merge-base --is-ancestor "$rec" "$mb" 2>/dev/null; then
-    printf '%s\tbranch\tmerge-base with %s; recorded %s\n' "$mb" "$ml" "${rec:0:12}"; return 0
+    r="${ml#refs/heads/}"; r="${r#refs/remotes/}"
+    printf '%s\tbranch\tmerge-base with %s; recorded %s\n' "$mb" "$r" "${rec:0:12}"; return 0
   fi
-  printf '%s\t%s\trecorded\n' "$rec" "$scope"
+  printf '%s\t%s\t%s\n' "$rec" "$scope" "$how"
 }
 changed_features() {  # <base>
   local d f

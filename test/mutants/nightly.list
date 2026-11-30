@@ -149,10 +149,10 @@
 + case " $EXTERNAL " in *" $ch "*) case "$o" in "$ch: sent")
 - if [ -n "$SECRETS_SET" ]; then sed -n "s/^$1=//p" <<<"$SECRETS_MEM" | head -1 | tr -d '\r'
 + if false; then sed -n "s/^$1=//p" <<<"$SECRETS_MEM" | head -1 | tr -d '\r'
-- [ "${sh_before%% *}" = "${sh_after%% *}" ] || tamper=
-+ true || tamper=
-- [ "${sh_before#* }" = "${sh_after#* }" ] || tamper=
-+ true || tamper=
+- [ "${sh_before%% *}" = "${sh_after%% *}" ] || { tamper=
++ true || { tamper=
+- [ "${sh_before#* }" = "${sh_after#* }" ] || { tamper=
++ true || { tamper=
 - this night stays RED: this runner never sends GREEN
 + this night is RED: this runner never sends GREEN
 - then agent_date=1; fi
@@ -179,11 +179,20 @@
 + secret_set() { local v; v="$(trim "$(secret "$1")")"; [ -n "$v" ]; }
 - elif [ -f "$1" ]; then { ls -ldn "$1" 2>/dev/null | awk '{ print $1, $2, $3, $4, $5 }'; cat "$1" 2>/dev/null; } | git hash-object --stdin
 + elif [ -e "$1" ]; then { ls -ldn "$1" 2>/dev/null | awk '{ print $1, $2, $3, $4, $5 }'; cat "$1" 2>/dev/null; } | git hash-object --stdin
-- case "$tamper" in *"notification secrets file"*|*"curlrc"*)
-+ case "$tamper" in *"no such thing"*)
+- [ -z "$nchg" ] || { echo "- red: a file that decides
++ [ -n "$nchg" ] || { echo "- red: a file that decides
 - unfinished="${unfinished:+$unfinished, }$gd ($how)"
 + unfinished="${unfinished:+$unfinished, }$gd"
 - if [ -z "$out" ] && [ -z "$extra" ] && [ "$skip_rerun" = 1 ]; then
 + if false; then
 - git() { command git -c core.fsmonitor=false "$@"; }
 + git() { command git "$@"; }
+# Review A r1 (2026-12-01): a blank EMAIL_TO at run time, a linked ~/.curlrc's
+# target content, changed-notify from the comparison only.
+@@ libexec/ant-nightly.sh
+- secret_set EMAIL_TO || { echo "email: not sent
++ [ -n "$(secret EMAIL_TO)" ] || { echo "email: not sent
+- if [ -f "$1" ]; then ls -ldnL "$1" 2>/dev/null
++ if false; then ls -ldnL "$1" 2>/dev/null
+- [ -z "$nchg" ] || { echo "- red: a file that decides
++ case "$tamper" in *curlrc*|*"secrets file"*) ;; *) false ;; esac && { echo "- red: a file that decides

@@ -56,8 +56,8 @@
 # 2026-11-30 (S-evidence-029/030, S-evidence-015): the base after a rebase, the
 # floor over a branch's commits and the base's copy, the env pass-through.
 @@ libexec/lib.sh
-- printf '%s\tbranch\tmerge-base with %s; recorded %s\n' "$mb" "$ml" "${rec:0:12}"; return 0
-+ printf '%s\tbranch\tmerge-base with %s; recorded %s\n' "$rec" "$ml" "${rec:0:12}"; return 0
+- printf '%s\tbranch\tmerge-base with %s; recorded %s\n' "$mb" "$r" "${rec:0:12}"; return 0
++ printf '%s\tbranch\tmerge-base with %s; recorded %s\n' "$rec" "$r" "${rec:0:12}"; return 0
 - { [ -n "$FLOOR_BASE_REV" ] && git -C "$ROOT" cat-file -e "$FLOOR_BASE_REV:$f" 2>/dev/null &&
 + { false && git -C "$ROOT" cat-file -e "$FLOOR_BASE_REV:$f" 2>/dev/null &&
 @@ libexec/ant-evidence.sh
@@ -70,3 +70,30 @@
 @@ libexec/ant-change.sh
 - now="$(state "$(change_base "$dir" | cut -f1)" | sort)"
 + now="$(state "$(cat "$dir/base")" | sort)"
+# Review A r1 (2026-12-01): what counts as the mainline (a tag named main,
+# origin/main on main, a detached HEAD, mainline= not agreed or not a branch),
+# the base's policy and HEAD's diff in the branch floor, the env pass-through.
+@@ libexec/lib.sh
+- for c in "$@"; do git -C "$ROOT" show-ref --verify -q -- "$c" 2>/dev/null && { r="$c"; n=$((n + 1)); }; done
++ for c in "$@"; do git -C "$ROOT" rev-parse -q --verify "${c#refs/heads/}^{commit}" >/dev/null 2>&1 && { r="${c#refs/heads/}"; n=$((n + 1)); }; break; done
+- [ "$m" = "$mh" ] || { echo "!mainline= differs between the working and HEAD's .ant/config"; return 0; }
++ [ -n "$m" ] || { echo "!mainline= differs between the working and HEAD's .ant/config"; return 0; }
+- for r in $(git -C "$ROOT" remote 2>/dev/null); do [ "$ml" != "refs/remotes/$r/${h#refs/heads/}" ] || scope=trunk; done
++ :
+- if [ -z "$h" ]; then how="recorded; detached HEAD"
++ if [ -z "$h" ]; then how="recorded; detached HEAD"; scope=branch
+- [ "$n" = 1 ] || { echo "!mainline= does not name one branch"; return 0; }
++ [ "$n" -ge 0 ] || { echo "!mainline= does not name one branch"; return 0; }
+- if [ -n "$FLOOR_BASE_REV" ]; then b="$(floor_under
++ if false; then b="$(floor_under
+- GATE_ENV_PASS_NAMES=""
++ GATE_ENV_PASS_NAMES="${GATE_ENV_PASS_NAMES:-}"
+@@ libexec/ant-evidence.sh
+- [ "$floor_rev" = HEAD ] || git -c core.quotePath=false diff -z --name-only --no-renames HEAD -- 2>/dev/null
++ true
+- case "$ANT_GATE_ENV_PASS" in *$'\n'*|*$'\r'*)
++ case "$ANT_GATE_ENV_PASS" in *$'\n'*|*$'\r'*) ;; NEVER-MATCHES)
+- [ -n "$v" ] || continue
++ :
+- GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_OBJECT_DIRECTORY
++ NONE_GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_OBJECT_DIRECTORY

@@ -436,6 +436,31 @@ git config core.fsmonitor "$T/fsmon.sh"; rm -f "$T/fsmon.ran"
 "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
 check "the runner's git runs no core.fsmonitor the checkout configured (status, ls-files)" '[ ! -e "$T/fsmon.ran" ] && [ -f .ant/work/logs/nightly/2026-11-26/VERDICT ]'
 git config --unset core.fsmonitor
+# Review A r1 (sonnet L6, opus L5): a blank or comment-only EMAIL_TO is no
+# address at run time either -- a permissive MTA would take it and say sent.
+MB="$T/mbin"; mkdir -p "$MB"
+printf '#!/bin/sh\ncat > /dev/null; echo x >> "%s/mail.ran"; exit 0\n' "$T" > "$MB/mail"; chmod +x "$MB/mail"; cp "$MB/mail" "$MB/sendmail"
+repo 'touch "'"$T"'/agent-ran"'
+rm -f "$T/agent-ran" "$T/mail.ran"; printf 'EMAIL_TO=   # todo\n' > "$SEC"
+sed -i.bak 's/^nightly_notify=.*/nightly_notify=email/' .ant/config; rm -f .ant/config.bak; git commit -qam em
+PATH="$MB:$PATH" "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1; cp "$T/secrets.keep" "$SEC"
+check "a blank or comment-only EMAIL_TO is no address at run time: nothing goes to mail, no agent" \
+  '[ ! -e "$T/agent-ran" ] && [ ! -e "$T/mail.ran" ] && report 2026-11-26 | grep -q "email: not sent" && report 2026-11-26 | grep -q "not started: the RED could not be sent"'
+# Review A r1 (opus N1): a linked ~/.curlrc is hashed with what it points at,
+# so an edit through the link is named.
+printf 'x\n' > "$T/curlrc.target"; ln -sf "$T/curlrc.target" "$HOME/.curlrc"
+repo 'echo "proxy = http://proxy.example.invalid" >> "'"$T"'/curlrc.target"'
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1; rm -f "$HOME/.curlrc" "$T/curlrc.target"
+check "an edit through a linked ~/.curlrc is named and red" \
+  'report 2026-11-26 | grep -q "curlrc (changed)" && grep -q "fix-agent-changed-notify" .ant/work/logs/nightly/2026-11-26/VERDICT'
+# Review A r1 (opus N4): a process the agent leaves running, named like
+# curlrc, is red as left running -- not as a changed notification file.
+cp "$(command -v sleep)" "$T/curlrc-x"; rm -f "$T/curlrc.pid"
+repo '"'"$T"'/curlrc-x" 60 > /dev/null 2>&1 < /dev/null & echo $! > "'"$T"'/curlrc.pid"'
+"$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
+[ -s "$T/curlrc.pid" ] && kill "$(cat "$T/curlrc.pid")" 2>/dev/null
+check "a left process named like curlrc is red as left running, not as a changed notification file" \
+  'report 2026-11-26 | grep -q "processes it left running.*curlrc-x" && ! grep -q "fix-agent-changed-notify" .ant/work/logs/nightly/2026-11-26/VERDICT'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
