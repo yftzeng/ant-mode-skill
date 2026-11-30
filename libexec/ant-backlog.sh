@@ -81,7 +81,12 @@ trusted="" nc=--no-config; repo_trusted && trusted=1 nc=""
 untrusted_line() {
   [ -n "$trusted" ] || echo "  - not trusted: .ant/config is not read here (backlog keys, deployed_sha_cmd=), the defaults apply -- to trust this repository (your call, never the repo's): $(trust_hint)"
 }
-rank() { python3 "$RANK" --root "$ROOT" --name "ant backlog${1:+ $1}" ${nc:+"$nc"} "${@:2}"; }
+# Through the filter ant status uses: the backlog's lines are the repo's text
+# (review B r7: an untrusted clone's default backlog is still read).
+rank() {
+  python3 "$RANK" --root "$ROOT" --name "ant backlog${1:+ $1}" ${nc:+"$nc"} "${@:2}" 2>&1 | strip_unsafe
+  return "${PIPESTATUS[0]}"
+}
 
 # --lang from the argument, else backlog_lang= (in a trusted repository), else en.
 lang_args() {

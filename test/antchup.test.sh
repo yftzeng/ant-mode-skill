@@ -299,6 +299,25 @@ st9
 check "trusted in the user's global git config: the repository's sources are read and its stage command runs" \
   '! grep -q "^trust " "$T/out9" && [ -e "$T/ran-local-stage" ] && grep -qx "stage  deploy: local" "$T/out9" && grep -qxF "approval clonechange -- approval=human and not approved yet" "$T/out9" && [ ! -e "$T/ran-repo-stage" ]'
 : > "$GIT_CONFIG_GLOBAL"; git config --global --add ant.trustedRepo "$RR"; rm -f "$T/ran-local-stage"
+# Each piece of the match, so a mutant of any one goes red (review B r7): a
+# trailing slash, "~/", the system config, and the printed command -- pasted,
+# it trusts exactly this repository, whatever the clone's directory is named.
+git config --global --add ant.trustedRepo "$UCR/"
+check "a trailing slash in ant.trustedRepo still names the directory" '(cd "$UC" && "$ANT" status) > "$T/out9" 2>&1 && ! grep -q "^trust " "$T/out9"'
+: > "$GIT_CONFIG_GLOBAL"; git config --global --add ant.trustedRepo "$RR"
+# shellcheck disable=SC2088  # a literal "~/": git expands it, not the shell
+git config --global --add ant.trustedRepo "~/${UCR#"$(cd -P "$T" && pwd -P)/"}"
+check "\"~/\" in ant.trustedRepo expands to HOME" '(cd "$UC" && HOME="$(cd -P "$T" && pwd -P)" "$ANT" status) > "$T/out9" 2>&1 && ! grep -q "^trust " "$T/out9"'
+: > "$GIT_CONFIG_GLOBAL"; git config --global --add ant.trustedRepo "$RR"
+printf '[ant]\n\ttrustedRepo = %s\n' "$UCR" > "$T/sysconfig"
+check "ant.trustedRepo in the system git config counts" '(cd "$UC" && env -u GIT_CONFIG_NOSYSTEM GIT_CONFIG_SYSTEM="$T/sysconfig" "$ANT" status) > "$T/out9" 2>&1 && ! grep -q "^trust " "$T/out9"'
+Q="$T/it's a \$(touch ran-q) \`x\` dir"
+git clone -q "$O" "$Q" 2>/dev/null
+(cd "$Q" && "$ANT" status) > "$T/outq" 2>&1
+cmdq="$(sed -n 's/^trust  not trusted -- .*: \(git config --global --add ant.trustedRepo .*\)$/\1/p' "$T/outq")"
+check "the printed trust command, pasted, runs nothing else and trusts exactly that directory" \
+  '[ -n "$cmdq" ] && (cd "$T" && eval "$cmdq") && [ ! -e "$T/ran-q" ] && (cd "$Q" && "$ANT" status) > "$T/outq2" 2>&1 && ! grep -q "^trust " "$T/outq2"'
+rm -rf "$Q"; : > "$GIT_CONFIG_GLOBAL"; git config --global --add ant.trustedRepo "$RR"
 # A linked worktree is trusted through its main checkout, as that checkout's
 # own git lists it; a directory whose .git file names the same admin entry
 # from elsewhere (a tarball's) is not.

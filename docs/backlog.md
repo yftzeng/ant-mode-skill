@@ -2,7 +2,7 @@
 
 Not done yet. An entry is a shape seen once, not a fact: check it is still true before working on it, and delete it in the change that lands it. Ranked with `ant backlog` (`skills/ant-mode/references/backlog.md`); this file uses the generic layout, so no `backlog*` key is set.
 
-Open items: 45 -- `P0` 0 / `P1` 0 / `P2` 10 / `P3` 35 / `P4` 0
+Open items: 49 -- `P0` 0 / `P1` 0 / `P2` 10 / `P3` 39 / `P4` 0
 
 ## Evidence: the base and the tier floor
 
@@ -40,6 +40,10 @@ Open items: 45 -- `P0` 0 / `P1` 0 / `P2` 10 / `P3` 35 / `P4` 0
 
 ## Backlog counter and catch-up
 
+- `P3` **trust follows a path, not content** -- `ant.trustedRepo` trusts a directory, as git's safe.directory does: a contributor's branch checked out for review, or another repository later cloned to a trusted path, is trusted too, and its `.ant/config` can then name the user's ignored `.env` as the queue on "done?" or run its `deployed_sha_cmd=` on "what next" (its `gate=` already runs on commit). Fix, if it matters: bind trust to a hash of the trusted `.ant/config`, or keep a tracked rule for key-named files inside trusted repositories.
+- `P3` **trusted layouts that fail closed** -- an entry spelt through a symlinked parent (or a `~/` with HOME reached through a link) is not matched, since only the real path is compared (the printed command uses the real path); with HOME unset a `~/` entry makes git drop every entry; entries in an included git config file are not read (`--global` does not follow includes); a linked worktree of a bare repository or of a checkout with a separate git directory must be listed itself. Each reads "not trusted" with the right command, never trusted wrongly.
+- `P3` **job files committed in a trusted repository** -- with the tracked-job check gone, a pid and log a trusted repository commits read as a running job with the committed line (a false fact, no file of the user's).
+- `P3` **ROOT named through core.worktree or a trailing newline** -- a tarball's `core.worktree`, or a directory name ending in a newline (dropped by `$(...)`), makes ROOT another repository; every script reads only that repository then (it runs from ROOT), so nothing leaks, but the reply describes the other one. Fix: refuse when the working directory is not inside ROOT.
 - `P3` **ant post-deploy is not trust-gated** -- `ant stale`, `ant backlog` and `ant status` read a repository's `.ant/config` and run its commands only where the user's global git config trusts it (`ant.trustedRepo`); `ant post-deploy` still runs `deployed_sha_cmd=` and `post_deploy=` in any repository, when asked by name after a deploy (as `gate=` runs on commit). Gate it the same way if a skill ever runs it on a casual phrase.
 - `P3` **the kit's python imports through the repo's scripts/** -- the vendored counter finds its sibling and the standard library through `scripts/`, so a package directory, an extension module or a file named like a standard module there runs instead of the checked source while `ant doctor` reports the kit files equal. Load the sibling by its path and drop the script directory from the import path first.
 - `P3` **two premises for one citation check** -- a backlog whose only backticked hex runs are not commits passes `check` but fails the standalone `_backlog_dangling_shas.py`, and the standalone script reads a `backlog=` the counter refuses (outside the repo, or not tracked by git; it prints only counts and commit ids git resolves). Share one premise function and the counter's guard.

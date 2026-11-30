@@ -58,14 +58,16 @@
 # global value would run each clone's own script. A status_stage_cmd= in
 # .ant/config is named and not run.
 # Jobs are read where scripts/detach.sh writes them, DETACH_DIR, else
-# <logs_dir>/detach; a status_detach_dir= in .ant/config is named and not read.
+# <logs_dir>/detach; a status_detach_dir= in .ant/config is named and not read
+# (a reader elsewhere than the writer reports jobs that never ran there).
 # Inside a trusted repository its config is yours, as its gate= is: what is
 # kept there is what guards against no one's config -- every line through a
 # filter (no control character, no C1 control, no bidi, zero-width or
 # line-separator character reaches the terminal), each field capped, the stage
-# command bounded, git run with core.fsmonitor off, a pid of 0 or 1 no job's,
-# and reads kept inside this repository's checkouts and DETACH_DIR, through no
-# link out of them.
+# command bounded, a pid of 0 or 1 no job's, and reads kept inside this
+# repository's checkouts and DETACH_DIR, through no link out of them. The two
+# keys named and not used are not distrust: the stage command lives in your
+# git config by design, and jobs are where detach.sh writes them.
 # Exit 0, or 2 on a usage error.
 set -uo pipefail
 # shellcheck source=./lib.sh
@@ -112,7 +114,7 @@ set_roots() {
   local w
   while IFS= read -r w; do
     w="$(real_dir "$w")" && wroots+=("$w")
-  done < <(git -c core.fsmonitor=false worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+  done < <(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
   wroots+=("$(real_dir "$ROOT")")
   roots=("${wroots[@]}")
   if [ -n "$udd" ]; then w="$(real_dir "$(abs "$udd")")" && roots+=("$w"); fi

@@ -206,9 +206,16 @@ def read_conf(path: Path) -> dict[str, str]:
     more often than a choice)."""
     out: dict[str, str] = {}
     try:
-        text = path.read_text(encoding="utf-8")
+        # A regular file only, read bounded: a committed link to /dev/zero or
+        # a FIFO is no config, and holds nothing (review B r7).
+        if not path.is_file():
+            return out
+        with path.open("rb") as fh:
+            text = fh.read(1 << 20).decode("utf-8")
     except OSError:
         return out
+    except UnicodeDecodeError:
+        raise ConfigError(".ant/config is not UTF-8") from None
     for line in text.splitlines():
         k, sep, v = line.partition("=")
         # Every backlog* key, known or not: a misspelt key read as "unset"
@@ -232,9 +239,17 @@ def find_root(start: str | None = None) -> Path | None:
     return None
 
 
-def load_config(root: Path | str | None = None, read: bool = True) -> Config:
+# --no-config clears it for the whole process: the sibling citation module
+# loads a config when it is imported, and must not open an untrusted one
+# either (review B r7).
+_READ_CONFIG = True
+
+
+def load_config(root: Path | str | None = None, read: bool | None = None) -> Config:
     """read=False (--no-config): the defaults only, .ant/config not opened --
     `ant backlog` in a repository the user has not trusted."""
+    if read is None:
+        read = _READ_CONFIG
     r = Path(root) if root is not None else find_root()
     vals = read_conf(r / ".ant" / "config") if r is not None and read else {}
     c = Config(vals, r)
@@ -865,6 +880,7 @@ def cmd_config(c: Config, name: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    global _READ_CONFIG
     args = list(sys.argv[1:] if argv is None else argv)
     root: str | None = None
     name = "backlog"
@@ -872,6 +888,7 @@ def main(argv: list[str] | None = None) -> int:
     while args and args[0] in ("--root", "--name", "--no-config"):
         if args[0] == "--no-config":
             read, args = False, args[1:]
+            _READ_CONFIG = False
             continue
         if len(args) < 2:
             print("_backlog_ranking.py: --root and --name take a value", file=sys.stderr)
@@ -922,4 +939,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # The sibling imports this file by name: give it this running module, not
+    # a second copy with its own settings (--no-config included).
+    sys.modules.setdefault("_backlog_ranking", sys.modules[__name__])
     raise SystemExit(main())

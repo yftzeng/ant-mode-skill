@@ -396,7 +396,17 @@ mkdir -p .ant; printf 'deployed_sha_cmd=touch "%s/stale-ran"; git rev-parse HEAD
 # runs ant stale on "what next"). A private global config here.
 : > "$T/gc-stale"
 check "stale: in a repository not trusted, deployed_sha_cmd= is not run, and the line says how to trust it (exit 4)" \
-  'GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale THE_FIX_STRING > "$T/t8" 2>&1; [ $? -eq 4 ] && [ ! -e "$T/stale-ran" ] && grep -qF "git config --global --add ant.trustedRepo $(cd -P "$S" && pwd -P)" "$T/t8" && last "$T/t8" | grep -q "not run: this repository is not trusted"'
+  'GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale THE_FIX_STRING > "$T/t8" 2>&1; [ $? -eq 4 ] && [ ! -e "$T/stale-ran" ] && grep -qF "git config --global --add ant.trustedRepo $(cd -P "$S" && pwd -P)" "$T/t8" && last "$T/t8" | grep -q "this repository is not trusted"'
+chmod 000 .ant/config
+check "stale: in a repository not trusted, .ant/config is not even opened" \
+  'GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale THE_FIX_STRING > "$T/t8b" 2>&1; [ $? -eq 4 ] && ! grep -qi "denied" "$T/t8b"'
+chmod 644 .ant/config
+# A config git reads (a tarball can carry .git/config) names no program
+# ant stale's own search runs: no textconv (review B r7).
+printf 'f diff=ev\n' > .gitattributes; git config diff.ev.textconv "touch '$T/textconv-ran'; cat"
+check "stale: its history search runs no textconv a config names" \
+  '"$ANT" stale THE_FIX_STRING --deployed "$(git rev-parse HEAD)" > /dev/null 2>&1; [ ! -e "$T/textconv-ran" ]'
+rm -f .gitattributes; git config --unset diff.ev.textconv
 GIT_CONFIG_GLOBAL="$T/gc-stale" git config --global --add ant.trustedRepo "$(cd -P "$S" && pwd -P)"
 check "stale: in a trusted repository the deployed sha can come from .ant/config" \
   'GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale THE_FIX_STRING >/dev/null 2>&1 && [ -e "$T/stale-ran" ]'

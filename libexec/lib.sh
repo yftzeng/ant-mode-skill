@@ -63,7 +63,6 @@ repo_trusted() {
   [ "${gc##*/}" = .git ] || return 1
   main="${gc%/*}"
   [ "$main" != "$me" ] && listed "$main" || return 1
-  [ "$(git_common_real "$main")" = "$gc" ] || return 1
   while IFS= read -r w; do
     [ "$(real_dir "$w")" = "$me" ] && return 0
   done < <(git -C "$main" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')

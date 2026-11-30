@@ -452,7 +452,29 @@ check "an untrusted clone: config says .ant/config was not read, every key its d
   'grep -q "^  backlog=docs/backlog.md    (default)" "$T/u3" && last "$T/u3" | grep -qF ".ant/config not read"'
 check "an untrusted clone: the table is drawn in the default language" \
   '(cd "$UB" && "$ANT" backlog table "$T/rows.json") > "$T/u4" 2>&1 && ! grep -q "理由" "$T/u4" && grep -q "Why" "$T/u4"'
+# The citation module loads a config when imported: it must not open an
+# untrusted one either -- a committed link to /dev/zero is read without end,
+# a config that is not UTF-8 ends in a traceback (review B r7). Memory capped.
+ln -sf /dev/zero "$UB/.ant/config"
+(cd "$UB" && ulimit -v 1000000 && timeout 30 "$ANT" backlog check) > "$T/u7" 2>&1; rc=$?
+check "an untrusted clone whose .ant/config is a link to /dev/zero: check never opens it, and passes" \
+  '[ $rc -eq 0 ] && last "$T/u7" | grep -qxF "ant backlog check: OK (1 open)"'
+rm -f "$UB/.ant/config"; printf 'backlog_lang=\377\n' > "$UB/.ant/config"
+(cd "$UB" && "$ANT" backlog check) > "$T/u8" 2>&1; rc=$?
+check "an untrusted clone whose .ant/config is not UTF-8: check reads the defaults and passes" \
+  '[ $rc -eq 0 ] && ! grep -q Traceback "$T/u8" && last "$T/u8" | grep -qxF "ant backlog check: OK (1 open)"'
+E=$'\033'
+printf -- '- `P1` **ESC-ENTRY** %s]0;owned%s\\ %s[2J\n' "$E" "$E" "$E" > "$UB/docs/backlog.md"
+(cd "$UB" && "$ANT" backlog show --pri P1) > "$T/u9" 2>&1
+check "an untrusted clone's backlog text reaches the terminal with no control character" \
+  'grep -q "ESC-ENTRY" "$T/u9" && ! LC_ALL=C grep -q "$E" "$T/u9"'
+(cd "$UB" && git checkout -q -- .ant/config docs/backlog.md)
 trust "$UB"
+printf 'backlog_lang=\377\n' > "$UB/.ant/config"
+(cd "$UB" && "$ANT" backlog check) > "$T/u10" 2>&1; rc=$?
+check "a trusted repository's .ant/config that is not UTF-8 fails naming it, not with a traceback" \
+  '[ $rc -eq 2 ] && ! grep -q Traceback "$T/u10" && grep -q "not UTF-8" "$T/u10"'
+(cd "$UB" && git checkout -q -- .ant/config)
 (cd "$UB" && "$ANT" backlog check) > "$T/u5" 2>&1; (cd "$UB" && "$ANT" backlog show) > "$T/u6" 2>&1
 check "trusted in the user's global git config: the keys apply and deployed_sha_cmd= runs" \
   '[ -e "$T/ran-deployed" ] && grep -q "the deployed commit: .* from deployed_sha_cmd=" "$T/u5" && grep -q "notes/other.md: 1 open" "$T/u6" && ! grep -qF "not trusted" "$T/u5" "$T/u6"'

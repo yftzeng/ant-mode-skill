@@ -23,7 +23,9 @@ deployed=""
 [ "${2:-}" = "--deployed" ] && deployed="${3:-}"
 cd "$ROOT" || exit 2
 
-fix="$(git log -S"$needle" --reverse --format=%H 2>/dev/null | head -1)"
+# No textconv a config names, no lazy fetch: a search runs no program a
+# repository's git config (a tarball's) chooses (review B r7).
+fix="$(GIT_NO_LAZY_FETCH=1 git log --no-textconv -S"$needle" --reverse --format=%H 2>/dev/null | head -1)"
 if [ -z "$fix" ]; then
   echo "ant stale: not found in history -- not fixed (or fixed in other words: try another string)"
   exit 1
@@ -32,11 +34,14 @@ echo "  fix: $(git log -1 --format='%h %cs %s' "$fix")"
 
 why="no --deployed, no deployed_sha_cmd"
 if [ -z "$deployed" ]; then
-  cmd="$(conf deployed_sha_cmd)"
-  if [ -n "$cmd" ] && ! repo_trusted; then
-    echo "  - not trusted: deployed_sha_cmd= in .ant/config is not run here -- to trust this repository (your call, never the repo's): $(trust_hint)"
-    why="no --deployed; deployed_sha_cmd= not run: this repository is not trusted"
-  elif [ -n "$cmd" ]; then
+  cmd=""
+  if ! repo_trusted; then
+    echo "  - not trusted: .ant/config is not read here (deployed_sha_cmd=) -- to trust this repository (your call, never the repo's): $(trust_hint)"
+    why="no --deployed; .ant/config not read: this repository is not trusted"
+  else
+    cmd="$(conf deployed_sha_cmd)"
+  fi
+  if [ -n "$cmd" ]; then
     deployed="$(bash -c "$cmd" 2>/dev/null | head -1)"
     why="no --deployed; deployed_sha_cmd printed nothing"
   fi
