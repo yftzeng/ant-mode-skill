@@ -38,10 +38,13 @@
 #                                          root, bounded (ant.stageTimeout=
 #                                          seconds, default 20, when timeout(1)
 #                                          or gtimeout is here)
-# Where detach.sh's jobs are read is yours too: a job log is untracked by
-# nature, so a clone's key could point at the user's own ignored logs:
-#   DETACH_DIR, else git config ant.detachDir '<dir>', else <logs_dir>/detach
-# A status_detach_dir= in .ant/config is named and not read (review B r4).
+# Jobs are read where scripts/detach.sh writes them, DETACH_DIR, else
+# <logs_dir>/detach -- never where a repo key points: a job log is untracked
+# by nature, so a clone's key could point at the user's own ignored logs. A
+# status_detach_dir= in .ant/config is named and not read (review B r4); the
+# default directory reached through a link (other than into the same place in
+# another checkout of this repository) is not read, and a job whose files git
+# tracks is a clone's, not a job (review B r5).
 # A status_stage_cmd= in .ant/config is named and not run. Set it per
 # repository (git config, not --global): a relative path in a global value
 # would run each clone's own script. git's own residual stays git's: an
@@ -94,14 +97,14 @@ abs() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$ROOT" "$1" 
 # checkout is read from a linked worktree), never through a link that leads
 # out of them: a committed .ant/queue.md -> ~/.aws/credentials, or an owner
 # file -> ~/.git-credentials, is named and not read (review B r2). DETACH_DIR
-# comes from your environment, ant.detachDir from your git config: yours.
+# comes from your environment: yours.
 wroots=()
 while IFS= read -r w; do
   w="$(cd -P "$w" 2>/dev/null && pwd -P)" && wroots+=("$w")
 done < <(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
 wroots+=("$(cd -P "$ROOT" && pwd -P)")
 roots=("${wroots[@]}")
-udd="${DETACH_DIR:-$(git config --get ant.detachdir 2>/dev/null)}"
+udd="${DETACH_DIR:-}"
 if [ -n "$udd" ]; then w="$(cd -P "$(abs "$udd")" 2>/dev/null && pwd -P)" && roots+=("$w"); fi
 under() { local r; for r in "${roots[@]}"; do case "$1/" in "$r"/*) return 0 ;; esac; done; return 1; }
 safe_dir() { local d; d="$(cd -P "$1" 2>/dev/null && pwd -P)" && under "$d"; }
@@ -121,6 +124,16 @@ tracked() {
   git -c core.fsmonitor=false --literal-pathspecs -C "$w" ls-files --error-unmatch -- "${p#"$w"/}" >/dev/null 2>&1
   case $? in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
 }
+# The checkout (git worktree list, longest match) holding a resolved path.
+top_of() { local r w=""; for r in "${wroots[@]}"; do case "$1/" in "$r"/*) [ "${#r}" -le "${#w}" ] || w="$r" ;; esac; done; [ -n "$w" ] && printf '%s\n' "$w"; }
+# The default detach directory: reached through no link, or through one into
+# the same place in another checkout of this repository (a shared .ant/work).
+dd_ok() {
+  local p r rel; p="$(cd -P "$1" 2>/dev/null && pwd -P)" || return 0
+  rel="${1#"$ROOT"/}"; [ "$rel" != "$1" ] || return 0
+  for r in "${wroots[@]}"; do [ "$p" = "$r/$rel" ] && return 0; done
+  return 1
+}
 is_path() { [ "$(cd -P "$(dirname "$1")" 2>/dev/null && pwd -P)/$(basename "$1")" = "$(cd -P "$ROOT" && pwd -P)/$2" ]; }
 
 main() {
@@ -131,14 +144,16 @@ dd="$udd"
 [ -n "$dd" ] || dd="$(logs_dir)/detach"
 dd="$(abs "$dd")"
 [ -z "$(conf status_detach_dir)" ] ||
-  echo "none   jobs -- status_detach_dir= in .ant/config is not read: the detach directory is yours (DETACH_DIR, or git config ant.detachDir '<dir>')"
+  echo "none   jobs -- status_detach_dir= in .ant/config is not read: jobs are read where scripts/detach.sh writes them (DETACH_DIR, else <logs_dir>/detach)"
+ddbad=""
+[ -n "$udd" ] || dd_ok "$dd" || ddbad=1
 
 # ---- claims
 claims="$(conf status_claims)"
 found=0
 pats=()
 if [ -n "$claims" ]; then set -f; for pat in $claims; do pats+=("$(abs "$pat")"); done; set +f
-else pats=("$dd/*.d"); fi
+elif [ -z "$ddbad" ]; then pats=("$dd/*.d"); fi
 for pat in "${pats[@]}"; do
   # compgen -G: the glob expands, a path with a space stays one path.
   while IFS= read -r c; do
@@ -156,16 +171,26 @@ done
 [ "$found" = 1 ] || echo "none   claims -- no claim directory held (${claims:-${dd#"$ROOT"/}/*.d}; status_claims= sets where)"
 
 # ---- detached jobs: files only, never ps or pgrep (they match their own command line)
-if [ -d "$dd" ] && ! safe_dir "$dd"; then
+if [ -n "$ddbad" ]; then
+  echo "none   jobs -- $(printf '%s' "${dd#"$ROOT"/}" | clean) not read: reached through a link (DETACH_DIR names a directory of yours)"
+elif [ -d "$dd" ] && ! safe_dir "$dd"; then
   echo "none   jobs -- $(printf '%s' "${dd#"$ROOT"/}" | clean) $NOTREAD"
 elif [ -d "$dd" ]; then
   names="$(cd "$dd" && for f in *.pid *.rc *.log; do [ -e "$f" ] && echo "${f%.*}"; done | sort -u)"
+  # Job files git tracks were committed, not written by a job (review B r5).
+  rdd="$(cd -P "$dd" && pwd -P)"; tj=""
+  if w="$(top_of "$rdd")"; then
+    tj="$(git -c core.fsmonitor=false --literal-pathspecs -C "$w" ls-files -- "${rdd#"$w"/}" 2>/dev/null | sed 's|.*/||')"
+  fi
   njob=0
   for n in $names; do
     [[ "$n" =~ ^[A-Za-z0-9_-]+$ ]] || continue
     p="$dd/$n.pid" r="$dd/$n.rc" l="$dd/$n.log"
     if [ -L "$p" ] || [ -L "$r" ] || [ -L "$l" ]; then
       echo "job    unread $n -- a link among its files: $NOTREAD"; njob=1; continue
+    fi
+    if [ -n "$tj" ] && grep -qxF -e "$n.pid" -e "$n.rc" -e "$n.log" <<<"$tj"; then
+      echo "job    unread $n -- its files are in git: a clone's, not a job's"; njob=1; continue
     fi
     if [ -f "$r" ]; then
       a=$((now - $(mtime "$r")))
@@ -189,7 +214,7 @@ elif [ -d "$dd" ]; then
   done
   [ "$njob" = 1 ] || echo "none   jobs -- nothing ran in ${dd#"$ROOT"/} in the last ${since}h"
 else
-  echo "none   jobs -- no detach directory (${dd#"$ROOT"/}; scripts/detach.sh writes there, DETACH_DIR or git config ant.detachDir moves it)"
+  echo "none   jobs -- no detach directory (${dd#"$ROOT"/}; scripts/detach.sh writes there, DETACH_DIR moves it)"
 fi
 
 # ---- the queue

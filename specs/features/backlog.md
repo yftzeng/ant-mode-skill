@@ -88,7 +88,7 @@ Feature: backlog
 ```
 
 ## Must NOT
-- @N-backlog-001 no ant backlog subcommand writes the backlog or any other file in the repo; the one command any of them runs is deployed_sha_cmd=, by check, as ant stale runs it
+- @N-backlog-001 no ant backlog subcommand writes the backlog or any other file in the repo, nor fetches anything (in a partial clone, a cited id the clone lacks is not fetched: GIT_NO_LAZY_FETCH); the one command any of them runs is deployed_sha_cmd=, by check, as ant stale runs it
 - @N-backlog-002 a scan that read nothing never prints the words of a clean result: a configured backlog that is missing, a ranking block that is gone, unreadable citations each fail
 
 ## Revisions
@@ -97,3 +97,4 @@ Feature: backlog
 - 2026-12-01 · ~S-backlog-004 ~S-backlog-005 ~S-backlog-008 ~S-backlog-010 · decision: none -- review round 2 (opus security lens, sonnet): a summary whose per-priority counts did not read passed on its total; a backlog= or a committed link could make ant backlog print any file of the user's; a line with a deploy record and a later "not deployed" lost its record; the whole-value ETA rule refused real ranges and still took "2026-12"
 - 2026-12-01 · ~S-backlog-005 ~S-backlog-010 · decision: none -- review round 3 (opus security lens, sonnet): inside the repository was not enough -- a backlog= naming the user's ignored .env or the git directory's config, or the default path committed as a link to one, printed it, so the file read must be one git tracks; the round-2 ETA rule refused a unit spelt out in full ("20 minutes - 40 minutes") and a range across units ("45 min - 1 h")
 - 2026-12-01 · ~S-backlog-005 · decision: none -- review round 4 (opus security lens): the tracked check ran git in the directory backlog= named, where a committed bare-repository layout ran its own core.fsmonitor; it now runs from the checkout's top with fsmonitor off
+- 2026-12-01 · ~N-backlog-001 · decision: none -- review round 5 (opus security lens): in a partial clone, each cited id the clone lacked made check fetch from the origin (a read command writing objects and waiting on the network); git now runs with GIT_NO_LAZY_FETCH=1

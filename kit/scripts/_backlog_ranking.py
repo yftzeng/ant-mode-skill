@@ -595,6 +595,12 @@ def time_blocked(text: str, today: date, cfg: Config | None = None) -> list[tupl
 # ── the command ─────────────────────────────────────────────────────────────
 
 
+# A command that only reads fetches nothing: in a partial clone, asking git
+# about a cited id it lacks would fetch it from the origin (review B r5). The
+# sibling citation module's git calls inherit this too.
+os.environ["GIT_NO_LAZY_FETCH"] = "1"
+
+
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)
 

@@ -26,7 +26,7 @@ st; rc=$?
 check "nothing to read: one none line per source, exit 0, zero counts" \
   '[ $rc -eq 0 ] && [ "$(grep -c "^none " "$T/out")" -eq 4 ] && last "$T/out" | grep -qxF "ant status: 0 claim(s), 0 running, 0 finished, 0 died, 0 queued"'
 check "each none line names where it looked and the key that moves it" \
-  'grep -q "^none   claims -- .*status_claims=" "$T/out" && grep -q "^none   jobs -- .*git config ant.detachDir" "$T/out" && grep -q "^none   queue -- .*\.ant/queue\.md.*status_queue=" "$T/out" && grep -q "^none   stage -- .*git config ant.stageCmd" "$T/out"'
+  'grep -q "^none   claims -- .*status_claims=" "$T/out" && grep -q "^none   jobs -- .*DETACH_DIR" "$T/out" && ! grep -q "ant.detachDir" "$T/out" && grep -q "^none   queue -- .*\.ant/queue\.md.*status_queue=" "$T/out" && grep -q "^none   stage -- .*git config ant.stageCmd" "$T/out"'
 
 # @S-antchup-001
 D=.ant/work/logs/detach
@@ -65,13 +65,14 @@ mkdir -p "$T/elsewhere"; cp "$D/lint.rc" "$T/elsewhere/other.rc"
 check "DETACH_DIR is where detach.sh writes, so it is where status reads" 'DETACH_DIR="$T/elsewhere" "$ANT" status > "$T/out2" 2>&1 && grep -q "^job    exited 0 other " "$T/out2"'
 mkdir -p jobs2 && cp "$T/elsewhere/other.rc" jobs2/
 git config ant.detachDir jobs2
-check "git config ant.detachDir moves it too" '"$ANT" status > "$T/out3" 2>&1 && grep -q "^job    exited 0 other " "$T/out3" && ! grep -q " lint " "$T/out3"'
+check "only where detach.sh writes is read: DETACH_DIR, else <logs_dir>/detach -- no git config key it does not read (review B r5)" \
+  '"$ANT" status > "$T/out3" 2>&1 && ! grep -q "^job    exited 0 other " "$T/out3" && grep -q " lint " "$T/out3"'
 git config --unset ant.detachDir
 # Where jobs are read is the user's, never a file a clone brings: a job log is
 # untracked by nature, so no tracked rule can fit it (review B r2, r4).
 printf 'status_detach_dir=%s\n' "$T/elsewhere" > .ant/config
 check "a status_detach_dir= in .ant/config is named and not read; the default directory is" \
-  '"$ANT" status > "$T/out3" 2>&1 && grep -q "^none   jobs -- status_detach_dir= in .ant/config is not read: .*git config ant.detachDir" "$T/out3" && ! grep -q " other " "$T/out3" && grep -q " lint " "$T/out3"'
+  '"$ANT" status > "$T/out3" 2>&1 && grep -q "^none   jobs -- status_detach_dir= in .ant/config is not read: .*DETACH_DIR" "$T/out3" && ! grep -q "ant.detachDir" "$T/out3" && ! grep -q " other " "$T/out3" && grep -q " lint " "$T/out3"'
 rm -rf .ant/config jobs2
 
 # @S-antchup-003
@@ -230,6 +231,17 @@ rm -f .ant/config
 check "a pid of 0 or 1 is no job running, and its log is not read" \
   'DETACH_DIR="$R/log" "$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^job    died development" "$T/out"'
 rm -rf log
+# The default detach directory committed as a link to the user's own logs, and
+# job files a clone committed, are no jobs (review B r5).
+mkdir -p userlog && printf 'GET /?token=DUMMY-TOKEN-3\n' > userlog/web.log && echo "$JOB" > userlog/web.pid
+mv "$D" "$T/dsave" && ln -s ../../../userlog "$D"
+check "the default detach directory reached through a link is named and not read" \
+  '"$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^none   jobs -- .* not read: reached through a link" "$T/out"'
+rm "$D" && mv "$T/dsave" "$D" && rm -rf userlog
+echo "$JOB" > "$D/fake.pid" && printf 'deploy: FICTION done\n' > "$D/fake.log" && git add -f "$D/fake.pid" "$D/fake.log"
+check "a job whose files git tracks is a clone's, not a job: named, never running" \
+  '"$ANT" status > "$T/out" 2>&1 && ! grep -q FICTION "$T/out" && grep -q "^job    unread fake -- its files are in git" "$T/out"'
+git rm -q --cached "$D/fake.pid" "$D/fake.log" && rm -f "$D/fake.pid" "$D/fake.log"
 rm -f .ant/config .ant/lk .env; git config --unset remote.origin.url
 # @N-antchup-002
 snap() { find . -path ./.git -prune -o -print | sort | while IFS= read -r f; do [ -f "$f" ] && cksum "$f" || echo "$f"; done; }

@@ -204,6 +204,16 @@ mkdir -p "$T/trk3/.ant" "$T/trk3/tools/objects" "$T/trk3/tools/refs/heads" && (c
 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository GIT_CONFIG_VALUE_0=all python3 "$KIT/_backlog_ranking.py" --root "$T/trk3" facts > "$T/s4l" 2>&1; rc=$?
 check "a backlog= in a directory laid out as a bare repository runs nothing from it, and is read when tracked" \
   '[ ! -e "$T/fsm-ran" ] && [ $rc -eq 0 ] && grep -q "1 open" "$T/s4l"'
+# A partial clone: a cited id the clone lacks is not fetched from the origin
+# by a command that only reads (review B r5).
+mkdir -p "$T/po/docs" && (cd "$T/po" && git init -q . && git config uploadpack.allowfilter true &&
+  git config user.email t@example.invalid && git config user.name t && head -c 4000 /dev/urandom > blob.bin && git add blob.bin && git commit -qm b &&
+  git rev-parse HEAD:blob.bin > "$T/po.blob" && git rm -q blob.bin &&
+  printf -- '- `P2` **x** -- see `%s`\n' "$(cat "$T/po.blob")" > docs/backlog.md && git add -A && git commit -qm bl)
+git clone -q --filter=blob:none "file://$T/po" "$T/pc" 2>/dev/null
+python3 "$KIT/_backlog_ranking.py" --root "$T/pc" check > "$T/s4m" 2>&1
+check "check in a partial clone fetches nothing: a cited blob it lacks stays missing" \
+  '! GIT_NO_LAZY_FETCH=1 git -C "$T/pc" cat-file -e "$(cat "$T/po.blob")" 2>/dev/null'
 
 # @S-backlog-005
 mkdir -p notes

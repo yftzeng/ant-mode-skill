@@ -13,10 +13,11 @@ Feature: antchup
 
   @S-antchup-002
   Scenario: detached jobs, from their files
-    Given scripts/detach.sh's files in the detach directory ($DETACH_DIR, else the user's git config ant.detachDir, else <logs_dir>/detach)
+    Given scripts/detach.sh's files in the detach directory, where detach.sh writes them ($DETACH_DIR, else <logs_dir>/detach)
     Then  a .rc file is "job exited <its content> <name> <age> ago"; a .pid whose process is alive and no .rc is "job running <name> <age> -- now: <the log's last line>"; a .pid whose process is gone and no .rc is "job died"; a log alone is "job unstarted"
     And   a finished job older than --since hours (default 24) is left out; a running or died one never is
     And   a pid of 0 or 1 is no job's (kill -0 0 signals our own process group): the job reads died and its log is not read
+    And   the default directory reached through a link (other than into the same place in another checkout of this repository) is named "not read: reached through a link", and a job whose files git tracks is "job unread <name> -- its files are in git", never running
 
   @S-antchup-003
   Scenario: the queue in its order
@@ -45,7 +46,7 @@ Feature: antchup
     Then  each is named "not read: a link, or outside this repository's checkouts" and nothing of its target is printed
     And   a claim directory in another checkout of the same repository (git worktree list) is read, and DETACH_DIR from the environment is the user's own
     And   a link out reached through a linked parent directory is judged by where it resolves; and status_queue= naming a file inside the checkout that git does not track (the user's ignored .env, the git directory's config) is named "not read: status_queue= names a file git does not track" -- a tracked file, or the default .ant/queue.md, is read; git is never started in a directory the key names (a committed bare-repository layout there runs nothing)
-    And   a status_detach_dir= in .ant/config is named "not read" and the default directory is read: where jobs are read is the user's (DETACH_DIR, git config ant.detachDir), since a job log is untracked by nature
+    And   a status_detach_dir= in .ant/config is named "not read" and the default directory is read: jobs are read only where scripts/detach.sh writes them (DETACH_DIR, else <logs_dir>/detach), since a job log is untracked by nature
 
   @S-antchup-005
   Scenario: a repo with none of the sources
@@ -64,3 +65,4 @@ Feature: antchup
 - 2026-12-01 · ~S-antchup-004 ~S-antchup-006 +S-antchup-007 · decision: none -- review round 2 (opus security lens, sonnet): a clone could still choose which of the user's files "done?" printed (a committed queue or owner file linked to a credentials file); the filter could be beaten by nesting and by stderr; a TERM-ignoring command or a child holding the pipe outlived the bound; a command's own exit 124 read as a timeout
 - 2026-12-01 · ~S-antchup-004 ~S-antchup-006 ~S-antchup-007 · decision: none -- review round 3 (opus security lens, sonnet): inside a checkout was not enough -- status_queue= naming the user's ignored .env or .git/config printed it, so a key-named queue must be a file git tracks; a streaming stage command filled the temp file until the bound; ant hotfix status stripped C0 only; glibc's iconv -c kept over-range forms carrying a 0x9b byte
 - 2026-12-01 · ~S-antchup-002 ~S-antchup-004 ~S-antchup-007 · decision: none -- review round 4 (opus security lens, sonnet): the tracked check ran git in the directory the key named, where a committed bare-repository layout ran its own core.fsmonitor; the 8 KB ulimit bounded every file the stage command wrote, so git status left index.lock and a fetch failed -- now a pipe closes after 8 KB of output; status_detach_dir= let a clone point at the user's ignored logs, and a pid of 0 read as running -- the detach directory now comes from DETACH_DIR or git config ant.detachDir only
+- 2026-12-01 · ~S-antchup-002 ~S-antchup-007 · decision: none -- review round 5 (opus security lens, sonnet): the default detach directory committed as a link to the user's own logs, with a live pid, printed a log line; a clone's committed job files read as a running job; git config ant.detachDir was a key scripts/detach.sh never reads -- dropped: jobs are read where detach.sh writes them

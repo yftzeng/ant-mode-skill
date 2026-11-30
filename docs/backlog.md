@@ -2,7 +2,7 @@
 
 Not done yet. An entry is a shape seen once, not a fact: check it is still true before working on it, and delete it in the change that lands it. Ranked with `ant backlog` (`skills/ant-mode/references/backlog.md`); this file uses the generic layout, so no `backlog*` key is set.
 
-Open items: 42 -- `P0` 0 / `P1` 0 / `P2` 11 / `P3` 31 / `P4` 0
+Open items: 43 -- `P0` 0 / `P1` 0 / `P2` 11 / `P3` 32 / `P4` 0
 
 ## Evidence: the base and the tier floor
 
@@ -56,4 +56,5 @@ Open items: 42 -- `P0` 0 / `P1` 0 / `P2` 11 / `P3` 31 / `P4` 0
 - `P3` **a tracked file filled in place** -- `status_queue=` and `backlog=` may name any file git tracks, so a tracked file the user edited to hold a secret (a committed config template filled in place) is still read; and a tree with no git of its own inside another repository is held to the rule (it fails closed). Fix, if it matters: read a key-named file only when it matches the committed blob, or take the path from the user's git config.
 - `P3` **what the output filter keeps** -- with no iconv a lone 8-bit CSI byte survives; U+00AD, U+180E, U+206A-206F, U+FFF9-FFFB and the variation selectors (U+FE00-FE0F, U+E0100-E01EF, which can carry hidden text) pass. The variation selectors are in emoji, so dropping them needs care; the zero-width joiner is dropped, which splits an emoji sequence into its parts.
 - `P3` **the ETA test's edges** -- `render_timeline.is_range` takes seconds on thousands of digits (a model-written value, so self-impact), and takes a date written with unit words on both sides ("2026年12月-01日") as a range. Bound the number runs; refuse a year-month-day word pattern.
-- `P3` **a clone's own job files** -- the default detach directory is `<logs_dir>/detach`, and `logs_dir=` is a repo key, so a clone can commit a `.pid` holding a live pid (as root, pid 2 always is) beside its own `.log`: "done?" then shows a running job that does not exist, with the clone's text as its last line (its own text, filtered; no file of the user's). Fix: a job whose files git tracks is no job.
+- `P3` **bounded_first's edges** -- where TMPDIR is not writable or has no FIFO support it exits 2 before running the command, which reads as "printed nothing" or "not a commit id"; with bash older than 5.0 (no EPOCHREALTIME) and a 1 s bound, a command's own exit 124 can still read as a timeout across a second boundary; a relative DETACH_DIR is read against the repo root by `ant status` and against the working directory by `scripts/detach.sh`; GIT_NO_LAZY_FETCH needs a git that honours it (older ones still fetch in a partial clone).
+- `P3` **the queue has no line bound** -- a committed queue of 100k lines holds "done?" for minutes (one filter process per line). Bound the lines read.
