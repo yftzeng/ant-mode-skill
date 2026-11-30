@@ -80,7 +80,9 @@ L10N = {
               "eta": "预计 {e} 全部完成", "join": "、"},
 }
 #: A range or "unknown": two numbers joined by -, –, ~ or "to".
-RANGE = re.compile(r"\d+(?:\.\d+)?\s*\S*\s*(?:-|–|~|to)\s*\d+(?:\.\d+)?|^(?:unknown|未知)$", re.I)
+# The whole value: "20-40 min", "1-2 h", "1 h - 2 h", "unknown" -- not a date
+# such as "2026-12-01", which a search would find a "range" inside.
+RANGE = re.compile(r"^\s*(?:\d+(?:\.\d+)?\s*[^\d\s-]*\s*(?:-|–|~|to)\s*\d+(?:\.\d+)?\s*[^\d\s-]*|unknown|未知)\s*$", re.I)
 
 
 def hours_text(h: int, lang: str = "en") -> str:
@@ -106,10 +108,16 @@ def clip(s: str, w: int) -> str:
 
 def check(rows: list[dict], plan: dict) -> list[str]:
     bad: list[str] = []
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        return ["rows.json is a list of objects ({\"n\": ..., \"item\": ...})"]
+    if not isinstance(plan, dict) or not all(isinstance(m, dict) for m in plan.get("milestones") or []):
+        return ["plan.json is an object whose milestones are objects"]
     sched = plan.get("kind") == "schedule"
     if plan.get("kind") not in (None, "backlog", "schedule"):
         bad.append(f"kind is backlog or schedule, got {plan.get('kind')!r}")
     ns = [str(r.get("n")) for r in rows]
+    for n in sorted({n for n in ns if ns.count(n) > 1}):
+        bad.append(f"row {n} is in rows.json {ns.count(n)} times: each row once, by its own n")
     placed = [str(n) for m in plan.get("milestones", []) for n in m.get("items", [])]
     for n in ns:
         if placed.count(n) != 1:

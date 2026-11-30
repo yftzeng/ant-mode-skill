@@ -29,6 +29,8 @@ Feature: backlog
     Given backlog_tables= is set and the backlog has neither the summary nor any of those tables, or one configured table is missing
     Then  check names it as drift
     And   with no table configured and no summary line, the counts print with a notice that nothing cross-checks them, and that is not a failure
+    And   a summary line backlog_summary_re= is set for (even to its default) that matches nothing is drift, and so is a configured top or bands table with open entries whose rows do not read (an extra column, another row shape): rows that were not read never agree
+    And   a check that read only the tables never says the summary matched
 
   @S-backlog-005
   Scenario: a repo's own layout is keys, not code
@@ -41,6 +43,7 @@ Feature: backlog
     Given an open entry with the clock mark whose latest ISO date anywhere in the entry is after today
     Then  ant backlog show lists it under TIME-GATED with that date and the line it is on
     And   an entry whose date has passed, an entry with a future date but no clock mark, and a closed entry are not listed
+    And   a date that does not exist ("2026-02-30") is no date: it gates nothing and stops nothing
 
   @S-backlog-007
   Scenario: a cited commit HEAD cannot reach
@@ -56,6 +59,8 @@ Feature: backlog
     When  ant backlog check runs with --deployed <sha>, or with deployed_sha_cmd= set, or with deploys recorded in the file ("deployed `<sha>`")
     Then  a line whose every named commit is an ancestor of a base is listed as stale with the base it was judged against, as a warning that does not fail the check
     And   a line with a commit not yet deployed, a quoted "not deployed", and a line between two entries are not listed; a claim that names no commit is listed apart as one git cannot judge
+    And   a line that says "not deployed", "not yet deployed" or "never deployed" records no deploy, whatever commit it names; a deploy record whose commit is not 7-40 hex is ignored
+    And   deployed_sha_cmd= runs bounded to 20 s, and the output says which commit it gave, or that it did not finish
 
   @S-backlog-009
   Scenario: the table is drawn by display width
@@ -70,7 +75,8 @@ Feature: backlog
     When  ant backlog timeline runs
     Then  each milestone is one line with its glyph (● done, ◐ ready, ○ waiting) and its hours or "waits on <who>", each row appears under exactly one milestone with its size, the first line gives the hours left and the next milestone, and the last line is the Fastest ordering
     And   a row missing or placed twice, a waiting milestone that names no one, a ready one that names someone, or a missing Fastest line is refused with exit 1
-    And   a plan of kind schedule needs no Fastest and no sizes, and refuses an ETA that is a single number instead of a range
+    And   a plan of kind schedule needs no Fastest and no sizes, and refuses an ETA that is not, as a whole, a range or "unknown" (a single number, a date)
+    And   two rows with the same n, or rows or a plan that are not objects, are refused with exit 1, not a traceback
 
   @S-backlog-011
   Scenario: the counter ships in the kit
@@ -79,8 +85,9 @@ Feature: backlog
 ```
 
 ## Must NOT
-- @N-backlog-001 no ant backlog subcommand writes the backlog or any other file in the repo
+- @N-backlog-001 no ant backlog subcommand writes the backlog or any other file in the repo; the one command any of them runs is deployed_sha_cmd=, by check, as ant stale runs it
 - @N-backlog-002 a scan that read nothing never prints the words of a clean result: a configured backlog that is missing, a ranking block that is gone, unreadable citations each fail
 
 ## Revisions
 - 2026-11-30 · created · +S-backlog-001..011 +N-backlog-001..002 · decision: none -- the backlog method and its counter lived in one repo's own skill and scripts; moved into ant-mode as a reference, a command and a kit file, with every repo-specific word a key in .ant/config
+- 2026-12-01 · ~S-backlog-004 ~S-backlog-006 ~S-backlog-008 ~S-backlog-010 ~N-backlog-001 · decision: none -- review round 1 (sonnet, opus security lens): a configured summary line that was gone, and top or bands rows that did not read, passed check, and a tables-only check said "the summary and tables match"; "never deployed `<sha>`" counted as a deploy record; a date that does not exist stopped show with a traceback; a duplicate row and a date-shaped ETA passed the timeline; deployed_sha_cmd ran unbounded and unnamed

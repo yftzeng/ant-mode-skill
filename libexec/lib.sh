@@ -619,3 +619,14 @@ gauntlet_hash() {
 # Read by the subcommands that source this file.
 # shellcheck disable=SC2034
 NAME_ERE='^[a-z0-9][a-z0-9-]*$'
+
+# A command a repo or a user configured, under a time limit: timeout(1) or
+# gtimeout (GNU coreutils; both stop the command's whole process group), else
+# unbounded -- the caller says so (have_bound). rc 124 = out of time.
+have_bound() { command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; }
+bounded() {  # <seconds> <command...>
+  local s="$1"; shift
+  if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$s" "$@"
+  else "$@"; fi
+}

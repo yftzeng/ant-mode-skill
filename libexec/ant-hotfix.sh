@@ -64,10 +64,11 @@ case "$cmd" in
     ;;
   status)
     n=0
-    while IFS=$'\t' read -r sha started reason _ state; do
-      [ "$state" = open ] || continue
+    # Not IFS=tab: a tab is IFS whitespace, so read would merge the empty
+    # "skipped" field of a row started with no --skipped and lose its state.
+    while IFS=$'\037' read -r sha started reason; do
       n=$((n + 1)); echo "  ${sha:0:7} open since $started: $reason"
-    done < <(cat "$L" 2>/dev/null)
+    done < <(awk -F'\t' -v OFS='\037' '$5 == "open" { print $1, $2, $3 }' "$L" 2>/dev/null)
     echo "ant hotfix: $n open"
     ;;
   *) echo "usage: ant hotfix start \"<reason>\" [--skipped \"<checks>\"] | clear <sha> | status" >&2; exit 2 ;;

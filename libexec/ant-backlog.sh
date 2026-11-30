@@ -5,8 +5,9 @@
 # ant backlog check [--deployed <sha>]                    drift, dangling commit citations, stale "not deployed"
 # ant backlog config                                      every backlog key, set or default
 #
-# Read-only, all of it: nothing here writes the backlog or any other file in
-# the repo. Ranking is judgment (skills/ant-mode/references/backlog.md); the
+# No subcommand writes the backlog or any other file. check runs one command:
+# deployed_sha_cmd= from .ant/config, as ant stale does, bounded to 20 s
+# (ANT_BOUND_SECONDS=<n> changes it), and says that it ran. Ranking is judgment (skills/ant-mode/references/backlog.md); the
 # numbers are not -- they come from the kit's scripts/_backlog_ranking.py,
 # never from counting by hand, and the table and timeline are drawn by
 # libexec/render_table.py and render_timeline.py, which count display columns
@@ -73,7 +74,7 @@ rank() { python3 "$RANK" --root "$ROOT" --name "ant backlog${1:+ $1}" "${@:2}"; 
 
 # --lang from the argument, else backlog_lang=, else en.
 lang_args() {
-  local l; l="$(conf backlog_lang)"
+  local l; l="$(conf backlog_lang | tr -d '[:space:]')"
   printf '%s\n' "${l:-en}"
 }
 
@@ -86,10 +87,13 @@ case "$cmd" in
       [ -n "${2:-}" ] || { echo "ant backlog: --deployed needs a commit"; exit 2; }
       dep="$2"; shift 2
     elif [ -n "$(conf deployed_sha_cmd)" ]; then
-      # As ant stale reads it. Not a commit id: said, and judged without it.
-      d="$(bash -c "$(conf deployed_sha_cmd)" 2>/dev/null | head -1 | tr -d '[:space:]')"
-      if [[ "$d" =~ ^[0-9a-f]{7,40}$ ]]; then dep="$d"
-      else echo "  - deployed_sha_cmd printed '${d:0:40}', not a commit id: the deployed state is unknown"; fi
+      # As ant stale reads it, bounded. Not a commit id: said, and judged without it.
+      b="${ANT_BOUND_SECONDS:-20}"; [[ "$b" =~ ^[1-9][0-9]{0,2}$ ]] || b=20
+      d="$(bounded "$b" bash -c "$(conf deployed_sha_cmd)" 2>/dev/null < /dev/null | head -c 4096)"; drc=$?
+      d="$(printf '%s\n' "$d" | head -1 | tr -d '[:space:]')"
+      if [ "$drc" = 124 ]; then echo "  - deployed_sha_cmd did not finish in ${b}s: the deployed state is unknown"
+      elif [[ "$d" =~ ^[0-9a-f]{7,40}$ ]]; then dep="$d"; echo "  - the deployed commit: ${d:0:12}, from deployed_sha_cmd= in .ant/config"
+      else echo "  - deployed_sha_cmd printed '$(printf '%s' "${d:0:40}" | LC_ALL=C tr -cd '[:alnum:] ._/:-')', not a commit id: the deployed state is unknown"; fi
     fi
     [ $# -eq 0 ] || { echo "ant backlog: unknown argument '$1'"; exit 2; }
     rank check check ${dep:+--deployed "$dep"} ;;

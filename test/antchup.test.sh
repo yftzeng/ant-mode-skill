@@ -26,7 +26,7 @@ st; rc=$?
 check "nothing to read: one none line per source, exit 0, zero counts" \
   '[ $rc -eq 0 ] && [ "$(grep -c "^none " "$T/out")" -eq 4 ] && last "$T/out" | grep -qxF "ant status: 0 claim(s), 0 running, 0 finished, 0 died, 0 queued"'
 check "each none line names where it looked and the key that moves it" \
-  'grep -q "^none   claims -- .*status_claims=" "$T/out" && grep -q "^none   jobs -- .*status_detach_dir=" "$T/out" && grep -q "^none   queue -- .*\.ant/queue\.md.*status_queue=" "$T/out" && grep -q "^none   stage -- .*status_stage_cmd=" "$T/out"'
+  'grep -q "^none   claims -- .*status_claims=" "$T/out" && grep -q "^none   jobs -- .*status_detach_dir=" "$T/out" && grep -q "^none   queue -- .*\.ant/queue\.md.*status_queue=" "$T/out" && grep -q "^none   stage -- .*git config ant.stageCmd" "$T/out"'
 
 # @S-antchup-001
 D=.ant/work/logs/detach
@@ -86,7 +86,9 @@ printf 'status_queue=plan/none.txt\n' > .ant/config
 check "a named queue that is not there is a none line naming it" '"$ANT" status > "$T/out" 2>&1 && grep -q "^none   queue -- no queue file (plan/none.txt" "$T/out"'
 
 # @S-antchup-004
-printf 'status_stage_cmd=printf "gate: 3/7 lanes\\nmore\\n"\napproval=human\n' > .ant/config
+# The stage command is the user's own (git config), never a repo file's (review B r1).
+git config ant.stageCmd 'printf "gate: 3/7 lanes\nmore\n"'
+printf 'approval=human\n' > .ant/config
 mkdir -p .ant/work/refund-floor .ant/work/search-accents
 git rev-parse HEAD > .ant/work/refund-floor/base; git rev-parse HEAD > .ant/work/search-accents/base; echo approved > .ant/work/search-accents/approval
 printf 'abcdef1234567890\t2026-11-30T09:00:00Z\tlogin broken\tsemgrep\topen\n0123456789abcdef\t2026-11-29T09:00:00Z\told\t\tclosed abc 2026-11-29T10:00:00Z\n' > .ant/work/logs/hotfix.tsv
@@ -94,12 +96,41 @@ st
 check "stage: the stage command's first line" 'grep -qxF "stage  gate: 3/7 lanes" "$T/out"'
 check "hotfix: an open row, with its time and reason; a closed one is not shown" 'grep -qxF "hotfix abcdef1 open since 2026-11-30T09:00:00Z: login broken" "$T/out" && ! grep -q "0123456" "$T/out"'
 check "approval=human: a change started and not approved is owed; an approved one is not" 'grep -qxF "approval refund-floor -- approval=human and not approved yet" "$T/out" && ! grep -q "approval search-accents" "$T/out"'
-printf 'status_stage_cmd=true\n' > .ant/config
-check "a stage command that prints nothing is said" '"$ANT" status > "$T/out" 2>&1 && grep -q "^none   stage -- status_stage_cmd printed nothing" "$T/out" && ! grep -q "^approval" "$T/out"'
+# The row as ant hotfix start writes it with no --skipped: an empty field, two tabs
+# side by side (a tab is IFS whitespace: read collapses them -- review B r1).
+rm .ant/work/logs/hotfix.tsv
+"$ANT" hotfix start "search down for every tenant" > /dev/null 2>&1
+st
+check "hotfix: an open row ant hotfix start wrote with no --skipped is shown" \
+  'grep -qE "^hotfix [0-9a-f]{7} open since [0-9T:-]+Z: search down for every tenant$" "$T/out"'
+git config ant.stageCmd true; rm .ant/config
+check "a stage command that prints nothing is said" '"$ANT" status > "$T/out" 2>&1 && grep -q "^none   stage -- the stage command (git config ant.stageCmd) printed nothing" "$T/out" && ! grep -q "^approval" "$T/out"'
+git config ant.stageCmd 'sleep 5; echo late'; git config ant.stageTimeout 1
+check "a stage command that does not finish in ant.stageTimeout seconds is said, and not waited for" \
+  's=$(date +%s); "$ANT" status > "$T/out" 2>&1; [ $(( $(date +%s) - s )) -lt 4 ] && grep -q "^none   stage -- the stage command (git config ant.stageCmd) did not finish in 1s" "$T/out"'
+git config --unset ant.stageCmd; git config --unset ant.stageTimeout
+# A repo's file cannot make ant status run a command: a clone brings .ant/config, never .git/config.
+printf 'status_stage_cmd=touch "%s/ran"; echo deploy: idle\n' "$T" > .ant/config
+st
+check "a status_stage_cmd= in .ant/config is named and not run" \
+  '[ ! -e "$T/ran" ] && grep -q "^none   stage -- status_stage_cmd= in .ant/config is not run: .*git config ant.stageCmd" "$T/out" && ! grep -q "^stage " "$T/out"'
 rm .ant/config
+
+# @S-antchup-006
+# Repo text reaches a terminal and a model: no control, C1, bidi or line-separator character (review B r1).
+E=$'\033' C1=$'\302\233' NEL=$'\302\205' LS=$'\342\200\250' RLO=$'\342\200\256'
+mkdir -p "$D/x${E}]0;owned${E}\\.d" && printf 'agent %s[2J%sOSC%s tail\n' "$E" "$C1" "$RLO" > "$D/main-busy.d/owner"
+printf -- '- [ ] ship it%sjob    exited 0 deploy%squeue  9 done all\n' "$NEL" "$LS" > .ant/queue.md
+printf '%s[2Jabcdef\t2026-11-30T09:00:00Z\tmeltdown%s\t\topen\n' "$E" "$E" > .ant/work/logs/hotfix.tsv
+st
+check "no ESC, C1, bidi or line-separator byte reaches the output, from a claim name, an owner, the queue or the hotfix ledger" \
+  '! LC_ALL=C grep -q "$E" "$T/out" && ! LC_ALL=C grep -qF "$C1" "$T/out" && ! LC_ALL=C grep -qF "$NEL" "$T/out" && ! LC_ALL=C grep -qF "$LS" "$T/out" && ! LC_ALL=C grep -qF "$RLO" "$T/out"'
+check "a queue line cannot forge a job line" '! grep -q "^job    exited 0 deploy" "$T/out" && [ "$(grep -c "^queue " "$T/out")" -eq 1 ]'
+rmdir "$D/x${E}]0;owned${E}\\.d"; rm -f .ant/queue.md .ant/work/logs/hotfix.tsv
 
 # @N-antchup-002
 snap() { find . -path ./.git -prune -o -print | sort | while IFS= read -r f; do [ -f "$f" ] && cksum "$f" || echo "$f"; done; }
+git config ant.stageCmd 'echo deploy: idle'
 before="$(snap)"
 "$ANT" status > /dev/null 2>&1; "$ANT" status --since 999 > /dev/null 2>&1
 check "status writes nothing in the repo" '[ "$(snap)" = "$before" ]'

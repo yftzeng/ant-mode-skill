@@ -25,9 +25,16 @@ Feature: antchup
 
   @S-antchup-004
   Scenario: the deploy stage and what a person owes
-    Given status_stage_cmd= prints the deploy chain's stage, an open row in the hotfix ledger, and with approval=human a change started and not approved
+    Given the user's own git config ant.stageCmd prints the deploy chain's stage, an open row in the hotfix ledger (with or without --skipped), and with approval=human a change started and not approved
     Then  it prints "stage <first line>", "hotfix <short sha> open since <time>: <reason>" and "approval <change> -- approval=human and not approved yet"
-    And   a stage command that prints nothing is said, and no stage command is "none   stage -- ..."
+    And   a stage command that prints nothing, or does not finish in ant.stageTimeout seconds (default 20), is said, and no stage command is "none   stage -- ..."
+    And   a status_stage_cmd= in .ant/config is named and never run: a clone brings .ant/config, never .git/config, and this runs on "done?"
+
+  @S-antchup-006
+  Scenario: repo text is printed safe for a terminal and a model
+    Given a claim directory's name, an owner file, a queue line or a hotfix row carrying ESC sequences, C1 controls, bidi controls or a line separator
+    When  ant status runs
+    Then  none of those characters reaches the output, every fact stays one line, and a queue line cannot print as a job line
 
   @S-antchup-005
   Scenario: a repo with none of the sources
@@ -38,7 +45,8 @@ Feature: antchup
 
 ## Must NOT
 - @N-antchup-001 a job is never reported exited or finished without its .rc file, and never as running from anything but its pid file's process being alive
-- @N-antchup-002 ant status changes nothing: no file in the repo is written and no process is signalled (a running job is still running after it)
+- @N-antchup-002 ant status changes nothing: no file in the repo is written and no process is signalled (a running job is still running after it); the one command it runs is the user's own stage command
 
 ## Revisions
 - 2026-11-30 · created · +S-antchup-001..005 +N-antchup-001..002 · decision: none -- the catch-up skill needs facts from files rather than memory; no feature gathered claims, detached jobs, the queue and the deploy stage in one read-only place
+- 2026-12-01 · ~S-antchup-004 +S-antchup-006 ~N-antchup-002 · decision: none -- review round 1 (sonnet, opus security lens): an open hotfix started with no --skipped was never shown (read with IFS=tab merged the empty field); the stage command came from .ant/config, so a cloned repo's file ran a command when the user said "done?" -- it now comes from the user's git config only, as usage_notify_cmd comes from the user's file only; repo text reached the terminal with ESC, C1 and bidi characters

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ant status [--since <hours>] -- the facts a catch-up reply is built from, one per line.
 #
-# Read-only: it reads files and runs status_stage_cmd=, nothing else; it never
-# signals a process (a pid is tested with kill -0, which sends nothing). It
+# It writes nothing and signals nothing (a pid is tested with kill -0, which
+# sends nothing); the one command it runs is your own stage command (below). It
 # exists because "done" said from memory is how a job that died gets reported
 # as finished: every line here comes from a file or a command run now.
 #
@@ -12,7 +12,7 @@
 #   job    died <name> -- no exit status (killed?)  (.pid, process gone, no .rc)
 #   job    unstarted <name> -- a log, no pid: its launcher failed
 #   queue  <n> done|open|waits <text>              in file order; "waits: <who>" in the line
-#   stage  <line>                                   status_stage_cmd='s first line
+#   stage  <line>                                   the stage command's first line
 #   hotfix <short sha> open since <time>: <reason>  (ant hotfix: owes a full gate)
 #   approval <change> -- approval=human and not approved yet
 #   none   <source> -- <what is missing, and the key that sets it>
@@ -30,7 +30,16 @@
 #   status_detach_dir=  where detach.sh writes (default: $DETACH_DIR, else <logs_dir>/detach)
 #   status_queue=       the queue, one item per line in order; "- [x]" is done,
 #                       "waits: <who>" names what it waits on (default .ant/queue.md)
-#   status_stage_cmd=   prints the deploy chain's current stage (default: none)
+# The deploy chain's stage comes from a command, and a command a session runs
+# on "done?" must not come from a file a clone brings: so it is read from
+# your own git config, which no clone carries, never from .ant/config:
+#   git config ant.stageCmd '<command>'    prints the stage; run from the repo
+#                                          root, bounded (ant.stageTimeout=
+#                                          seconds, default 20, when timeout(1)
+#                                          or gtimeout is here)
+# A status_stage_cmd= in .ant/config is named and not run.
+# Every line is printed through a filter: no control character, no C1 control,
+# no bidi, zero-width or line-separator character reaches the terminal.
 # Exit 0, or 2 on a usage error.
 set -uo pipefail
 # shellcheck source=./lib.sh
@@ -55,10 +64,29 @@ age() {  # <seconds>
   elif [ "$s" -lt 172800 ]; then echo "$((s / 3600))h"
   else echo "$((s / 86400))d"; fi
 }
-# One line of the repo's own text, safe to print: no control characters, bounded.
-clean() { LC_ALL=C tr -d '\000-\010\013-\037\177' | tr '\r\n\t' '   ' | sed 's/[[:space:]]*$//' | cut -c1-"${1:-200}"; }
+# What a line may not carry to a terminal or to the model reading it: control
+# characters (ESC: cursor moves, OSC 52 clipboard writes), C1 controls
+# (U+0080-009F, such as the 8-bit CSI U+009B), and characters that reorder,
+# hide or break the line -- bidi controls (U+061C, U+200E-200F, U+202A-202E,
+# U+2066-2069), zero-width ones (U+200B-200D, U+FEFF), the line and paragraph
+# separators (U+2028-2029). The set ant evidence's cell() strips, as UTF-8 bytes.
+strip_unsafe() {
+  LC_ALL=C tr -d '\000-\011\013-\037\177' |
+    LC_ALL=C sed -e $'s/\xc2[\x80-\x9f]//g' -e $'s/\xd8\x9c//g' -e $'s/\xe2\x80[\x8b-\x8f]//g' \
+      -e $'s/\xe2\x80[\xa8-\xae]//g' -e $'s/\xe2\x81[\xa6-\xa9]//g' -e $'s/\xef\xbb\xbf//g'
+}
+# One field of the repo's own text: one line, safe, at most n characters (not
+# bytes: a cut never splits a UTF-8 character; "…" marks it).
+clean() {
+  LC_ALL=C tr '\r\n\t' '   ' | strip_unsafe | sed 's/[[:space:]]*$//' |
+    LC_ALL=C awk -v n="${1:-200}" 'BEGIN { for (i = 128; i < 192; i++) cont[sprintf("%c", i)] = 1 }
+      { len = length($0); c = 0
+        for (i = 1; i <= len; i++) if (!(substr($0, i, 1) in cont) && ++c > n) { print substr($0, 1, i - 1) "…"; next }
+        print }'
+}
 abs() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$ROOT" "$1" ;; esac; }
 
+main() {
 nclaim=0 nrun=0 nfin=0 ndied=0 nq=0
 
 # ---- detach dir, the same one detach.sh writes
@@ -80,7 +108,7 @@ for pat in "${pats[@]}"; do
     found=1; nclaim=$((nclaim + 1))
     owner="(no owner file)"
     [ -f "$c/owner" ] && owner="$(head -1 "$c/owner" | clean)"
-    echo "claim  ${c#"$ROOT"/} held $(age $((now - $(mtime "$c")))) by: $owner"
+    echo "claim  $(printf '%s' "${c#"$ROOT"/}" | clean) held $(age $((now - $(mtime "$c")))) by: $owner"
   done < <(compgen -G "$pat" 2>/dev/null | sort)
 done
 [ "$found" = 1 ] || echo "none   claims -- no claim directory held (${claims:-${dd#"$ROOT"/}/*.d}; status_claims= sets where)"
@@ -134,23 +162,31 @@ else
   echo "none   queue -- no queue file ($q; status_queue= sets it)"
 fi
 
-# ---- the deploy chain's stage
-sc="$(conf status_stage_cmd)"
+# ---- the deploy chain's stage: your own git config only (see the header)
+sc="$(git config --get ant.stagecmd 2>/dev/null)"
 if [ -n "$sc" ]; then
-  if command -v timeout >/dev/null 2>&1; then out="$(timeout 20 bash -c "$sc" 2>/dev/null | head -1 | clean)"
-  else out="$(bash -c "$sc" 2>/dev/null | head -1 | clean)"; fi
-  if [ -n "$out" ]; then echo "stage  $out"; else echo "none   stage -- status_stage_cmd printed nothing"; fi
+  tmo="$(git config --get ant.stagetimeout 2>/dev/null)"
+  [[ "$tmo" =~ ^[1-9][0-9]{0,2}$ ]] || tmo=20
+  out="$(bounded "$tmo" bash -c "$sc" 2>/dev/null < /dev/null | head -c 4096)"; rc=$?
+  out="$(printf '%s\n' "$out" | head -1 | clean)"
+  if [ "$rc" = 124 ]; then echo "none   stage -- the stage command (git config ant.stageCmd) did not finish in ${tmo}s"
+  elif [ -n "$out" ]; then echo "stage  $out$(have_bound || echo "  (unbounded: no timeout(1) here)")"
+  else echo "none   stage -- the stage command (git config ant.stageCmd) printed nothing"; fi
+elif [ -n "$(conf status_stage_cmd)" ]; then
+  echo "none   stage -- status_stage_cmd= in .ant/config is not run: a command runs only from your own git config (git config ant.stageCmd '<command>')"
 else
-  echo "none   stage -- no deploy chain (status_stage_cmd= prints its stage)"
+  echo "none   stage -- no deploy chain (git config ant.stageCmd '<command>' prints its stage)"
 fi
 
 # ---- what a person owes: an open hotfix, an approval
 hl="$(logs_abs)/hotfix.tsv"
 if [ -f "$hl" ]; then
-  while IFS=$'\t' read -r sha t reason _skipped st; do
-    [ "$st" = open ] || continue
-    echo "hotfix ${sha:0:7} open since $(printf '%s' "$t" | clean 25): $(printf '%s' "$reason" | clean)"
-  done < "$hl"
+  # awk splits on each tab: read with IFS=tab would merge the empty "skipped"
+  # field of a row started with no --skipped, and lose its status. The unit
+  # separator is not IFS whitespace, so read keeps empty fields.
+  while IFS=$'\037' read -r sha t reason; do
+    echo "hotfix $(printf '%s' "${sha:0:7}" | clean 7) open since $(printf '%s' "$t" | clean 25): $(printf '%s' "$reason" | clean)"
+  done < <(awk -F'\t' -v OFS='\037' '$5 == "open" { print $1, $2, $3 }' "$hl")
 fi
 if [ "$(approval_mode)" = human ] && [ -d .ant/work ]; then
   for d in .ant/work/*/; do
@@ -160,3 +196,5 @@ if [ "$(approval_mode)" = human ] && [ -d .ant/work ]; then
 fi
 
 echo "ant status: $nclaim claim(s), $nrun running, $nfin finished, $ndied died, $nq queued"
+}
+main | strip_unsafe

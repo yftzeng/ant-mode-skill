@@ -114,6 +114,8 @@ def render(rows: list[dict], lang: str = "en") -> str:
     if lang not in LOCALES:
         raise ValueError(f"unknown language {lang!r}: en, zh-TW or zh-CN")
     headers, widths = LOCALES[lang]["headers"], LOCALES[lang]["widths"]
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise ValueError('rows.json is a list of objects ({"n": ..., "item": ...})')
     for i, r in enumerate(rows):
         for k in KEYS:
             hz = markdown_hazards(str(r.get(k, "")))

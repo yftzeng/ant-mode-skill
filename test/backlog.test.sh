@@ -13,6 +13,7 @@ ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 last() { tail -n 1 "$1"; }
+have_timeout() { command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; }
 # A python block prints "ok <name>" / "FAIL <name>" lines; they count here.
 py() {
   local out; out="$(python3 - "$KIT" "$HOME_DIR/libexec" "$@" 2>&1)"
@@ -121,6 +122,18 @@ print(("ok   " if any("no ranking block found" in g for g in got) else "FAIL ") 
 got = R.check("## R1 -- P1 open (0 items)\n\n" + t, C)
 print(("ok   " if any("table R2 is configured" in g for g in got) else "FAIL ") + f"one configured table missing: named ({got})")
 print(("ok   " if R.check(t, R.Config({})) == [] else "FAIL ") + "nothing configured and no summary: no drift")
+# A layout the repo configured that reads nothing is drift, not consistency (review B r1).
+got = R.check(t, R.Config({"backlog_summary_re": r"Open items: (\d+)"}))
+print(("ok   " if any("backlog_summary_re=" in g for g in got) else "FAIL ") + f"a configured summary line that is gone: drift ({got})")
+top = "## R3 -- top 2, **999** of **3**\n\n| Section | Note | P2 | Total |\n|---|---|---|---|\n| s0 | x | 99 | 99 |\n| s1 | y | 7 | 7 |\n\n"
+got = R.check(top + "### s\n\n" + t, R.Config({"backlog_tables": "R3=top:P2"}))
+print(("ok   " if any(g.startswith("table R3: no rows read") for g in got) else "FAIL ") + f"a top table whose rows do not parse: drift ({got})")
+bands = "## R2 -- P2 **3 items**, banded\n\n| Band | Topic | Count |\n|---|---|---|\n| 1 | x | 2 |\n| 2 | y | 2 |\n\n"
+got = R.check(bands + t, R.Config({"backlog_tables": "R2=bands:P2"}))
+print(("ok   " if any(g.startswith("table R2: no band rows read") for g in got) else "FAIL ") + f"a bands table whose rows do not parse: drift ({got})")
+empty = "## R3 -- top 0, 0 of 0\n\n## R2 -- P3 0 items\n\n- `P2` **x** (fixed\n"
+got = R.check(empty, R.Config({"backlog_tables": "R3=top:P3 R2=bands:P3"}))
+print(("ok   " if got == [] else "FAIL ") + f"nothing open: an empty top or bands table is consistent ({got})")
 PY
 printf '# Backlog\n\n- `P1` **a**\n' > "$T/plain.md"
 cp "$B" "$T/keep.md"; cp "$T/plain.md" "$B"
@@ -138,6 +151,13 @@ rm .ant/config; mv "$B" "$T/keep.md"
 check "no backlog at the default path: check is SKIPPED in its last line, exit 0" '[ $rc -eq 0 ] && last "$T/s4d" | grep -qx "ant backlog check: SKIPPED -- no backlog"'
 check "show with no backlog says which key to set, exit 2" '"$ANT" backlog > "$T/s4e" 2>&1; [ $? -eq 2 ] && last "$T/s4e" | grep -q "set backlog= in .ant/config"'
 mv "$T/keep.md" "$B"
+
+printf '%s\n' '# Backlog' '' '## R1 -- P1 open (1 items)' '' '- `P1` **a**' > "$T/tonly.md"
+printf 'backlog_tables=R1=count:P1\n' > "$T/tonly.conf"
+mkdir -p "$T/tonly/.ant" "$T/tonly/docs" && cp "$T/tonly.md" "$T/tonly/docs/backlog.md" && cp "$T/tonly.conf" "$T/tonly/.ant/config"
+python3 "$KIT/_backlog_ranking.py" --root "$T/tonly" check > "$T/s4d" 2>&1; rc=$?
+check "a check that read only the tables never says the summary matched" \
+  '[ $rc -eq 0 ] && grep -q "✓ table R1 match the entries" "$T/s4d" && ! grep -q "summary and" "$T/s4d" && grep -q "no summary line read" "$T/s4d"'
 
 # @S-backlog-005
 mkdir -p notes
@@ -207,6 +227,9 @@ check "time gate: a clock-marked entry whose latest date is ahead is listed with
 check "time gate: a passed date, no clock mark, a closed entry are not listed" '! grep -q "Archive\|Renew\|Done thing" <<<"$(sed -n "/TIME-GATED/,/OPEN/p" "$T/s6")"'
 "$ANT" backlog show --today 2027-01-02 > "$T/s6b" 2>&1
 check "time gate: past its date the entry is back" 'grep -qF "TIME-GATED: 0" "$T/s6b"'
+mkdir -p "$T/bd/docs" && printf '%s\n' '- `P2` **x** -- ⏰ not before 2026-02-30' > "$T/bd/docs/backlog.md"
+check "time gate: a date that does not exist gates nothing and stops nothing" \
+  'python3 "$KIT/_backlog_ranking.py" --root "$T/bd" facts --today 2026-01-01 > "$T/s6c" 2>&1; grep -qF "TIME-GATED: 0" "$T/s6c" && ! grep -q Traceback "$T/s6c"'
 git add -A && git commit -qm two
 
 # @S-backlog-007
@@ -250,12 +273,26 @@ check "markers: a line whose every commit is deployed is a warning, with its bas
 check "markers: half deployed, quoted words, a note between entries are not stale" '! grep -q "Partly\|Quoted\|a note between" <<<"$(sed -n "/still say/,/claim(s) name/p" "$T/s8")"'
 check "markers: a claim that names no commit is listed apart" 'grep -qF "1 \"not deployed\" claim(s) name no commit" "$T/s8" && grep -q "Firewall rule" "$T/s8"'
 printf 'backlog_dangling_baseline=1\ndeployed_sha_cmd=git rev-parse HEAD\n' > .ant/config
-check "markers: deployed_sha_cmd= is the base when --deployed is not given" '"$ANT" backlog check > "$T/s8b" 2>&1 && grep -q "base [0-9a-f]\{12\}, deployed" "$T/s8b"'
+check "markers: deployed_sha_cmd= is the base when --deployed is not given, and the output names it" '"$ANT" backlog check > "$T/s8b" 2>&1 && grep -q "base [0-9a-f]\{12\}, deployed" "$T/s8b" && grep -q "the deployed commit: [0-9a-f]\{12\}, from deployed_sha_cmd=" "$T/s8b"'
+printf 'backlog_dangling_baseline=1\ndeployed_sha_cmd=sleep 30; git rev-parse HEAD\n' > .ant/config
+if have_timeout; then
+  check "markers: a deployed_sha_cmd that does not finish is bounded and said" \
+    's=$(date +%s); ANT_BOUND_SECONDS=1 "$ANT" backlog check > "$T/s8f" 2>&1; [ $(( $(date +%s) - s )) -lt 10 ] && grep -q "deployed_sha_cmd did not finish in 1s" "$T/s8f"'
+fi
 printf 'backlog_dangling_baseline=1\ndeployed_sha_cmd=echo dev\n' > .ant/config
 check "markers: a deployed_sha_cmd that prints no commit id is said" '"$ANT" backlog check > "$T/s8c" 2>&1; grep -q "not a commit id: the deployed state is unknown" "$T/s8c"'
 printf 'backlog_dangling_baseline=1\n' > .ant/config
 printf '\n> deployed `%s` on the night of the release\n' "${A1:0:9}" >> "$B"
 check "markers: a deploy the file records is a base too" '"$ANT" backlog check > "$T/s8d" 2>&1; grep -qF "the 1 deploy(s) the file records" "$T/s8d"'
+py <<'PY2'
+import sys; sys.path.insert(0, sys.argv[1]); import _backlog_ranking as R
+t = "- `P1` **a** -- never deployed `abc1234`\n- `P1` **b** -- not yet deployed `bcd2345`\n> deployed `cde3456` on Monday\n"
+got = R.deployed_shas(t, R.Config({}))
+print(("ok   " if got == ["cde3456"] else "FAIL ") + f"a line that says never / not yet deployed records no deploy ({got})")
+C = R.Config({"backlog_deployed_re": r"shipped (\S+)"})
+got = R.deployed_shas("shipped --help\nshipped abc1234\n", C)
+print(("ok   " if got == ["abc1234"] else "FAIL ") + f"a custom deploy record that is not a commit id is ignored ({got})")
+PY2
 check "markers: --deployed that is not a commit id fails" '! "$ANT" backlog check --deployed HEAD > "$T/s8e" 2>&1 && grep -q "not a commit id" "$T/s8e"'
 rm .ant/config
 
@@ -272,8 +309,8 @@ done
 check "table: the language's headers" 'grep -q " Item " "$T/t-en" && grep -q "項目" "$T/t-zh-TW" && grep -q "项目" "$T/t-zh-CN"'
 printf '[{"n":"1","item":"x","why":"it **never** ran","size":"M","cost":"0"}]' > "$T/md.json"
 check "table: a cell with markdown is refused, naming the row and the construct" '! "$ANT" backlog table "$T/md.json" > "$T/t-md" 2>&1 && grep -q "row 1" "$T/t-md" && grep -q "bold" "$T/t-md"'
-printf 'backlog_lang=zh-TW\n' > .ant/config
-check "table: backlog_lang= picks the language, stdin works" '"$ANT" backlog table - < "$T/rows.json" | grep -q "理由"'
+printf 'backlog_lang=zh-TW  \n' > .ant/config
+check "table: backlog_lang= picks the language (trailing spaces ignored), stdin works" '"$ANT" backlog table - < "$T/rows.json" | grep -q "理由"'
 rm .ant/config
 check "renderer self-tests pass" 'python3 "$HOME_DIR/libexec/render_table.py" --selftest > /dev/null && python3 "$HOME_DIR/libexec/render_timeline.py" --selftest > /dev/null'
 
@@ -308,6 +345,13 @@ printf '{"kind":"schedule","eta":"1-2 h","milestones":[{"id":"now","title":"gate
 check "schedule: no Fastest, no sizes, ETA ranges shown" '[ $rc -eq 0 ] && head -1 "$T/stl" | grep -qF "all done 1-2 h" && grep -q "gate on the batch.*20-40 min" "$T/stl" && ! grep -q Fastest "$T/stl"'
 sed 's/20-40 min/20 min/' "$T/srows.json" > "$T/srows2.json"
 check "schedule: a single-number ETA is refused" '! "$ANT" backlog timeline "$T/srows2.json" "$T/splan.json" > "$T/stl2" 2>&1 && grep -q "not a range" "$T/stl2"'
+sed 's/20-40 min/2026-12-01/' "$T/srows.json" > "$T/srows3.json"
+check "schedule: a date is not a range" '! "$ANT" backlog timeline "$T/srows3.json" "$T/splan.json" > "$T/stl3" 2>&1 && grep -q "not a range" "$T/stl3"'
+python3 -c "import json,sys; r=json.load(open(sys.argv[1])); r.append(dict(r[0], item='a second row 1')); json.dump(r, open(sys.argv[2],'w'))" "$T/srows.json" "$T/srows4.json"
+check "timeline: two rows with the same n are refused" '! "$ANT" backlog timeline "$T/srows4.json" "$T/splan.json" > "$T/stl4" 2>&1 && grep -q "row 1 is in rows.json 2 times" "$T/stl4"'
+printf '["a"]' > "$T/notobj.json"
+check "table and timeline: rows that are not objects are refused, not a traceback" \
+  '! "$ANT" backlog table "$T/notobj.json" > "$T/no1" 2>&1 && ! "$ANT" backlog timeline "$T/notobj.json" "$T/splan.json" > "$T/no2" 2>&1 && grep -q "list of objects" "$T/no1" && grep -q "list of objects" "$T/no2" && ! grep -q Traceback "$T/no1" "$T/no2"'
 
 # @N-backlog-001
 snap() { find . -path ./.git -prune -o -type f -print | sort | xargs cksum; }

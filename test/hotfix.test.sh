@@ -50,6 +50,8 @@ git checkout -q --detach HEAD~1 && git commit -q --no-verify --allow-empty -m si
 SIDE="$(git rev-parse HEAD)"
 "$ANT" hotfix start "side fix" > /dev/null 2>&1
 git checkout -q -
+check "hotfix status: an open row with no --skipped is listed (an empty field is not merged away)" \
+  '"$ANT" hotfix status > "$T/st" 2>&1 && grep -qx "  ${SIDE:0:7} open since [0-9T:-]*Z: side fix" "$T/st" && last "$T/st" | grep -qx "ant hotfix: 2 open"'
 check "hotfix clear: a HEAD that does not contain the hotfix leaves it open" \
   '! "$ANT" hotfix clear "$SIDE" > "$T/c2" 2>&1 && grep -q "does not contain" "$T/c2" && awk -F"\t" -v s="$SIDE" "\$1==s && \$5==\"open\"" "$L" | grep -q .'
 check "hotfix clear: a passing gate on a HEAD that contains it closes it with HEAD and a time" \

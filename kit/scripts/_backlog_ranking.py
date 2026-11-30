@@ -81,7 +81,7 @@ KEYS: list[tuple[str, str, str]] = [
      "the mark of a time-gated entry; its latest ISO date is the gate"),
     ("backlog_deployed_re", r"(?i)(?<!not )\bdeployed `([0-9a-f]{7,40})`",
      "a deploy record in the file: group 1 the commit deployed"),
-    ("backlog_undeployed_re", r"(?i)\b(?:not deployed|undeployed)\b",
+    ("backlog_undeployed_re", r"(?i)\b(?:not (?:yet )?deployed|never deployed|undeployed)\b",
      "a claim that a fix is not deployed yet"),
     ("backlog_quote_re", r'"[^"\n]*"|“[^”\n]*”',
      "quoted text: a claim inside quotes is talk about the words, not a claim "
@@ -368,6 +368,10 @@ def check(text: str, cfg: Config | None = None) -> list[str]:
     for ln, pri, _ in open_items(text, c):
         if pri not in scale:
             bad.append(f"line {ln}: priority {pri} is not in backlog_priorities=")
+    # A summary line the repo configured and that is gone is drift: finding
+    # nothing must not read as "nothing disagrees" (N-backlog-002).
+    if "backlog_summary_re" in c.set_keys and c.summary and "total" not in d:
+        bad.append("the summary line backlog_summary_re= describes is not in the backlog -- edited away, or deleted?")
     if not d:
         if c.tables:
             ids = ", ".join(t.id for t in c.tables)
@@ -395,6 +399,9 @@ def check(text: str, cfg: Config | None = None) -> list[str]:
             bad.append(f"table {t.id}: no count in its heading (backlog_count_re=)")
         if "count" in e and e["count"] != want:
             bad.append(f"{t.id} heading says {e['count']}, open {lab} is {want}")
+        # Rows that do not parse are not rows that agree (N-backlog-002).
+        if t.kind == "bands" and not e["bands"] and want:
+            bad.append(f"table {t.id}: no band rows read (backlog_band_re=), {want} open {lab}")
         if t.kind == "bands" and e["bands"]:
             s = sum(e["bands"])
             if "count" in e and e["count"] != s:
@@ -407,6 +414,9 @@ def check(text: str, cfg: Config | None = None) -> list[str]:
             elif e["universe"] != want:
                 bad.append(f"{t.id} universe says {e['universe']}, open {lab} is {want}")
             rows = e["rows"]
+            if not rows and want:
+                bad.append(f"table {t.id}: no rows read (| <label> | one number per priority of {lab} | total |), "
+                           f"{want} open {lab}")
             for i, r in enumerate(rows, 1):
                 if sum(r[:-1]) != r[-1]:
                     bad.append(f"{t.id} row {i}: {'+'.join(map(str, r[:-1]))} is not its total {r[-1]}")
@@ -451,7 +461,13 @@ def _top_n(tid: str, rows: list[tuple[int, ...]], mech: list[tuple[int, ...]]) -
 def deployed_shas(text: str, cfg: Config | None = None) -> list[str]:
     """The commits the file itself records as deployed, in order, deduplicated."""
     c = cfg or active()
-    return list(dict.fromkeys(m.group(1) for m in c.deployed.finditer(text)))
+    out = []
+    for line in text.split("\n"):
+        if _claims_undeployed(line, c):
+            continue  # "never deployed `abc1234`" records no deploy
+        # A custom backlog_deployed_re= group reaches git's argv: a commit id only.
+        out += [m.group(1) for m in c.deployed.finditer(line) if re.fullmatch(r"[0-9a-f]{7,40}", m.group(1))]
+    return list(dict.fromkeys(out))
 
 
 def _item_body(lines: list[str], start_ln: int, next_ln: int | None) -> str:
@@ -554,7 +570,10 @@ def time_blocked(text: str, today: date, cfg: Config | None = None) -> list[tupl
         latest: tuple[date, int] | None = None
         for k, raw in enumerate(body):
             for y, m, d in ISO.findall(raw):
-                seen = date(int(y), int(m), int(d))
+                try:
+                    seen = date(int(y), int(m), int(d))
+                except ValueError:
+                    continue  # "2026-02-30" is no date: not a gate
                 if latest is None or seen > latest[0]:
                     latest = (seen, ln + k)
         if latest is not None and latest[0] > today:
@@ -649,7 +668,11 @@ def cmd_check(c: Config, name: str, deployed: str) -> int:
     if drift:
         failed.append(f"{len(drift)} drift(s)")
     elif declared(text, c):
-        print(f"  ✓ the summary and tables match the entries ({_tally(c, cnt)}; {sum(cnt.values())} open)")
+        d = declared(text, c)
+        read = (["the summary"] if "total" in d else []) + [f"table {t}" for t in d.get("tables", {})]
+        print(f"  ✓ {' and '.join(read)} match the entries ({_tally(c, cnt)}; {sum(cnt.values())} open)")
+        if "total" not in d:
+            print("  - no summary line read (backlog_summary_re=): only the tables were cross-checked")
     else:
         print("  - no summary line and no ranking table found: the counts are not cross-checked"
               " (backlog_summary_re=, backlog_tables=)")

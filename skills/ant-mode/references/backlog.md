@@ -113,11 +113,11 @@ Everything a repo writes its own way is a key in `.ant/config`; `ant backlog con
 
 | Key | Default | What |
 |---|---|---|
-| `backlog` | `docs/backlog.md` | the file; set and missing fails `ant backlog check` (moved, not clean) |
+| `backlog` | `docs/backlog.md` | the file; set and missing fails `ant backlog check` (moved, not clean); unset and missing is SKIPPED |
 | `backlog_priorities` | `P0 P1 P2 P3 P4` | the scale, highest first |
 | `backlog_item_re` | derived from the scale | an entry line: group 1 the priority, group 2 the rest |
 | `backlog_closed_re` | `^~` or `(fixed` / `(done` after the priority | a match in the rest means the entry is not open (a format template line starts with `~`) |
-| `backlog_summary_re` | `Open items: <n>` | the summary line, group `n` the total; the per-priority counts follow it up to the next blank line |
+| `backlog_summary_re` | `Open items: <n>` | the summary line, group `n` the total; the per-priority counts follow it up to the next blank line; set (even to the default) and matching nothing is drift |
 | `backlog_summary_item_re` | derived from the scale | one per-priority count after the summary: groups (priority, number) |
 | `backlog_tables` | none | ranking tables: `<id>=count|bands|top:<priority>[,<priority>]`, space separated |
 | `backlog_count_re` | `<n> items` | the count in a `count` or `bands` table's heading |
@@ -125,7 +125,7 @@ Everything a repo writes its own way is a key in `.ant/config`; `ant backlog con
 | `backlog_band_re` | `| A | topic | 8 |` | a band row of a `bands` table, group 1 its count |
 | `backlog_clock` | ⏰ | the time-gate mark |
 | `backlog_deployed_re` | ``deployed `<sha>` `` | a deploy the file records (a base for "not deployed") |
-| `backlog_undeployed_re` | `not deployed` / `undeployed` | a claim that a fix is not deployed |
+| `backlog_undeployed_re` | `not deployed` / `not yet deployed` / `never deployed` / `undeployed` | a claim that a fix is not deployed; a line that makes one records no deploy |
 | `backlog_quote_re` | double quotes, straight or curly | quoted words are talk about the words, not a claim |
 | `backlog_dangling_baseline` | `0` | dangling citations tolerated: lower it, never raise it without saying which and why |
 | `backlog_lang` | `en` | the table and timeline language: `en`, `zh-TW`, `zh-CN` |
@@ -133,6 +133,10 @@ Everything a repo writes its own way is a key in `.ant/config`; `ant backlog con
 The three table kinds: **count** -- the heading states how many entries of its priorities are open; **bands** -- the heading states that count and each band row a part, and the parts add up to it; **top** -- the heading states how many entries the rows cover out of the universe (all open entries of its priorities), each row gives a section's count per priority and a total, and the rows must be the top sections by total (ties pass; a section that grew past the smallest row without being listed fails).
 
 A backlog written in another language sets the words, for example `backlog_closed_re=^.{0,23}[((]已修`, `backlog_count_re=(?<!\d)(?P<n>\d+) 條`, `backlog_undeployed_re=未部署`, `backlog_quote_re=「[^」]*」`, `backlog_lang=zh-TW`. A key that does not compile, or a `backlog*` key that does not exist, stops every subcommand with exit 2 naming it.
+
+**A repo that gates on `check`** sets `backlog=` and `backlog_summary_re=` explicitly, even to their defaults: set, a moved file or a reworded summary line fails the check; left to the defaults, they read as a repo without a backlog or without a summary (SKIPPED, or "not cross-checked"), which a gate cannot tell from clean. A configured top or bands table with open entries whose rows do not read fails too.
+
+`check` runs one command, `deployed_sha_cmd=`, bounded to 20 s and named in its output, as `ant stale` runs it.
 
 The counter is the kit's `scripts/_backlog_ranking.py` (vendored by `ant init`, drift-checked by `ant doctor`), so a repo's own lint can run `python3 scripts/_backlog_ranking.py check` without the plugin; `scripts/_backlog_dangling_shas.py` is the citation check on its own.
 
