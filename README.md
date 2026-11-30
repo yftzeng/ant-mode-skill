@@ -113,6 +113,7 @@ point).
 | `bin/ant`, `libexec/` | init, doctor, spec, change, evidence, gauntlet (lint, suggest), review (setup, plan, usage), stale, post-deploy, push-scope, record, usage (report, check, ack, statusline-tap), claude-batch, brief, verdict (tree, record, check, prune), nightly (status, set, run, schedule, line), backlog (show, table, timeline, check, config), status |
 | `.ant/work/` (in your repo) | ignores itself (`ant init` writes its `.gitignore`; yours is never edited). A change's base, approval, skips, notes and EVIDENCE, and every log the kit writes (`.ant/work/logs/`, or `logs_dir=` in `.ant/config`). The feature specs and decisions are versioned; `scripts/commit.sh --change <name>` appends the approval, scenarios, verdict and decisions as trailers |
 | `specs/features/*.md` | ant-mode's own Gherkin feature specs; the tests name their scenarios in `# @S-<feature>-NNN` comment tags. Revisions lines up to 0.9.3 were written before ant-mode moved here; the decision records they relied on were not carried over. Its own `.ant/config` lets `ant spec lint` check them, and `ci.sh` runs it |
+| `docs/backlog.md` | ant-mode's own backlog, in the generic layout `ant backlog` reads |
 | `test/mutants/*.list` | the guards' own mutants: `kit/scripts/mutants.sh -f test/mutants/libexec.list -- bash test/ant.test.sh` (run a copy for `mutants-sh.list`; minutes, so not in `ci.sh`) |
 | `skills/ant-mode/references/gauntlet.md` | layers per ecosystem (Rust includes miri), and what enforces each gauntlet rule |
 | `skills/ant-mode/references/measure.md` | seven questions a measured number answers before it is evidence; one metric over many rounds |
@@ -126,6 +127,15 @@ point).
 The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
+
+## Changes in 0.11.0
+
+- Evidence counts only the change's own work. After a rebase the change's base moves forward to its merge-base with the mainline (`mainline=`, default `main`, else `master`; an exact branch, a symbolic ref read as the branch it points at), and only past commits the branch took from the mainline's first-parent line; the EVIDENCE header says which base and why, and `scripts/commit.sh --change` uses that base at land time.
+- On a change's own branch the tier floor reads its whole diff from the base, WIP commits included, and the base's policy too; on the trunk it still reads only uncommitted files.
+- `ANT_GATE_ENV_PASS=VAR1,VAR2` passes named caller variables to the gauntlet layers for one `ant evidence` run; loader, shell-option and git-relocating variables are refused, and the names are reported and carried by the commit.
+- `ant nightly`: the fix agent runs only with a channel the agent cannot retract (Slack, email or a command; Discord is classed with Telegram); `ant nightly set` judges the values a call leaves; the secrets check hashes mode, owner, size and content and never blocks on a FIFO; a changed notification file is a red of its own; a skipped re-run of a red night sends nothing new.
+- `ant backlog` and `references/backlog.md`: ranking the backlog by Domain, Dependence and Impact, Fastest and Optimal, batch cuts, a 4-6 row table and a timeline drawn by display width; the counts, drift, time-gated entries and dangling commit citations come from the kit's `scripts/_backlog_ranking.py` and `_backlog_dangling_shas.py`, which a repo's own lint can run without the plugin; every repo-specific word is a `backlog*` key in `.ant/config`. A repo that already keeps its own `scripts/_backlog_ranking.py` removes it before `ant init`, which otherwise reports it as differing from the kit.
+- The `antchup` skill (adapted from pstack's ketchup, MIT) catches the user up from `ant status`: claims held, detached jobs from their own files, the queue, the deploy stage (a command from your own git config, never from a repo's file), and what a person owes, one fact a line, read-only; repo text is printed without control or bidi characters.
 
 ## Changes in 0.10.0
 

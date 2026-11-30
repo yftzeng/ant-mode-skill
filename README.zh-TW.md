@@ -100,6 +100,7 @@ claude --plugin-dir ./ant-mode-skill
 | `bin/ant`, `libexec/` | init、doctor、spec、change、evidence、gauntlet（lint、suggest）、review（setup、plan、usage）、stale、post-deploy、push-scope、record、usage（report、check、ack、statusline-tap）、claude-batch、brief、verdict（tree、record、check、prune）、nightly（status、set、run、schedule、line）、backlog（show、table、timeline、check、config）、status |
 | `.ant/work/`（在你的 repo 中） | 會忽略自己（`ant init` 會寫入它的 `.gitignore`；你的 `.gitignore` 永遠不會被修改）。存放一個變更的 base、核准、略過項目、筆記與 EVIDENCE，以及 kit 寫出的所有紀錄檔（`.ant/work/logs/`，或 `.ant/config` 中的 `logs_dir=`）。功能規格與決策紀錄納入版本控制；`scripts/commit.sh --change <name>` 會把核准、情境、判決與決策附加為 trailer |
 | `specs/features/*.md` | ant-mode 自己的 Gherkin 功能規格；測試以 `# @S-<feature>-NNN` 註解標籤標出它們的情境。0.9.3（含）以前的修訂紀錄寫於 ant-mode 搬到這裡之前，它們所依據的決策紀錄沒有一起搬過來。這個 repo 自己的 `.ant/config` 讓 `ant spec lint` 檢查它們，`ci.sh` 會執行 |
+| `docs/backlog.md` | ant-mode 自己的 backlog，採 `ant backlog` 讀取的通用格式 |
 | `test/mutants/*.list` | 守門機制自己的變異：`kit/scripts/mutants.sh -f test/mutants/libexec.list -- bash test/ant.test.sh`（`mutants-sh.list` 要對一份副本執行；需要幾分鐘，所以不在 `ci.sh` 中） |
 | `skills/ant-mode/references/gauntlet.md` | 各生態系的關卡層級（Rust 包含 miri），以及每條 gauntlet 規則由什麼執行 |
 | `skills/ant-mode/references/measure.md` | 一個量測數字成為證據之前要回答的七個問題；多輪之間只看一個指標 |
@@ -112,6 +113,15 @@ claude --plugin-dir ./ant-mode-skill
 
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
+
+## 0.11.0 的變更
+
+- 證據只算這個變更自己的工作。rebase 之後，變更的 base 會往前移到它與主線的 merge-base（`mainline=`，預設 `main`，否則 `master`；必須是確切的分支，符號 ref 視為它指向的分支），而且只越過分支從主線 first-parent 線取得的 commit；EVIDENCE 標頭寫明用哪個 base、為什麼，`scripts/commit.sh --change` 在合併時沿用這個 base。
+- 在變更自己的分支上，級別下限讀取從 base 起的整個 diff（含 WIP commit），也讀 base 的政策；在主幹上仍只讀未提交的檔案。
+- `ANT_GATE_ENV_PASS=VAR1,VAR2` 把指定的呼叫端變數傳給單次 `ant evidence` 的各關卡層；載入器、shell 選項與 git 重新定位類變數一律拒絕，名稱寫進報告並隨 commit 帶走。
+- `ant nightly`：修復 agent 只在它撤回不了的通知管道下執行（Slack、email 或指令；Discord 與 Telegram 同類）；`ant nightly set` 依一次呼叫留下的值判斷；機密檢查雜湊權限、擁有者、大小與內容，遇到 FIFO 不會卡住；通知檔被改動是獨立的紅燈；紅燈夜晚被跳過的重跑不再重送。
+- `ant backlog` 與 `references/backlog.md`：依 Domain、Dependence、Impact 排序 backlog，Fastest 與 Optimal、批次切點、4-6 列的表格與依顯示寬度繪製的時間軸；數量、漂移、有時間閘的項目與懸空的 commit 引用都來自 kit 的 `scripts/_backlog_ranking.py` 與 `_backlog_dangling_shas.py`，repo 自己的 lint 不需 plugin 也能執行；每個 repo 特有的字詞都是 `.ant/config` 裡的 `backlog*` 鍵。已經自有 `scripts/_backlog_ranking.py` 的 repo，要在 `ant init` 前移除它，否則 `ant init` 會回報它與 kit 不同。
+- `antchup` skill（改編自 pstack 的 ketchup，MIT）依 `ant status` 幫使用者跟上進度：持有中的 claim、從各自檔案讀出的背景工作、佇列、部署階段（取自你自己的 git config 的指令，絕不取自 repo 的檔案），以及有人該做的事，一行一個事實，唯讀；repo 文字印出時不帶控制字元或雙向文字字元。
 
 ## 0.10.0 的變更
 

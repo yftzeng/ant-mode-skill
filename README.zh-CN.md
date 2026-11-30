@@ -100,6 +100,7 @@ claude --plugin-dir ./ant-mode-skill
 | `bin/ant`, `libexec/` | init、doctor、spec、change、evidence、gauntlet（lint、suggest）、review（setup、plan、usage）、stale、post-deploy、push-scope、record、usage（report、check、ack、statusline-tap）、claude-batch、brief、verdict（tree、record、check、prune）、nightly（status、set、run、schedule、line）、backlog（show、table、timeline、check、config）、status |
 | `.ant/work/`（在你的仓库中） | 会忽略自身（`ant init` 会写入它的 `.gitignore`；你的 `.gitignore` 永远不会被修改）。存放一个变更的 base、批准、跳过项、笔记与 EVIDENCE，以及 kit 写出的所有日志（`.ant/work/logs/`，或 `.ant/config` 中的 `logs_dir=`）。功能规格与决策记录纳入版本控制；`scripts/commit.sh --change <name>` 会把批准、场景、判决与决策追加为 trailer |
 | `specs/features/*.md` | ant-mode 自己的 Gherkin 功能规格；测试用 `# @S-<feature>-NNN` 注释标签标出它们的场景。0.9.3 及以前的修订记录写于 ant-mode 迁移到这里之前，它们所依据的决策记录没有一起迁移过来。这个仓库自己的 `.ant/config` 让 `ant spec lint` 检查它们，`ci.sh` 会运行 |
+| `docs/backlog.md` | ant-mode 自己的 backlog，采用 `ant backlog` 读取的通用格式 |
 | `test/mutants/*.list` | 守卫机制自己的变异：`kit/scripts/mutants.sh -f test/mutants/libexec.list -- bash test/ant.test.sh`（`mutants-sh.list` 要对一份副本运行；需要几分钟，所以不在 `ci.sh` 中） |
 | `skills/ant-mode/references/gauntlet.md` | 各生态的关卡层级（Rust 包含 miri），以及每条 gauntlet 规则由什么执行 |
 | `skills/ant-mode/references/measure.md` | 一个测得的数字成为证据之前要回答的七个问题；多轮之间只看一个指标 |
@@ -112,6 +113,15 @@ claude --plugin-dir ./ant-mode-skill
 
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
+
+## 0.11.0 的变更
+
+- 证据只算这个变更自己的工作。rebase 之后，变更的 base 会往前移到它与主线的 merge-base（`mainline=`，默认 `main`，否则 `master`；必须是确切的分支，符号 ref 视为它指向的分支），而且只越过分支从主线 first-parent 线取得的 commit；EVIDENCE 标头写明用哪个 base、为什么，`scripts/commit.sh --change` 在合并时沿用这个 base。
+- 在变更自己的分支上，级别下限读取从 base 起的整个 diff（含 WIP commit），也读 base 的政策；在主干上仍只读未提交的文件。
+- `ANT_GATE_ENV_PASS=VAR1,VAR2` 把指定的调用方变量传给单次 `ant evidence` 的各关卡层；加载器、shell 选项与 git 重定位类变量一律拒绝，名称写进报告并随 commit 带走。
+- `ant nightly`：修复 agent 只在它撤回不了的通知渠道下运行（Slack、email 或命令；Discord 与 Telegram 同类）；`ant nightly set` 依一次调用留下的值判断；机密检查哈希权限、所有者、大小与内容，遇到 FIFO 不会卡住；通知文件被改动是独立的红灯；红灯夜晚被跳过的重跑不再重发。
+- `ant backlog` 与 `references/backlog.md`：按 Domain、Dependence、Impact 排序 backlog，Fastest 与 Optimal、批次切点、4-6 行的表格与按显示宽度绘制的时间轴；数量、漂移、有时间闸的条目与悬空的 commit 引用都来自 kit 的 `scripts/_backlog_ranking.py` 与 `_backlog_dangling_shas.py`，repo 自己的 lint 不需要 plugin 也能运行；每个 repo 特有的词都是 `.ant/config` 里的 `backlog*` 键。已经自有 `scripts/_backlog_ranking.py` 的 repo，要在 `ant init` 前删除它，否则 `ant init` 会报告它与 kit 不同。
+- `antchup` skill（改编自 pstack 的 ketchup，MIT）依据 `ant status` 帮用户跟上进度：持有中的 claim、从各自文件读出的后台作业、队列、部署阶段（取自你自己的 git config 的命令，绝不取自 repo 的文件），以及有人该做的事，一行一个事实，只读；repo 文字打印时不带控制字符或双向文本字符。
 
 ## 0.10.0 的变更
 
