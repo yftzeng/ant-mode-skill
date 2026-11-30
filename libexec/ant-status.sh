@@ -128,9 +128,17 @@ tracked() {
 top_of() { local r w=""; for r in "${wroots[@]}"; do case "$1/" in "$r"/*) [ "${#r}" -le "${#w}" ] || w="$r" ;; esac; done; [ -n "$w" ] && printf '%s\n' "$w"; }
 # The default detach directory: reached through no link, or through one into
 # the same place in another checkout of this repository (a shared .ant/work).
+# A path's spelling, folded without reading the disk: "." and empty segments
+# dropped, ".." folded (logs_dir=./logs or logs/ is no link -- review B r6; a
+# fold a link would change makes the comparison fail, so it is refused).
+norm() {
+  local seg segs=() IFS=/; set -f
+  for seg in $1; do case "$seg" in ''|.) ;; ..) [ "${#segs[@]}" -eq 0 ] || unset "segs[$((${#segs[@]} - 1))]" ;; *) segs+=("$seg") ;; esac; done
+  set +f; printf '/%s' ${segs[@]+"${segs[@]}"}; echo
+}
 dd_ok() {
-  local p r rel; p="$(cd -P "$1" 2>/dev/null && pwd -P)" || return 0
-  rel="${1#"$ROOT"/}"; [ "$rel" != "$1" ] || return 0
+  local p r rel l; p="$(cd -P "$1" 2>/dev/null && pwd -P)" || return 0
+  l="$(norm "$1")"; rel="${l#"$(norm "$ROOT")"/}"; [ "$rel" != "$l" ] || return 0
   for r in "${wroots[@]}"; do [ "$p" = "$r/$rel" ] && return 0; done
   return 1
 }
@@ -154,7 +162,7 @@ found=0
 pats=()
 if [ -n "$claims" ]; then set -f; for pat in $claims; do pats+=("$(abs "$pat")"); done; set +f
 elif [ -z "$ddbad" ]; then pats=("$dd/*.d"); fi
-for pat in "${pats[@]}"; do
+for pat in ${pats[@]+"${pats[@]}"}; do
   # compgen -G: the glob expands, a path with a space stays one path.
   while IFS= read -r c; do
     [ -d "$c" ] || continue

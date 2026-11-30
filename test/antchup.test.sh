@@ -238,6 +238,10 @@ mv "$D" "$T/dsave" && ln -s ../../../userlog "$D"
 check "the default detach directory reached through a link is named and not read" \
   '"$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^none   jobs -- .* not read: reached through a link" "$T/out"'
 rm "$D" && mv "$T/dsave" "$D" && rm -rf userlog
+mkdir -p mylogs/detach && echo 0 > mylogs/detach/mine.rc
+check "logs_dir= spelt ./mylogs or mylogs/ is no link: its jobs are read (review B r6)" \
+  'printf "logs_dir=./mylogs\n" > .ant/config && "$ANT" status > "$T/out" 2>&1 && grep -q "^job    exited 0 mine " "$T/out" && printf "logs_dir=mylogs/\n" > .ant/config && "$ANT" status > "$T/out" 2>&1 && grep -q "^job    exited 0 mine " "$T/out"'
+rm -rf mylogs .ant/config
 echo "$JOB" > "$D/fake.pid" && printf 'deploy: FICTION done\n' > "$D/fake.log" && git add -f "$D/fake.pid" "$D/fake.log"
 check "a job whose files git tracks is a clone's, not a job: named, never running" \
   '"$ANT" status > "$T/out" 2>&1 && ! grep -q FICTION "$T/out" && grep -q "^job    unread fake -- its files are in git" "$T/out"'
