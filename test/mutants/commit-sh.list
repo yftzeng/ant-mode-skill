@@ -32,3 +32,8 @@
 + true || trailers=
 - if [[ "$a_mode" == human ]]; then printf ' "%s"' "$a_by"; fi
 + :
+# 2026-11-30 (S-commit-013): the EVIDENCE's base stands for the recorded one.
+- base="$ebase"
++ :
+- git merge-base --is-ancestor "$base" "$ebase" 2>/dev/null && git merge-base --is-ancestor "$ebase" HEAD 2>/dev/null; then
++ true; then

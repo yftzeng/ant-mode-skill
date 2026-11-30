@@ -53,3 +53,20 @@
 @@ libexec/lib.sh
 - for d in $({ features_dirs; base_features_dirs "$1"; } | sort -u); do
 + for d in $(features_dirs); do
+# 2026-11-30 (S-evidence-029/030, S-evidence-015): the base after a rebase, the
+# floor over a branch's commits and the base's copy, the env pass-through.
+@@ libexec/lib.sh
+- printf '%s\tbranch\tmerge-base with %s; recorded %s\n' "$mb" "$ml" "${rec:0:12}"; return 0
++ printf '%s\tbranch\tmerge-base with %s; recorded %s\n' "$rec" "$ml" "${rec:0:12}"; return 0
+- { [ -n "$FLOOR_BASE_REV" ] && git -C "$ROOT" cat-file -e "$FLOOR_BASE_REV:$f" 2>/dev/null &&
++ { false && git -C "$ROOT" cat-file -e "$FLOOR_BASE_REV:$f" 2>/dev/null &&
+@@ libexec/ant-evidence.sh
+- if [ "$base_scope" = branch ] && [ -n "$base" ]; then
++ if false; then
+- GATE_ENV_PASS_NAMES="$env_pass"
++ GATE_ENV_PASS_NAMES=""
+- [ -n "${!v+x}" ] || { echo "ant evidence: ANT_GATE_ENV_PASS names $v, which is not set
++ true || { echo "ant evidence: ANT_GATE_ENV_PASS names $v, which is not set
+@@ libexec/ant-change.sh
+- now="$(state "$(change_base "$dir" | cut -f1)" | sort)"
++ now="$(state "$(cat "$dir/base")" | sort)"

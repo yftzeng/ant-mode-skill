@@ -84,6 +84,12 @@ Feature: the commit carries the change
     Then  nothing is committed: its first line starts `bash -p`, which imports no function and reads no BASH_ENV, SHELLOPTS or BASHOPTS
     And   run as `bash scripts/commit.sh` it starts itself again under `bash -p`, best effort only: that outer bash has already read BASH_ENV and the caller's functions
     And   with GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_COMMON_DIR, GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT, GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, GIT_EXEC_PATH, LD_PRELOAD, LD_LIBRARY_PATH, LD_AUDIT, DYLD_INSERT_LIBRARIES or DYLD_LIBRARY_PATH set, nothing is committed and no gate runs: "commit.sh: <name> is set -- ..."
+  @S-commit-013
+  Scenario: a change that lands after others landed uses the base its EVIDENCE ran against
+    Given scripts/commit.sh --change <name> and an EVIDENCE whose header says "- base: <sha> (...)" (ant evidence, S-evidence-029)
+    Then  that base stands for the recorded one when the recorded base is its ancestor and it is an ancestor of HEAD: the changed features, their new Revisions lines, the decisions and the approval state are read from it, so another change's feature or decision that landed meanwhile stays out of this commit's checks and trailers
+    And   any other base line (not a descendant of the recorded base, not in HEAD's history, malformed) is ignored and the recorded base stands
+    And   "- gate env passed: <names> (ANT_GATE_ENV_PASS)" in the header leaves as "Evidence-env-pass: <names>"
     And   the secret scan reads a text diff (no textconv, no binary or -diff attribute, from the repository root) whatever .gitattributes or git config say, with no replace ref, and runs in the gate's allow-listed environment: no BASH_ENV and no exported function reaches it (a scanner that needs more, such as DOCKER_HOST, names it in gate_env=)
 ```
 
@@ -126,3 +132,4 @@ Feature: the commit carries the change
 - 2026-10-29 · ~S-commit-012 ~N-commit-003 · decision: none -- tier 4 review r2 (sonnet; opus security lens): a -diff or binary attribute still hid a file from the scan, and BASH_ENV or an exported grep reached the scanner (it ran outside the gate's environment), so a secret committed; a replace ref could show the checks another tree; the new pipe into grep -q was the pipefail-into-grep -q shape
 - 2026-10-29 · ~S-commit-012 · decision: none -- tier 4 review r3 (opus lens): GIT_NO_REPLACE_OBJECTS was exported but the allow-list dropped it, so a replace ref still showed a scanner that reads blobs (git cat-file) clean bytes; it is now set inside the gate's environment
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
+- 2026-11-30 · +S-commit-013 · decision: none -- a change landed from a worktree into the mainline carried the Spec-scenarios and Decision trailers of changes that landed between its start and its rebase (seen twice in a consuming repo, 2026-11-29); the EVIDENCE's base is read back rather than a second derivation, because at land time HEAD is the mainline and a merge-base there would say nothing

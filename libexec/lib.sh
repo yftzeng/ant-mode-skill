@@ -231,8 +231,14 @@ floor_holds() {  # <ere> <file> [rev...]
   fi
   { [ -f "$ROOT/$f" ] && grep -qE -- "$e" "$ROOT/$f" 2>/dev/null; } ||
     { git -C "$ROOT" cat-file -e "HEAD:$f" 2>/dev/null &&
-      grep -qE -- "$e" <<<"$(git -C "$ROOT" show "HEAD:$f" 2>/dev/null)"; }
+      grep -qE -- "$e" <<<"$(git -C "$ROOT" show "HEAD:$f" 2>/dev/null)"; } ||
+    { [ -n "$FLOOR_BASE_REV" ] && git -C "$ROOT" cat-file -e "$FLOOR_BASE_REV:$f" 2>/dev/null &&
+      grep -qE -- "$e" <<<"$(git -C "$ROOT" show "$FLOOR_BASE_REV:$f" 2>/dev/null)"; }
 }
+# A third copy floor_holds reads: the change's base, when ant evidence reads a
+# branch's commits (S-evidence-030) -- a guard a WIP commit removed keeps its
+# floor, as HEAD's copy does on the trunk. It can only add a floor; reset here.
+FLOOR_BASE_REV=""
 # floor_under <config text>: the floor of the files in _ff (NUL-free paths)
 # under that one config, whole: its own keys and its own content_scope (unset
 # = every file). Prints "<floor>\t<key>\t<file>", nothing for no floor; an ERE
@@ -291,9 +297,13 @@ tier_floor() {  # [rev...] -- files on stdin; revs: read content from those, not
 # GNUMAKEFLAGS) could empty a recipe, BASH_ENV runs code first (retroactive
 # security review, 2026-10-27). gate_env= in .ant/config names more to keep.
 # PATH stays: it is how the gate finds its tools.
+# GATE_ENV_PASS_NAMES: the names ant evidence passes through on the caller's
+# word (ANT_GATE_ENV_PASS, checked and reported there, S-evidence-015). Reset
+# here, so an exported copy reaches no other command.
+GATE_ENV_PASS_NAMES=""
 gate_env_run() {  # <command...>
   local v a=() keep
-  keep="PATH HOME USER LOGNAME LANG LC_ALL TERM TMPDIR $(conf gate_env)"
+  keep="PATH HOME USER LOGNAME LANG LC_ALL TERM TMPDIR $(conf gate_env) $GATE_ENV_PASS_NAMES"
   for v in $keep; do
     case "$v" in *[!A-Za-z0-9_]*|MAKEFLAGS|GNUMAKEFLAGS|MFLAGS|MAKEFILES|MAKELEVEL|BASH_ENV|ENV) continue ;; esac
     [ -z "${!v+x}" ] || a+=("$v=${!v}")
@@ -428,6 +438,46 @@ base_features_dirs() {  # <base>
   local v
   v="$(git -C "$ROOT" show "$1:.ant/config" 2>/dev/null | sed -n 's/^features=//p' | head -1)"
   printf '%s\n' ${v:-specs/features}
+}
+# The mainline other changes land on: mainline= in .ant/config (any ref),
+# else the branch main, else master; nothing when none resolves.
+mainline_ref() {
+  local m; m="$(conf mainline)"
+  # Never an option: the value reaches git as an argument.
+  case "$m" in -*) return 0 ;; esac
+  if [ -n "$m" ]; then git -C "$ROOT" rev-parse -q --verify "$m^{commit}" >/dev/null 2>&1 && echo "$m"; return 0; fi
+  for m in main master; do
+    git -C "$ROOT" rev-parse -q --verify "refs/heads/$m^{commit}" >/dev/null 2>&1 && { echo "$m"; return 0; }
+  done
+  return 0
+}
+# The commit a change's own work starts from (S-evidence-029), as
+# "<sha>\t<scope>\t<how>". The recorded base is HEAD at `ant change new`; a
+# rebase does not move it, so the commits other changes landed meanwhile would
+# count as this change's (their scenarios, their decisions). On a branch that
+# is not the mainline, the base moves forward to HEAD's merge-base with the
+# mainline when that descends from the recorded one: what the mainline holds
+# is not this change's. scope: branch -- every commit since the base is this
+# change's (a worktree's own branch), so the tier floor reads them all
+# (S-evidence-030); trunk -- the mainline itself, or no mainline: other
+# sessions commit here too, so the floor reads only what is not committed.
+change_base() {  # <change dir>
+  local rec ml mb h scope=trunk
+  rec="$(cat "$1/base" 2>/dev/null)"
+  if [ -z "$rec" ] || ! git -C "$ROOT" cat-file -e "$rec^{commit}" 2>/dev/null; then
+    rec="$(git -C "$ROOT" rev-parse -q --verify HEAD)" || return 1
+    printf '%s\ttrunk\tno recorded base: HEAD\n' "$rec"; return 0
+  fi
+  ml="$(mainline_ref)"
+  if [ -n "$ml" ]; then
+    h="$(git -C "$ROOT" symbolic-ref -q HEAD 2>/dev/null)" || h=""
+    [ -n "$h" ] && [ "$h" = "$(git -C "$ROOT" rev-parse --symbolic-full-name "$ml" 2>/dev/null)" ] || scope=branch
+  fi
+  if [ "$scope" = branch ] && mb="$(git -C "$ROOT" merge-base HEAD "$ml" 2>/dev/null)" && [ -n "$mb" ] && [ "$mb" != "$rec" ] &&
+     git -C "$ROOT" merge-base --is-ancestor "$rec" "$mb" 2>/dev/null; then
+    printf '%s\tbranch\tmerge-base with %s; recorded %s\n' "$mb" "$ml" "${rec:0:12}"; return 0
+  fi
+  printf '%s\t%s\trecorded\n' "$rec" "$scope"
 }
 changed_features() {  # <base>
   local d f

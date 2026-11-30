@@ -50,6 +50,13 @@
 # review its tier needs, or a source tree that changed during the run. Numbers come from this run only: the report is
 # overwritten, never merged with an earlier one.
 #
+# The base is the change's (change_base in lib.sh, S-evidence-029): the
+# recorded one, or on a branch the merge-base with the mainline (mainline= in
+# .ant/config, default main, else master) when a rebase moved past it; the
+# report says which ("- base: <sha> (<how>; <scope>)") and scripts/commit.sh
+# --change reads it back. ANT_GATE_ENV_PASS=VAR1,VAR2 passes variables to the
+# layers for one run, reported (S-evidence-015).
+#
 # Dependency manifests are diffed against the same base. When one changed, the
 # layer named by `deps_layer=` in .ant/config (default deps) runs whatever its
 # tier, or is skipped with a reason.
@@ -78,6 +85,27 @@ dir="$ROOT/.ant/work/$name"
 conf_file="$ROOT/.ant/gauntlet.conf"
 [ -f "$conf_file" ] || { echo "ant evidence: no $conf_file" >&2; exit 2; }
 cd "$ROOT" || exit 2
+# S-evidence-015: ANT_GATE_ENV_PASS=VAR1,VAR2 passes those variables to this
+# run's layers on the caller's word -- a test shim that reads a target from
+# the environment otherwise runs against its default, silently. Each must be
+# a plain name that is set, never one the allow-list always refuses; the run
+# prints them, the report names them (never their values) and
+# scripts/commit.sh carries them (Evidence-env-pass). This run only: other
+# commands reset the list (lib.sh).
+env_pass=""
+if [ -n "${ANT_GATE_ENV_PASS:-}" ]; then
+  IFS=$', \t' read -r -a pass_names <<<"$ANT_GATE_ENV_PASS"
+  for v in ${pass_names[@]+"${pass_names[@]}"}; do
+    [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "ant evidence: ANT_GATE_ENV_PASS names '$(printf '%s' "$v" | LC_ALL=C tr -cd '[:alnum:]_.-' | cut -c1-40)', which is not a variable name" >&2; exit 2; }
+    case "$v" in MAKEFLAGS|GNUMAKEFLAGS|MFLAGS|MAKEFILES|MAKELEVEL|BASH_ENV|ENV)
+      echo "ant evidence: ANT_GATE_ENV_PASS names $v, which no layer is ever given (it changes what make or bash runs)" >&2; exit 2 ;; esac
+    [ -n "${!v+x}" ] || { echo "ant evidence: ANT_GATE_ENV_PASS names $v, which is not set -- set it, or take it off the list" >&2; exit 2; }
+    case " $env_pass " in *" $v "*) ;; *) env_pass="${env_pass:+$env_pass }$v" ;; esac
+  done
+  # shellcheck disable=SC2034  # read by gate_env_run (lib.sh)
+  GATE_ENV_PASS_NAMES="$env_pass"
+  [ -z "$env_pass" ] || echo "  ! gate env passed on your word (ANT_GATE_ENV_PASS): $env_pass"
+fi
 # S-evidence-028: which ant ran -- its version and a hash of its code (bin,
 # libexec, kit), so a report says what judged it whatever the install path.
 ant_id="$(cat "$ANT_HOME/VERSION" 2>/dev/null || echo unknown) (code $( (cd "$ANT_HOME" && find bin libexec kit -type f ! -name '*.pyc' 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(git hash-object "$f")"; done) | git hash-object --stdin | cut -c1-12))"
@@ -204,15 +232,28 @@ pyproject.toml setup.py setup.cfg poetry.lock uv.lock Pipfile Pipfile.lock requi
 go.mod go.sum Cargo.toml Cargo.lock pom.xml build.gradle build.gradle.kts gradle.lockfile build.sbt
 Gemfile Gemfile.lock composer.json composer.lock Package.swift Package.resolved *.csproj packages.lock.json
 mix.exs mix.lock pubspec.yaml pubspec.lock'
-base="$(cat "$dir/base" 2>/dev/null)" || base=""
-[ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null || base="$(git rev-parse -q --verify HEAD)" || base=""
+# The change's base (S-evidence-029): the recorded one, or on a branch the
+# merge-base with the mainline when a rebase moved past it.
+base="" base_scope=trunk base_how=""
+IFS=$'\t' read -r base base_scope base_how <<<"$(change_base "$dir")" || :
+[ -z "$base_how" ] || [ "$base_how" = recorded ] || echo "  - base: ${base:0:12} ($base_how)"
 
 # The tier floor (S-evidence-011): a file this change has not committed yet
 # (against HEAD, both ends of a rename, untracked) that matches a floor key in
 # the working or HEAD's .ant/config sets the lowest tier this run may claim.
+# On a branch of its own (scope branch, S-evidence-030) the change's commits
+# since its base count too -- the whole diff, as scripts/commit.sh sees it when
+# the change lands: a WIP commit must not hide the floor. On the trunk only
+# what is not committed: other sessions' commits are not this change's.
 # Below it nothing runs, unless --because says why. Committed files are
 # checked again by scripts/commit.sh over exactly what it commits.
-floor_out="$({ git -c core.quotePath=false diff -z --name-only --no-renames HEAD -- 2>/dev/null
+floor_rev=HEAD
+if [ "$base_scope" = branch ] && [ -n "$base" ]; then
+  floor_rev="$base"
+  # shellcheck disable=SC2034  # read by floor_holds (lib.sh)
+  FLOOR_BASE_REV="$base"
+fi
+floor_out="$({ git -c core.quotePath=false diff -z --name-only --no-renames "$floor_rev" -- 2>/dev/null
   git -c core.quotePath=false ls-files -z --others --exclude-standard; } | sort -zu | tier_floor)" || {
   echo "  ✗ ${floor_out#! } does not compile (.ant/config) -- fix it; a floor that matches nothing is no floor"
   echo "ant evidence: FAILED (${floor_out#! } does not compile)"; exit 1; }
@@ -794,6 +835,8 @@ if [ "$(evidence_mode)" = commit ]; then report="$(evidence_dir)/$(date -u +%Y-%
   echo "- gauntlet $(gauntlet_hash) (.ant/gauntlet.conf)"
   echo "- ant: $ant_id"
   echo "- $approval"
+  [ -z "$base" ] || echo "- base: $base ($base_how; $base_scope)"
+  [ -z "$env_pass" ] || echo "- gate env passed: $env_pass (ANT_GATE_ENV_PASS)"
   echo "- scenarios: ${scen_lines:-none}"
   [ "$floor" -eq 0 ] || echo "- tier floor: $floor by $floor_file"
   [ -z "$tier_override" ] || echo "- tier override: $tier_override"

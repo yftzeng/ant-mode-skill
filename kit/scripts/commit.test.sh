@@ -621,5 +621,42 @@ for v in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE
 done
 cd "$R" || exit 2
 
+# @S-commit-013
+# A change that lands after others landed (a worktree rebased, then applied to
+# the mainline): the base its EVIDENCE ran against stands for the recorded
+# one, so another change's feature, Revisions line and decision stay out.
+L="$T/land"; mkdir -p "$L/scripts"
+cp "$SRC/commit.sh" "$SRC/install-hook.sh" "$SRC/pre-commit.hook" "$L/scripts/"
+cd "$L" || exit 2
+git init -q . && git config user.email t@example.invalid && git config user.name t
+printf '.ant/work/\n' > .gitignore; echo seed > seed
+mkdir -p .ant specs/features specs/decisions; printf 'suite | 1 | pass | true\n' > .ant/gauntlet.conf
+git add .gitignore seed .ant && git commit -q --no-verify -m seed
+scripts/install-hook.sh >/dev/null 2>&1
+mkdir -p .ant/work/landed; git rev-parse HEAD > .ant/work/landed/base
+lf() {  # <slug> <id> <revision>
+  printf '# Feature: %s\n\n```gherkin\nFeature: %s\n  @%s\n  Scenario: %s\n    Then it holds\n```\n\n## Revisions\n%s\n' "$1" "$1" "$2" "$2" "$3" > "specs/features/$1.md"
+}
+lf other S-other-001 "- 2026-11-30 · +S-other-001 · D-9"; echo d > specs/decisions/D-9-other.md
+git add -A; git commit -q --no-verify -m "another change lands"; M1="$(git rev-parse HEAD)"
+echo w > w; lf mine S-mine-001 "- 2026-11-30 · +S-mine-001 · decision: none -- mine"
+# What ant change approve writes against the change's base (M1 after the rebase).
+{ echo "mode auto"; echo "time x"; echo "gauntlet $(git hash-object .ant/gauntlet.conf)"; echo "feature specs/features/mine.md $(git hash-object specs/features/mine.md)"; } > .ant/work/landed/approval
+lev() {  # <base line or nothing>
+  local idx tree; idx="$(mktemp)"
+  GIT_INDEX_FILE="$idx" git read-tree HEAD && GIT_INDEX_FILE="$idx" git add -A -- . && tree="$(GIT_INDEX_FILE="$idx" git write-tree)"; rm -f "$idx"
+  { printf '# EVIDENCE: landed\n\n- run: 2026-11-30T00:00:00Z, tier 2, `ant evidence landed --tier 2`\n- source tree %s (HEAD x)\n' "$tree"
+    [ -z "$1" ] || printf '%s\n' "$1"
+    printf -- '- scenarios: +S-mine-001\n\n| layer | tier | expect | result | rc | time | log |\n|---|---|---|---|---|---|---|\n'
+    printf '| suite | 1 | pass | pass | 0 | 0s | logs/ant/x/suite.log |\n\nverdict: PASS (1 run, 0 not run)\n'; } > .ant/work/landed/EVIDENCE.md
+}
+lev "- base: $(git commit-tree "$(git hash-object -t tree /dev/null)" -m unrelated) (merge-base with main; recorded x; branch)"
+check "--change: a base line that is not a descendant of the recorded base is ignored" \
+  '! scripts/commit.sh --gate true --change landed -q -m "feat: mine" -- w specs/features/mine.md >/dev/null 2>"$T/l0" && grep -q "drifted since approval" "$T/l0" || { cat "$T/l0"; false; }'
+lev "- base: $M1 (merge-base with main; recorded $(cut -c1-12 .ant/work/landed/base); branch)"
+check "--change: the EVIDENCE's base stands for the recorded one; another change's decision stays out" \
+  'scripts/commit.sh --gate true --change landed -q -m "feat: mine" -- w specs/features/mine.md >/dev/null 2>"$T/l1" && git log -1 --format=%B > "$T/lb" && grep -qx "Decision: none -- mine" "$T/lb" && ! grep -q "D-9" "$T/lb" && grep -qx "Spec-scenarios: +S-mine-001" "$T/lb" || { cat "$T/l1" "$T/lb"; false; }'
+cd "$R" || exit 2
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

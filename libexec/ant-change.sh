@@ -12,7 +12,9 @@
 # commit and EVIDENCE say so. With approval=human, `approve` needs --by and the
 # words that approved it; an answer to a question is not approval. Either way
 # the approval is bound to the content of every feature file changed since
-# base and to .ant/gauntlet.conf: an edit after it is drift.
+# the change's base (change_base: the recorded one, or after a rebase the
+# merge-base with the mainline) and to .ant/gauntlet.conf: an edit after it is
+# drift.
 set -uo pipefail
 # shellcheck source=./lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -48,7 +50,7 @@ case "$verb" in
     elif [ "$mode" = human ]; then
       echo "ant change: approval=human -- approve needs --by \"<the words that approved this spec>\""; exit 1
     fi
-    st="$(state "$(cat "$dir/base")")"
+    st="$(state "$(change_base "$dir" | cut -f1)")"
     { echo "mode $mode"; [ -n "$by" ] && echo "by $by"; echo "time $(date -u +%Y-%m-%dT%H:%M:%SZ)"; printf '%s\n' "$st"; } > "$dir/approval"
     echo "ant change: approved ($mode$([ -n "$by" ] && echo ": $by"); specs $(grep '^feature ' <<<"$st" | git hash-object --stdin | cut -c1-12), $(grep -c '^feature ' <<<"$st") feature file(s))"
     ;;
@@ -59,7 +61,7 @@ case "$verb" in
       echo "ant change: drifted -- this approval predates the gauntlet binding; show the spec and .ant/gauntlet.conf and approve again"; exit 1
     fi
     # A set, not a sequence: compared sorted.
-    now="$(state "$(cat "$dir/base")" | sort)"
+    now="$(state "$(change_base "$dir" | cut -f1)" | sort)"
     was="$(grep -E '^(feature|gauntlet) ' "$dir/approval" | sort)"
     if [ "$now" != "$was" ]; then
       if [ "$(grep '^gauntlet ' <<<"$now")" != "$(grep '^gauntlet ' <<<"$was")" ]; then

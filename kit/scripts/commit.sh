@@ -51,6 +51,7 @@
 #   Evidence-walk: <n> verified, ...        the UI walk's outcomes, counted
 #   Evidence-walk-debt: <journey> -- ...    a journey NOT VERIFIED or INCONCLUSIVE (push-scope lists it)
 #   Evidence-ant: <version> (code <hash>)   which ant judged it
+#   Evidence-env-pass: <names>              variables the run passed through (ANT_GATE_ENV_PASS)
 #   Decision: D-<n> | none -- <reason>       from the change's Revisions lines
 # Refused, nothing committed: no approval, or a feature spec or
 # .ant/gauntlet.conf changed since it; no PASS EVIDENCE; a named path that
@@ -387,6 +388,20 @@ if [[ -n "$change" ]]; then
   W="$ROOT/.ant/work/$change"
   [[ -f "$W/base" ]] || ch_fail "no change $change -- ant change new $change"
   base="$(cat "$W/base")"
+  # S-commit-013: the base the EVIDENCE ran against ("- base: <sha>", ant's
+  # change_base), when it only moves the recorded one forward along HEAD's
+  # history: after a rebase, or when the change lands from a worktree into the
+  # mainline, the commits other changes landed meanwhile are not this one's --
+  # their features, Revisions lines and decisions stay out of its checks and
+  # trailers. Anything else keeps the recorded base.
+  if [[ -f "$W/EVIDENCE.md" ]]; then
+    # One sed, no pipe: the header only, the first base line.
+    ebase="$(sed -n '/^## /q; /^- base: [0-9a-f]\{40\} (/{s/^- base: \([0-9a-f]\{40\}\) (.*/\1/p;q;}' "$W/EVIDENCE.md")"
+    if [[ -n "$ebase" && "$ebase" != "$base" ]] && git cat-file -e "$ebase^{commit}" 2>/dev/null &&
+       git merge-base --is-ancestor "$base" "$ebase" 2>/dev/null && git merge-base --is-ancestor "$ebase" HEAD 2>/dev/null; then
+      base="$ebase"
+    fi
+  fi
   fdirs="$(cconf features)"; fdirs="${fdirs:-specs/features}"
   ddir="$(cconf decisions)"; ddir="${ddir:-specs/decisions}"
   [[ -f "$W/approval" ]] || ch_fail "$change is not approved -- ant change approve $change"
@@ -512,6 +527,10 @@ $usage"
   reruns="$(sed -n '/^- reruns: /{s//Evidence-reruns: /p;q;}' <<<"$hdr")"
   [[ -z "$reruns" ]] || trailers="$trailers
 $reruns"
+  # S-evidence-015: the variables the run passed through on the caller's word.
+  envpass="$(sed -n 's/^- gate env passed: \([A-Za-z0-9_ ]*\) (ANT_GATE_ENV_PASS)$/Evidence-env-pass: \1/p' <<<"$hdr" | head -1)"
+  [[ -z "$envpass" ]] || trailers="$trailers
+$envpass"
   override="$(sed -n 's/^- tier override: \(.*\)/Evidence-tier-override: \1/p' <<<"$hdr" | head -1)"
   # The override names the file that set the floor; it leaves only when that
   # file is in this commit -- in a shared tree it may be another session's.

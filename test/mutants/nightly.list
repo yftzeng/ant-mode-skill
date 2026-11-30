@@ -121,7 +121,7 @@
 + o="$ch: sent"; : "$(echo "[$(basename "$ROOT" | clean 60)] nightly $D: RED
 - local c; c="$(sed -nE 's/.* at ([0-9a-f]{7,40})( .*)?$/\1/p' <<<"$2" | head -1)"
 + local c; c=""
-- if [ "$(status_of "$D" "$prior")" = RED ]; then pn=
+- if [ "$(status_of "$D" "$prior")" = RED ] && [ -n "$prior_c" ]; then pn=
 + if false; then pn=
 - rm -rf "${dir:?}/REPORT.md" "${dir:?}/VERDICT"
 + :
@@ -137,11 +137,11 @@
 + ref="$(mktemp -d)/ref"
 - if [ -z "$off" ] && [ -n "$touch_fix" ] && [ "$fx" = on ] && [ -z "$(qual_of "$nn")" ]; then
 + if [ -z "$off" ] && [ -n "$touch_fix" ] && [ "$fx" = on ] && [ -z "$(ext_of "$nn")" ]; then
-- touch_fix="$fx$nn$ct$cu"
-+ touch_fix=x
-- nightly=off|nightly_fix=off) off=1 ;;
-+ nightly=off|nightly_fix=off) off= ;;
-- secrets_ok && [ -n "$(secret "$k")" ] || { echo "ant nightly set: nightly_notify=$nn
+- touch_fix="$fx$nn$ct$cu$nt" touch_ch="$nn$nt"
++ touch_fix=x touch_ch="$nn$nt"
+- off="$turn_off"; [ "$fx" != off ] || off=1
++ off=""
+- secrets_ok && secret_set "$k" || { echo "ant nightly set: nightly_notify=$nn
 + true || { echo "ant nightly set: nightly_notify=$nn
 - if [ -z "$(qual_of "$(val nightly_notify)")" ]; then
 + if [ -z "$ext" ]; then
@@ -165,3 +165,25 @@
 + if false; then
 - [ -n "$(ls -A "$NBASE/$gd" 2>/dev/null)" ] || how=
 + true || how=
+# Round 8 (2026-11-30, S-nightly-014): Discord out of QUALIFY, set's final
+# values, blank keys, fhash, FIFO reads, the changed-notify red, the branch-only
+# wording, the look-back past a RED with no commit, no send on a skipped
+# re-run, fsmonitor off. Killed by the S-nightly-014 blocks of both suites.
+- QUALIFY="slack email other"
++ QUALIFY="slack discord email other"
+- touch_fix="$fx$nn$ct$cu$nt" touch_ch="$nn$nt"
++ touch_fix="$fx$nn$ct$cu" touch_ch="$nn$nt"
+- [ -n "$touch_ch" ] && [ -z "$turn_off" ]; then
++ [ -n "$touch_ch" ]; then
+- secret_set() { local v; v="$(trim "$(secret "$1")")"; [ -n "$v" ] && [ "${v:0:1}" != "#" ]; }
++ secret_set() { local v; v="$(trim "$(secret "$1")")"; [ -n "$v" ]; }
+- elif [ -f "$1" ]; then { ls -ldn "$1" 2>/dev/null | awk '{ print $1, $2, $3, $4, $5 }'; cat "$1" 2>/dev/null; } | git hash-object --stdin
++ elif [ -e "$1" ]; then { ls -ldn "$1" 2>/dev/null | awk '{ print $1, $2, $3, $4, $5 }'; cat "$1" 2>/dev/null; } | git hash-object --stdin
+- case "$tamper" in *"notification secrets file"*|*"curlrc"*)
++ case "$tamper" in *"no such thing"*)
+- unfinished="${unfinished:+$unfinished, }$gd ($how)"
++ unfinished="${unfinished:+$unfinished, }$gd"
+- if [ -z "$out" ] && [ -z "$extra" ] && [ "$skip_rerun" = 1 ]; then
++ if false; then
+- git() { command git -c core.fsmonitor=false "$@"; }
++ git() { command git "$@"; }

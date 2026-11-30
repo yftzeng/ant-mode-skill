@@ -61,13 +61,39 @@ check "set: valid settings are written" '"$ANT" nightly set nightly=on nightly_t
 check "set: a channel whose key is not in the secrets file is refused, and says which" \
   '! "$ANT" nightly set nightly_notify=session-start,discord > "$T/s3" 2>&1 && grep -q "DISCORD_WEBHOOK_URL" "$T/s3" && ! grep -q "discord" .ant/config'
 check "set: the fix agent with only Telegram or ntfy is refused: the bot can delete what it sent" \
-  '! "$ANT" nightly set nightly_fix=on nightly_fix_cap_tokens=1000 nightly_notify=telegram > "$T/s4" 2>&1 && grep -q "slack, discord or email" "$T/s4" && ! "$ANT" nightly set nightly_fix=on nightly_fix_cap_tokens=1000 nightly_notify=push,telegram >/dev/null 2>&1 && ! grep -q "^nightly_fix=on" .ant/config'
+  '! "$ANT" nightly set nightly_fix=on nightly_fix_cap_tokens=1000 nightly_notify=telegram > "$T/s4" 2>&1 && grep -q "slack or email" "$T/s4" && ! "$ANT" nightly set nightly_fix=on nightly_fix_cap_tokens=1000 nightly_notify=push,telegram >/dev/null 2>&1 && ! grep -q "^nightly_fix=on" .ant/config'
 check "  ... alongside slack they are accepted" '"$ANT" nightly set nightly_fix=on nightly_fix_cap_tokens=1000 nightly_notify=telegram,slack >/dev/null 2>&1 && "$ANT" nightly set nightly_fix=off nightly_notify=session-start >/dev/null 2>&1'
 setconf nightly_fix on; setconf nightly_notify session-start
 check "set: a stored fix=on without a channel does not block nightly=off or an unrelated key" \
-  '"$ANT" nightly set nightly_time=03:15 >/dev/null 2>&1 && "$ANT" nightly set nightly=off >/dev/null 2>&1 && grep -qx "nightly=off" .ant/config && "$ANT" nightly set nightly=on >/dev/null 2>&1'
-setconf nightly_fix off; setconf nightly_notify session-start,slack
+  '"$ANT" nightly set nightly_time=03:15 >/dev/null 2>&1 && "$ANT" nightly set nightly=off >/dev/null 2>&1 && grep -qx "nightly=off" .ant/config'
+# (Turning it back on with nightly=on is checked: S-nightly-014 below.)
+setconf nightly on; setconf nightly_fix off; setconf nightly_notify session-start,slack
 sed -i.bak '/^nightly_fix_cap_tokens=/d' .ant/config; rm -f .ant/config.bak
+# @S-nightly-014
+# Round 8: Discord does not qualify (operator 2026-11-30: a webhook message can
+# be deleted by a guessed id); set judges "off" by the final values, counts
+# nightly=on as touching the fix agent, and takes turning off without a key;
+# a blank or comment-only key is no key.
+SECF="$HOME/.claude/ant-mode/secrets"; cp "$SECF" "$T/sec.keep"
+printf 'DISCORD_WEBHOOK_URL=https://discord.example.invalid/api/webhooks/1/x\n' >> "$SECF"
+check "set: the fix agent with only Discord is refused, and says why" \
+  '! "$ANT" nightly set nightly_fix=on nightly_fix_cap_tokens=1000 nightly_notify=discord > "$T/s5" 2>&1 && grep -q "slack or email" "$T/s5" && grep -qi "discord" "$T/s5" && ! grep -q "^nightly_fix=on" .ant/config'
+check "  ... beside slack Discord is accepted" '"$ANT" nightly set nightly_fix=on nightly_fix_cap_tokens=1000 nightly_notify=discord,slack >/dev/null 2>&1 && "$ANT" nightly set nightly_fix=off nightly_notify=session-start,slack >/dev/null 2>&1'
+check "set: a repeated nightly= is judged by its last value: a Telegram-only fix agent is refused" \
+  '! "$ANT" nightly set nightly=off nightly=on nightly_fix=on nightly_fix_cap_tokens=1000 nightly_notify=telegram,push >/dev/null 2>&1 && ! grep -q "^nightly_fix=on" .ant/config'
+check "set: nightly=on counts as touching the fix agent: a stored Telegram-only agent is not turned back on" \
+  '"$ANT" nightly set nightly=off nightly_fix=on nightly_fix_cap_tokens=1000 nightly_notify=telegram >/dev/null 2>&1 && ! "$ANT" nightly set nightly=on > "$T/s6" 2>&1 && grep -q "cannot be retracted" "$T/s6" && grep -qx "nightly=off" .ant/config'
+setconf nightly on; setconf nightly_fix off; setconf nightly_notify session-start,slack
+sed -i.bak '/^nightly_fix_cap_tokens=/d' .ant/config; rm -f .ant/config.bak
+grep -v '^SLACK_WEBHOOK_URL=' "$T/sec.keep" > "$SECF"; chmod 600 "$SECF"
+check "set: turning off is accepted though a channel in the same call has no key" \
+  '"$ANT" nightly set nightly=off nightly_notify=slack >/dev/null 2>&1 && grep -qx "nightly=off" .ant/config && grep -qx "nightly_notify=slack" .ant/config'
+setconf nightly on; setconf nightly_notify session-start,slack
+printf 'OTHER_NOTIFY_CMD=   \n' >> "$SECF"
+check "set: a blank OTHER_NOTIFY_CMD is no key" '! "$ANT" nightly set nightly_notify=other > "$T/s7" 2>&1 && grep -q "OTHER_NOTIFY_CMD" "$T/s7"'
+grep -v '^OTHER_NOTIFY_CMD=' "$SECF" > "$T/sec.tmp"; printf 'OTHER_NOTIFY_CMD=  # todo\n' >> "$T/sec.tmp"; cat "$T/sec.tmp" > "$SECF"
+check "  ... nor a comment-only one" '! "$ANT" nightly set nightly_notify=other > "$T/s8" 2>&1 && grep -q "OTHER_NOTIFY_CMD" "$T/s8"'
+cp "$T/sec.keep" "$SECF"; chmod 600 "$SECF"; setconf nightly on; setconf nightly_fix off; setconf nightly_notify session-start,slack
 check "status shows every setting with its value" '"$ANT" nightly status > "$T/st" 2>&1 && grep -qx "  nightly_time=03:15" "$T/st" && grep -qx "  nightly_merge=nobody" "$T/st" && grep -qx "  nightly_walk_max=3" "$T/st"'
 rm -f "$HOME/.claude/ant-mode/secrets"  # the runs below begin with no secrets file
 check "schedule prints a crontab line for the time and installs nothing" \

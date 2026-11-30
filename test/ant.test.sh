@@ -209,6 +209,17 @@ printf 'gate_env=PROBE_LAYER_ENV\n' >> .ant/config
 check "evidence: gate_env= passes a named variable through" \
   '! PROBE_LAYER_ENV=1 "$ANT" evidence with-deps --tier 1 > "$T/d5" 2>&1'
 sed '/^gate_env=/d' .ant/config > "$T/c" && cp "$T/c" .ant/config
+# 2026-11-29: a test shim that read its target from the caller's environment
+# silently ran against its default. ANT_GATE_ENV_PASS passes names for one
+# run, on the caller's word, and the report and the commit say so.
+check "evidence: ANT_GATE_ENV_PASS passes a variable for one run, and the report names it" \
+  '! PROBE_LAYER_ENV=1 ANT_GATE_ENV_PASS=PROBE_LAYER_ENV "$ANT" evidence with-deps --tier 1 > "$T/d6" 2>&1 && grep -q "gate env passed on your word (ANT_GATE_ENV_PASS): PROBE_LAYER_ENV" "$T/d6" && grep -qx -- "- gate env passed: PROBE_LAYER_ENV (ANT_GATE_ENV_PASS)" .ant/work/with-deps/EVIDENCE.md || { cat "$T/d6"; false; }'
+check "evidence: ANT_GATE_ENV_PASS naming a variable that is not set is refused before anything runs" \
+  '! ANT_GATE_ENV_PASS=NOT_SET_ANYWHERE_X "$ANT" evidence with-deps --tier 1 > "$T/d7" 2>&1 && grep -q "names NOT_SET_ANYWHERE_X, which is not set" "$T/d7" || { cat "$T/d7"; false; }'
+check "evidence: ANT_GATE_ENV_PASS never passes MAKEFLAGS (nor a name that is not one)" \
+  '! MAKEFLAGS=i ANT_GATE_ENV_PASS=MAKEFLAGS "$ANT" evidence with-deps --tier 1 > "$T/d8" 2>&1 && grep -q "names MAKEFLAGS, which no layer is ever given" "$T/d8" && ! ANT_GATE_ENV_PASS="A-B" "$ANT" evidence with-deps --tier 1 > "$T/d9" 2>&1 && grep -q "not a variable name" "$T/d9" || { cat "$T/d8" "$T/d9"; false; }'
+check "  ... and an exported list reaches no other command (ant verdict run)" \
+  'PROBE_LAYER_ENV=1 ANT_GATE_ENV_PASS=PROBE_LAYER_ENV "$ANT" verdict run envp -- bash -c "[ -z \"\${PROBE_LAYER_ENV:-}\" ]" > "$T/d10" 2>&1 || { cat "$T/d10"; false; }'
 printf '%s\n' "$base_conf" | setconf
 
 # Measured on a real repo 2026-10-18: `make precommit` read the rest of the

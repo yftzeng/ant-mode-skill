@@ -956,5 +956,57 @@ check "push-scope: a commit with no note is one short line: sha and subject" \
 "$ANT" push-scope > "$T/ps20b" 2>&1; "$ANT" push-scope -v > "$T/ps21" 2>&1
 check "push-scope: -v prints every commit in full, verdict unchanged" \
   'grep -qE "^  ✓ [0-9a-f]+ [0-9]{4}-.* chore: restore the policy$" "$T/ps21" && [ "$(tail -n 1 "$T/ps20b")" = "$(tail -n 1 "$T/ps21")" ] || { cat "$T/ps21"; false; }'
+
+# @S-evidence-029
+# A change on a branch of its own that is rebased: the base moves to the
+# merge-base with the mainline, so what other changes landed meanwhile is not
+# counted as this change's (their scenarios, their approval state).
+RB=$(mkrepo rebase); cd "$RB" || exit 2
+"$ANT" init >/dev/null 2>&1; git branch -M main
+printf 'suite | 1 | pass | true\n' > .ant/gauntlet.conf
+mkdir -p tests
+feature alpha "Alpha" "S-alpha-001|one" "- 2026-11-30 · +S-alpha-001 · decision: none -- first"
+printf '# @S-alpha-001 @N-alpha-001\ntrue\n' > tests/alpha.test.sh
+git add -A; git commit -q --no-verify -m alpha
+git checkout -q -b wt-mine
+"$ANT" change new mine >/dev/null 2>&1
+feature beta "Beta" "S-beta-001|two" "- 2026-11-30 · +S-beta-001 · decision: none -- mine"
+printf '# @S-beta-001 @N-beta-001\ntrue\n' > tests/beta.test.sh
+git add -A; git commit -q --no-verify -m "wip: beta"
+"$ANT" change approve mine --by "yes" >/dev/null 2>&1
+git checkout -q main
+feature gamma "Gamma" "S-gamma-001|three" "- 2026-11-30 · +S-gamma-001 · decision: none -- another change"
+git add -A; git commit -q --no-verify -m "another change lands"
+git checkout -q wt-mine; git rebase -q main >/dev/null 2>&1
+check "evidence: after a rebase the approval is not drifted by another change's feature" \
+  '"$ANT" change status mine > "$T/rb0" 2>&1 && grep -q "approved (human: yes)" "$T/rb0" || { cat "$T/rb0"; false; }'
+check "evidence: after a rebase only this change's scenarios count; the base is the merge-base with the mainline" \
+  '"$ANT" evidence mine --tier 1 > "$T/rb1" 2>&1 && grep -qx -- "- scenarios: +S-beta-001" .ant/work/mine/EVIDENCE.md && grep -qE "^- base: $(git rev-parse main) \(merge-base with main; recorded [0-9a-f]{12}; branch\)$" .ant/work/mine/EVIDENCE.md || { cat "$T/rb1"; grep "^- " .ant/work/mine/EVIDENCE.md; false; }'
+git branch -q -m main trunk; printf 'mainline=trunk\n' >> .ant/config
+check "evidence: mainline= names the mainline when it is neither main nor master" \
+  '"$ANT" evidence mine --tier 1 > "$T/rb2" 2>&1 && grep -qx -- "- scenarios: +S-beta-001" .ant/work/mine/EVIDENCE.md && grep -q "^- base: .*merge-base with trunk" .ant/work/mine/EVIDENCE.md || { cat "$T/rb2"; false; }'
+sed -i.bak '/^mainline=/d' .ant/config && rm -f .ant/config.bak; git branch -q -m trunk main
+git checkout -q main
+check "evidence: on the mainline itself the recorded base stands" \
+  '"$ANT" change new trunkwork >/dev/null 2>&1 && "$ANT" evidence trunkwork --tier 1 > "$T/rb3" 2>&1 && grep -qE "^- base: [0-9a-f]{40} \(recorded; trunk\)$" .ant/work/trunkwork/EVIDENCE.md || { cat "$T/rb3"; false; }'
+git checkout -q wt-mine
+
+# @S-evidence-030
+# On a branch of its own the tier floor reads the change's commits since its
+# base too: a WIP commit does not hide a file that sets the floor.
+printf 'tier4_paths=^auth/\ntier3_content=require_admin\\(\ncontent_scope=\\.py$\n' >> .ant/config
+git add -A; git commit -q --no-verify -m "policy"
+mkdir -p auth; echo k > auth/keys.py; git add -A; git commit -q --no-verify -m "wip: auth"
+check "evidence: a tier 4 file in a WIP commit on the change's branch sets the floor" \
+  '! "$ANT" evidence mine --tier 2 > "$T/wf1" 2>&1 && grep -q "tier 2 is below the floor 4 set by auth/keys.py (tier4_paths)" "$T/wf1" || { cat "$T/wf1"; false; }'
+git rm -q -r auth; git commit -q --no-verify -m "wip: no auth after all"
+git checkout -q main; mkdir -p api; printf 'require_admin(user)\n' > api/route.py; git add -A; git commit -q --no-verify -m "a guarded route"
+git checkout -q wt-mine; git rebase -q main >/dev/null 2>&1
+printf 'pass\n' > api/route.py; git commit -q --no-verify -am "wip: drop the guard call"
+check "evidence: a guard call a WIP commit removed keeps its content floor (the base's copy)" \
+  '! "$ANT" evidence mine --tier 1 > "$T/wf2" 2>&1 && grep -q "below the floor 3 set by api/route.py (tier3_content)" "$T/wf2" || { cat "$T/wf2"; false; }'
+git checkout -q main
+check "evidence: on the mainline a tier 4 file already committed still sets no floor" \
+  '"$ANT" change new trunk2 >/dev/null 2>&1; printf "tier4_paths=^auth/\n" >> .ant/config && mkdir -p auth && echo t > auth/t.py && git add -A && git commit -q --no-verify -m "another session: policy and an auth file" && "$ANT" evidence trunk2 --tier 1 > "$T/wf3" 2>&1 || { cat "$T/wf3"; false; }'
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

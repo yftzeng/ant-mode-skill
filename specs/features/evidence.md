@@ -96,6 +96,7 @@ Feature: evidence per old-coder's report
     When  ant evidence runs a layer (and scripts/commit.sh its gate, ant hotfix clear its full gate)
     Then  the command sees only PATH, HOME, USER, LOGNAME, LANG, LC_ALL, TERM, TMPDIR and the names .ant/config's gate_env= lists, never MAKEFLAGS, GNUMAKEFLAGS, MFLAGS, MAKEFILES, MAKELEVEL, BASH_ENV or ENV whatever gate_env= says
     And   so no variable exported in the caller's shell changes what a layer or the gate checks: MAKEFLAGS=i made a failing make layer pass, and commit.sh --change then reused that evidence instead of running its gate
+    And   ANT_GATE_ENV_PASS=VAR1,VAR2 (commas or spaces) passes those variables to ant evidence's layers for that run, on the caller's word: each must be a plain name that is set (else the run is refused before anything runs), never one of the names above; the run prints "gate env passed on your word (ANT_GATE_ENV_PASS): <names>", the report says "- gate env passed: <names> (ANT_GATE_ENV_PASS)" (names, never values) and scripts/commit.sh --change carries "Evidence-env-pass: <names>"; no other command (verdict, hotfix, nightly, commit.sh's gate) reads it
   @S-evidence-022
   Scenario: a bad review fails before any layer runs
     Given --tier 3 or 4 and a review.md (or review skip line) that the review checks refuse
@@ -140,6 +141,17 @@ Feature: evidence per old-coder's report
   @S-evidence-028
   Scenario: the report names the ant that judged it
     Then  the report's header says "- ant: <VERSION> (code <12 hex>)", the hash of its bin, libexec and kit files whatever the install path, and scripts/commit.sh --change carries it as "Evidence-ant: <the same text>"
+  @S-evidence-029
+  Scenario: a rebased change counts only its own work
+    Given a change started with ant change new on a branch that is not the mainline (mainline= in .ant/config, default main, else master), and the branch was rebased onto a mainline that other changes landed on
+    Then  its base is HEAD's merge-base with the mainline when that descends from the recorded base, else the recorded base; on the mainline itself, or with no mainline, the recorded base
+    And   the scenarios (+ ~ -), the scenario-to-test map, the changed dependency manifests and the approval state (ant change approve and status) are computed from that base, so another change's feature or manifest is not this change's
+    And   the report says "- base: <sha> (<how>; <branch|trunk>)", how being "recorded" or "merge-base with <mainline>; recorded <12 hex>", and the run prints the line when the base moved
+  @S-evidence-030
+  Scenario: on a branch of its own the tier floor reads the change's commits too
+    Given a change on a branch that is not the mainline, with WIP commits since its base
+    Then  the tier floor is computed over every file changed from the base to the working tree (committed, uncommitted, untracked; both ends of a rename) -- the whole diff, as scripts/commit.sh sees it when the change lands -- and a content key also reads the base's copy, so a guard call a WIP commit removed keeps its floor
+    And   on the mainline (or with no mainline) the floor reads only what is not committed against HEAD, as before: other sessions' commits on a shared trunk are not this change's
 ```
 
 ## Revisions
@@ -176,3 +188,4 @@ Feature: evidence per old-coder's report
 - 2026-11-24 · ~S-evidence-024 · decision: none -- tier 4 review round 3 (sonnet; opus security lens): HUP and QUIT ended the run and left the layer, now in its own process group, running; a signal in the fork window could stop a stale group
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
 - 2026-11-28 · ~S-evidence-006 +S-evidence-025 +S-evidence-026 +S-evidence-027 +S-evidence-028 · decision: none -- operator (2026-11-27, QA uplift from pstack): a review blocks only on a user-hit bug, a failed gate or a wrong shipped doc, shown by a run or a file:line trace (pstack's interrogate keeps only findings a run proves), else Consider; a Dropped list; a dismissal needs a disproof and trust-boundary findings are never dismissed by the author; the tier 3-4 failure model names its one safety fact with a certainty ladder and the proving command (pstack's blast-radius); walk outcomes VERIFIED / NOT VERIFIED / INCONCLUSIVE with "UI unverified" turned into listed debt; reports record which ant ran (the move-out review found they did not)
+- 2026-11-30 · +S-evidence-029 +S-evidence-030 ~S-evidence-015 · decision: none -- the recorded base was not moved by a rebase, so a land picked up the scenarios and decisions of changes that landed meanwhile, and the tier floor read only uncommitted files, so a WIP commit in a worktree hid a tier 3 file that commit.sh saw at land time (a generic kit gap seen in a consuming repo, 2026-11-29/30); merge-base with the mainline chosen over a step that rewrites the base file on rebase, because nothing guarantees that step runs. A test shim reading its target from the environment silently ran against its default: ANT_GATE_ENV_PASS added as a named, reported pass-through for one run, not a change to the allow-list
