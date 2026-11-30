@@ -105,9 +105,15 @@
 + c=""; { echo "$1"; return 0; }
 - branch_of "refs/heads/$m" || echo "!the branch $m is a symbolic ref to no branch"
 + echo "refs/heads/$m"
-- grep -qxF -- "$2" <<<"$fp" || return 1
+- grep -qxF -- "$2" <<<"$fp" || { echo "the merge-base is off the mainline's first-parent line"; return 1; }
 + :
-- ($0 in h) && !($0 in f) { bad = 1 } END { exit bad }'
-+ ($0 in h) && !($0 in f) { bad = 0 } END { exit bad }'
-- if took_mainline "$rec" "$mb" "$ml"; then
+- if (c in h) exit 1
++ if (0) exit 1
+- if why="$(took_mainline "$rec" "$mb" "$ml")"; then
 + if true; then
+# Review A r3 (2026-12-01): the recorded base on the mainline's first-parent
+# line; the walk through every parent, not the first-parent line alone.
+- [ "$(git -C "$ROOT" rev-parse -q --verify "$(tail -n 1 <<<"$fp")^1" 2>/dev/null)" = "$1" ] ||
++ true ||
+- for (i = 1; i <= n[c]; i++) s[++k] = p[c, i] }
++ for (i = 1; i <= n[c] && i < 2; i++) s[++k] = p[c, i] }

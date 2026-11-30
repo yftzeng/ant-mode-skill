@@ -488,23 +488,44 @@ branch_of() {  # <refs/heads/... or refs/remotes/...>
   echo "$c"
 }
 # Whether HEAD's branch took the mainline up to <mb> -- a rebase onto it, a
-# merge of it -- rather than the mainline taking the branch (review A r2,
-# opus M2). <mb> must be on the mainline's first-parent line: a branch merged
-# INTO the mainline (git-flow's develop after a release) leaves it on a
-# second parent. And no commit HEAD's own first-parent line made since <rec>
-# may be in <mb> off that line: once the mainline is merged back into the
-# branch, the branch's own commits come in through a second parent of the
-# mainline. A fast-forward of the mainline to the branch (or of the branch
-# to a mainline that merged it) cannot be told from a rebase: mainline=
-# names the branch sessions commit on (git-flow: develop).
+# merge of it -- rather than the mainline taking the branch (review A r2 opus
+# M2, r3 opus M1 and M2); when not, prints why. Three checks:
+# - <mb> is on the mainline's first-parent line: a branch merged INTO the
+#   mainline (git-flow's develop after a release, a topic branch merged into
+#   both) leaves it on a second parent;
+# - <rec> is on that line too: a change started on a branch the mainline
+#   later merged (develop fast-forwarded to the release by a plain back-merge,
+#   a stacked branch) keeps its recorded base -- fail-closed, the mainline's
+#   commits since count as its own until it lands;
+# - no commit HEAD reaches through any parent, without entering that line,
+#   is in <mb>: a commit of the change that came in through a second parent
+#   (a topic branch, a pull merge) and that the mainline also took.
+# Left open: the mainline fast-forwarded to the branch, or a branch that
+# equalled the mainline when the change started, cannot be told from a
+# rebase (mainline= names the branch sessions commit on; git-flow: develop),
+# and a landing by content (squash, rebase-merge) leaves no ancestry to see.
 took_mainline() {  # <rec> <mb> <mainline ref>
-  local fp own held
-  fp="$(git -C "$ROOT" rev-list --first-parent "$3" "^$1" 2>/dev/null)" || return 1
-  grep -qxF -- "$2" <<<"$fp" || return 1
-  own="$(git -C "$ROOT" rev-list --first-parent HEAD "^$1" 2>/dev/null)" || return 1
-  held="$(git -C "$ROOT" rev-list "$2" "^$1" 2>/dev/null)" || return 1
-  awk 'FILENAME == ARGV[1] { f[$0] = 1; next } FILENAME == ARGV[2] { h[$0] = 1; next }
-       ($0 in h) && !($0 in f) { bad = 1 } END { exit bad }' <(printf '%s\n' "$fp") <(printf '%s\n' "$held") - <<<"$own"
+  local fp all held top
+  fp="$(git -C "$ROOT" rev-list --first-parent "$3" "^$1" 2>/dev/null)" && [ -n "$fp" ] ||
+    { echo "the mainline's history could not be read"; return 1; }
+  grep -qxF -- "$2" <<<"$fp" || { echo "the merge-base is off the mainline's first-parent line"; return 1; }
+  [ "$(git -C "$ROOT" rev-parse -q --verify "$(tail -n 1 <<<"$fp")^1" 2>/dev/null)" = "$1" ] ||
+    { echo "the recorded base is off the mainline's first-parent line"; return 1; }
+  top="$(git -C "$ROOT" rev-parse -q --verify HEAD 2>/dev/null)" &&
+    all="$(git -C "$ROOT" rev-list --parents HEAD "^$1" 2>/dev/null)" &&
+    held="$(git -C "$ROOT" rev-list "$2" "^$1" 2>/dev/null)" || { echo "the branch's history could not be read"; return 1; }
+  # Inputs: the mainline's first-parent line (f), what <mb> holds (h), and
+  # "commit parents..." for every commit since <rec> HEAD reaches (stdin).
+  awk -v top="$top" 'FILENAME == ARGV[1] { f[$0] = 1; next } FILENAME == ARGV[2] { h[$0] = 1; next }
+    { n[$1] = NF - 1; for (i = 2; i <= NF; i++) p[$1, i - 1] = $i }
+    END { s[k = 1] = top
+          while (k > 0) { c = s[k--]
+            if ((c in seen) || (c in f) || !(c in n)) continue
+            seen[c] = 1
+            if (c in h) exit 1
+            for (i = 1; i <= n[c]; i++) s[++k] = p[c, i] }
+          exit 0 }' <(printf '%s\n' "$fp") <(printf '%s\n' "$held") - <<<"$all" ||
+    { echo "the mainline took this branch's commits"; return 1; }
 }
 # The commit a change's own work starts from (S-evidence-029), as
 # "<sha>\t<scope>\t<how>". The recorded base is HEAD at `ant change new`; a
@@ -514,7 +535,7 @@ took_mainline() {  # <rec> <mb> <mainline ref>
 # mainline when that descends from the recorded one and the branch took it
 # from the mainline (took_mainline): what the mainline holds is not this
 # change's, unless the mainline took it from the branch (the recorded base
-# stands, and the report says so). scope: branch -- every commit since the
+# stands, and the report says why). scope: branch -- every commit since the
 # base is this change's (a worktree's own branch), so the tier floor reads them all
 # (S-evidence-030); trunk -- the mainline itself or a remote's copy of the
 # branch HEAD is on (main with mainline=origin/main), a detached HEAD (a CI
@@ -523,7 +544,7 @@ took_mainline() {  # <rec> <mb> <mainline ref>
 # A change whose recorded base a rebase rewrote (it started on WIP commits of
 # its branch) keeps that base: it is no ancestor of the merge-base.
 change_base() {  # <change dir>
-  local rec ml mb h r scope=trunk how=recorded
+  local rec ml mb h r why scope=trunk how=recorded
   rec="$(cat "$1/base" 2>/dev/null)"
   if [ -z "$rec" ] || ! git -C "$ROOT" cat-file -e "$rec^{commit}" 2>/dev/null; then
     rec="$(git -C "$ROOT" rev-parse -q --verify HEAD)" || return 1
@@ -542,11 +563,11 @@ change_base() {  # <change dir>
   fi
   if [ "$scope" = branch ] && mb="$(git -C "$ROOT" merge-base HEAD "$ml" 2>/dev/null)" && [ -n "$mb" ] && [ "$mb" != "$rec" ] &&
      git -C "$ROOT" merge-base --is-ancestor "$rec" "$mb" 2>/dev/null; then
-    if took_mainline "$rec" "$mb" "$ml"; then
+    if why="$(took_mainline "$rec" "$mb" "$ml")"; then
       r="${ml#refs/heads/}"; r="${r#refs/remotes/}"
       printf '%s\tbranch\tmerge-base with %s; recorded %s\n' "$mb" "$r" "${rec:0:12}"; return 0
     fi
-    how="recorded; the mainline took this branch's commits"
+    how="recorded; ${why:-the base could not be checked}"
   fi
   printf '%s\t%s\t%s\n' "$rec" "$scope" "$how"
 }

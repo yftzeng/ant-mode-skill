@@ -1085,7 +1085,7 @@ feature delta "Delta" "S-delta-001|four" "- 2026-12-01 · +S-delta-001 · decisi
 git add -A; git commit -q --no-verify -m "delta on develop, its test not written yet"
 git checkout -q main; git merge -q --no-ff --no-edit develop; git checkout -q develop
 check "evidence: a release that merges develop into main leaves the change's own commits on develop its own" \
-  '! "$ANT" evidence own --tier 1 > "$T/gf1" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; the mainline took this branch.s commits; branch\)$" .ant/work/own/EVIDENCE.md || { cat "$T/gf1"; false; }'
+  '! "$ANT" evidence own --tier 1 > "$T/gf1" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; the merge-base is off the mainline.s first-parent line; branch\)$" .ant/work/own/EVIDENCE.md || { cat "$T/gf1"; false; }'
 git merge -q --no-ff --no-edit main
 check "evidence: and so does main merged back into develop after the release" \
   '! "$ANT" evidence own --tier 1 > "$T/gf2" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; the mainline took this branch.s commits; branch\)$" .ant/work/own/EVIDENCE.md || { cat "$T/gf2"; false; }'
@@ -1109,6 +1109,27 @@ git add -A; git commit -q --no-verify -m "zeta on a topic branch, its test not w
 git checkout -q feat2; git merge -q --no-ff --no-edit topic-z
 git checkout -q main; git merge -q --no-ff --no-edit topic-z; git checkout -q feat2
 check "evidence: a topic branch merged into both the branch and main leaves its commits the change's own" \
-  '! "$ANT" evidence topic --tier 1 > "$T/gf4" 2>&1 && grep -q "S-zeta-001.*UNMAPPED" .ant/work/topic/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; the mainline took this branch.s commits; branch\)$" .ant/work/topic/EVIDENCE.md || { cat "$T/gf4"; grep "^- " .ant/work/topic/EVIDENCE.md; false; }'
+  '! "$ANT" evidence topic --tier 1 > "$T/gf4" 2>&1 && grep -q "S-zeta-001.*UNMAPPED" .ant/work/topic/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; the merge-base is off the mainline.s first-parent line; branch\)$" .ant/work/topic/EVIDENCE.md || { cat "$T/gf4"; grep "^- " .ant/work/topic/EVIDENCE.md; false; }'
+# Review A r3 (opus M1): a commit of the change that came in through a second
+# parent (the topic branch) and that main also took stays the change's after
+# the branch merges main in: the base check walks every parent, not only the
+# first-parent line.
+git checkout -q -- . && git checkout -q main; echo g > g; git add g; git commit -q --no-verify -m "main moves on"
+git checkout -q feat2; git merge -q --no-ff --no-edit main
+check "evidence: and after the branch merges main in, the topic branch's commits stay the change's own" \
+  '! "$ANT" evidence topic --tier 1 > "$T/gf5" 2>&1 && grep -q "S-zeta-001.*UNMAPPED" .ant/work/topic/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; the mainline took this branch.s commits; branch\)$" .ant/work/topic/EVIDENCE.md || { cat "$T/gf5"; grep "^- " .ant/work/topic/EVIDENCE.md; false; }'
+# Review A r3 (opus M2): git-flow's back-merge done with a plain `git merge
+# main` fast-forwards develop to the release; the change's recorded base (a
+# develop commit) is off main's first-parent line, so the base stays.
+G2=$(mkrepo gitflow-ff); cd "$G2" || exit 2
+"$ANT" init >/dev/null 2>&1; git branch -M main
+printf 'suite | 1 | pass | true\n' > .ant/gauntlet.conf; git add -A; git commit -q --no-verify -m init
+git checkout -q -b develop; echo e > earlier; git add earlier; git commit -q --no-verify -m "earlier work on develop"
+"$ANT" change new own >/dev/null 2>&1
+feature delta "Delta" "S-delta-001|four" "- 2026-12-01 · +S-delta-001 · decision: none -- mine"
+git add -A; git commit -q --no-verify -m "delta on develop, its test not written yet"
+git checkout -q main; git merge -q --no-ff --no-edit develop; git checkout -q develop; git merge -q --no-edit main
+check "evidence: a back-merge that fast-forwards develop to the release keeps the change's own commits (its base is off main's first-parent line)" \
+  '[ "$(git rev-parse develop)" = "$(git rev-parse main)" ] && ! "$ANT" evidence own --tier 1 > "$T/gf6" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; the recorded base is off the mainline.s first-parent line; branch\)$" .ant/work/own/EVIDENCE.md || { cat "$T/gf6"; grep "^- " .ant/work/own/EVIDENCE.md; false; }'
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
