@@ -97,3 +97,17 @@
 + :
 - GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_OBJECT_DIRECTORY
 + NONE_GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_OBJECT_DIRECTORY
+# Review A r2 (2026-12-01): a symbolic ref is the branch it points at (with
+# and without mainline=); the base moves only past what the branch took from
+# the mainline (first-parent lines).
+@@ libexec/lib.sh
+- c="$(git -C "$ROOT" symbolic-ref -q "$1" 2>/dev/null)" || { echo "$1"; return 0; }
++ c=""; { echo "$1"; return 0; }
+- branch_of "refs/heads/$m" || echo "!the branch $m is a symbolic ref to no branch"
++ echo "refs/heads/$m"
+- grep -qxF -- "$2" <<<"$fp" || return 1
++ :
+- ($0 in h) && !($0 in f) { bad = 1 } END { exit bad }'
++ ($0 in h) && !($0 in f) { bad = 0 } END { exit bad }'
+- if took_mainline "$rec" "$mb" "$ml"; then
++ if true; then

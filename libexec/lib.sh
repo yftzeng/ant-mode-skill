@@ -451,7 +451,8 @@ base_features_dirs() {  # <base>
 # else the branch main, else master; nothing when none exists. Only a branch
 # counts, looked up by its exact ref -- never a tag (a tag named main would
 # stand for it), HEAD, @{u} or a revision (review A r1, opus M1); a symbolic
-# ref (origin/HEAD) is the branch it points at. mainline=
+# ref (origin/HEAD, or a branch main kept as an alias of master) is the
+# branch it points at. mainline=
 # is read from the working .ant/config and HEAD's: when the two differ, or it
 # names no one branch, "!<why>" -- change_base keeps the recorded base and
 # says why.
@@ -465,28 +466,56 @@ mainline_ref() {
     case "$m" in refs/heads/?*|refs/remotes/?*) set -- "$m" ;; *) set -- "refs/heads/$m" "refs/remotes/$m" ;; esac
     for c in "$@"; do git -C "$ROOT" show-ref --verify -q -- "$c" 2>/dev/null && { r="$c"; n=$((n + 1)); }; done
     [ "$n" = 1 ] || { echo "!mainline= does not name one branch"; return 0; }
-    # A symbolic ref (origin/HEAD) stands for the branch it points at, so the
-    # trunk test compares branches, not spellings (review A r2, sonnet M1).
-    if c="$(git -C "$ROOT" symbolic-ref -q "$r" 2>/dev/null)"; then
-      case "$c" in refs/heads/?*|refs/remotes/?*) ;; *) echo "!mainline= does not name one branch"; return 0 ;; esac
-      git -C "$ROOT" show-ref --verify -q -- "$c" 2>/dev/null || { echo "!mainline= does not name one branch"; return 0; }
-      r="$c"
-    fi
-    echo "$r"; return 0
+    branch_of "$r" || echo "!mainline= does not name one branch"
+    return 0
   fi
   for m in main master; do
-    git -C "$ROOT" show-ref --verify -q -- "refs/heads/$m" 2>/dev/null && { echo "refs/heads/$m"; return 0; }
+    git -C "$ROOT" show-ref --verify -q -- "refs/heads/$m" 2>/dev/null || continue
+    branch_of "refs/heads/$m" || echo "!the branch $m is a symbolic ref to no branch"
+    return 0
   done
   return 0
+}
+# The branch a full ref stands for: itself, or the branch a symbolic ref
+# points at, so the trunk test compares branches, not spellings (review A r2:
+# sonnet M1, origin/HEAD; opus M1, a branch main kept as an alias of
+# master). Fails when the target is not an existing branch.
+branch_of() {  # <refs/heads/... or refs/remotes/...>
+  local c
+  c="$(git -C "$ROOT" symbolic-ref -q "$1" 2>/dev/null)" || { echo "$1"; return 0; }
+  case "$c" in refs/heads/?*|refs/remotes/?*) ;; *) return 1 ;; esac
+  git -C "$ROOT" show-ref --verify -q -- "$c" 2>/dev/null || return 1
+  echo "$c"
+}
+# Whether HEAD's branch took the mainline up to <mb> -- a rebase onto it, a
+# merge of it -- rather than the mainline taking the branch (review A r2,
+# opus M2). <mb> must be on the mainline's first-parent line: a branch merged
+# INTO the mainline (git-flow's develop after a release) leaves it on a
+# second parent. And no commit HEAD's own first-parent line made since <rec>
+# may be in <mb> off that line: once the mainline is merged back into the
+# branch, the branch's own commits come in through a second parent of the
+# mainline. A fast-forward of the mainline to the branch (or of the branch
+# to a mainline that merged it) cannot be told from a rebase: mainline=
+# names the branch sessions commit on (git-flow: develop).
+took_mainline() {  # <rec> <mb> <mainline ref>
+  local fp own held
+  fp="$(git -C "$ROOT" rev-list --first-parent "$3" "^$1" 2>/dev/null)" || return 1
+  grep -qxF -- "$2" <<<"$fp" || return 1
+  own="$(git -C "$ROOT" rev-list --first-parent HEAD "^$1" 2>/dev/null)" || return 1
+  held="$(git -C "$ROOT" rev-list "$2" "^$1" 2>/dev/null)" || return 1
+  awk 'FILENAME == ARGV[1] { f[$0] = 1; next } FILENAME == ARGV[2] { h[$0] = 1; next }
+       ($0 in h) && !($0 in f) { bad = 1 } END { exit bad }' <(printf '%s\n' "$fp") <(printf '%s\n' "$held") - <<<"$own"
 }
 # The commit a change's own work starts from (S-evidence-029), as
 # "<sha>\t<scope>\t<how>". The recorded base is HEAD at `ant change new`; a
 # rebase does not move it, so the commits other changes landed meanwhile would
 # count as this change's (their scenarios, their decisions). On a branch that
 # is not the mainline, the base moves forward to HEAD's merge-base with the
-# mainline when that descends from the recorded one: what the mainline holds
-# is not this change's. scope: branch -- every commit since the base is this
-# change's (a worktree's own branch), so the tier floor reads them all
+# mainline when that descends from the recorded one and the branch took it
+# from the mainline (took_mainline): what the mainline holds is not this
+# change's, unless the mainline took it from the branch (the recorded base
+# stands, and the report says so). scope: branch -- every commit since the
+# base is this change's (a worktree's own branch), so the tier floor reads them all
 # (S-evidence-030); trunk -- the mainline itself or a remote's copy of the
 # branch HEAD is on (main with mainline=origin/main), a detached HEAD (a CI
 # checkout, a bisect), or no usable mainline: other sessions commit here too,
@@ -513,8 +542,11 @@ change_base() {  # <change dir>
   fi
   if [ "$scope" = branch ] && mb="$(git -C "$ROOT" merge-base HEAD "$ml" 2>/dev/null)" && [ -n "$mb" ] && [ "$mb" != "$rec" ] &&
      git -C "$ROOT" merge-base --is-ancestor "$rec" "$mb" 2>/dev/null; then
-    r="${ml#refs/heads/}"; r="${r#refs/remotes/}"
-    printf '%s\tbranch\tmerge-base with %s; recorded %s\n' "$mb" "$r" "${rec:0:12}"; return 0
+    if took_mainline "$rec" "$mb" "$ml"; then
+      r="${ml#refs/heads/}"; r="${r#refs/remotes/}"
+      printf '%s\tbranch\tmerge-base with %s; recorded %s\n' "$mb" "$r" "${rec:0:12}"; return 0
+    fi
+    how="recorded; the mainline took this branch's commits"
   fi
   printf '%s\t%s\t%s\n' "$rec" "$scope" "$how"
 }

@@ -1062,5 +1062,53 @@ check "evidence: mainline=origin/HEAD (a symbolic ref) is the branch it points a
 sed -i.bak 's/^mainline=.*/mainline=HEAD/' .ant/config && rm -f .ant/config.bak; git commit -q --no-verify -m "mainline=HEAD" -- .ant/config
 check "evidence: a mainline= that names no branch (HEAD, @{u}, a tag) is not used, and the run says why" \
   '! "$ANT" evidence own --tier 1 > "$T/ml4" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -q "^  - base: [0-9a-f]\{12\} (recorded; mainline= does not name one branch)$" "$T/ml4" || { cat "$T/ml4"; false; }'
+# Review A r2 (opus M1 b): with no mainline=, a branch main that is a symbolic
+# ref (a master->main alias) is the branch it points at: master is the trunk.
+AL=$(mkrepo alias); cd "$AL" || exit 2
+"$ANT" init >/dev/null 2>&1; git branch -M master
+printf 'suite | 1 | pass | true\n' > .ant/gauntlet.conf; git add -A; git commit -q --no-verify -m init
+git symbolic-ref refs/heads/main refs/heads/master
+"$ANT" change new own >/dev/null 2>&1
+feature delta "Delta" "S-delta-001|four" "- 2026-12-01 · +S-delta-001 · decision: none -- mine"
+git add -A; git commit -q --no-verify -m "delta, its test not written yet"
+check "evidence: a branch main that is a symbolic ref to master is master: on master the change's own commits still count" \
+  '! "$ANT" evidence own --tier 1 > "$T/ml6" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; trunk\)$" .ant/work/own/EVIDENCE.md || { cat "$T/ml6"; false; }'
+# Review A r2 (opus M2): the base moves past what a branch took from the
+# mainline (a rebase onto it, a merge of it), never past what the mainline
+# took from the branch: git-flow's develop, merged into main by a release
+# (and main merged back), keeps the change's own commits.
+GF=$(mkrepo gitflow); cd "$GF" || exit 2
+"$ANT" init >/dev/null 2>&1; git branch -M main
+printf 'suite | 1 | pass | true\n' > .ant/gauntlet.conf; mkdir -p tests; git add -A; git commit -q --no-verify -m init
+git checkout -q -b develop; "$ANT" change new own >/dev/null 2>&1
+feature delta "Delta" "S-delta-001|four" "- 2026-12-01 · +S-delta-001 · decision: none -- mine"
+git add -A; git commit -q --no-verify -m "delta on develop, its test not written yet"
+git checkout -q main; git merge -q --no-ff --no-edit develop; git checkout -q develop
+check "evidence: a release that merges develop into main leaves the change's own commits on develop its own" \
+  '! "$ANT" evidence own --tier 1 > "$T/gf1" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; the mainline took this branch.s commits; branch\)$" .ant/work/own/EVIDENCE.md || { cat "$T/gf1"; false; }'
+git merge -q --no-ff --no-edit main
+check "evidence: and so does main merged back into develop after the release" \
+  '! "$ANT" evidence own --tier 1 > "$T/gf2" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; the mainline took this branch.s commits; branch\)$" .ant/work/own/EVIDENCE.md || { cat "$T/gf2"; false; }'
+# A branch that merges the mainline in still moves its base: another
+# change's feature on main is not this change's.
+git checkout -q -b feat main; "$ANT" change new mine >/dev/null 2>&1
+feature eps "Eps" "S-eps-001|five" "- 2026-12-01 · +S-eps-001 · decision: none -- mine"
+printf '# @S-eps-001 @N-eps-001\ntrue\n' > tests/eps.test.sh
+git add -A; git commit -q --no-verify -m "wip: eps"
+git checkout -q main
+feature gamma "Gamma" "S-gamma-001|three" "- 2026-12-01 · +S-gamma-001 · decision: none -- another change"
+git add -A; git commit -q --no-verify -m "another change lands"
+git checkout -q feat; git merge -q --no-ff --no-edit main
+check "evidence: a branch that merged the mainline in counts only its own scenarios; the base is the merge-base" \
+  '"$ANT" evidence mine --tier 1 > "$T/gf3" 2>&1 && grep -qx -- "- scenarios: +S-eps-001" .ant/work/mine/EVIDENCE.md && grep -qE "^- base: $(git rev-parse main) \(merge-base with main; recorded [0-9a-f]{12}; branch\)$" .ant/work/mine/EVIDENCE.md || { cat "$T/gf3"; grep "^- " .ant/work/mine/EVIDENCE.md; false; }'
+# A merge-base off the mainline's first-parent line is never the base: the
+# change's topic branch, merged into its branch and into main, stays its own.
+git checkout -q -- . && git checkout -q -b feat2 main; "$ANT" change new topic >/dev/null 2>&1
+git checkout -q -b topic-z; feature zeta "Zeta" "S-zeta-001|six" "- 2026-12-01 · +S-zeta-001 · decision: none -- mine"
+git add -A; git commit -q --no-verify -m "zeta on a topic branch, its test not written yet"
+git checkout -q feat2; git merge -q --no-ff --no-edit topic-z
+git checkout -q main; git merge -q --no-ff --no-edit topic-z; git checkout -q feat2
+check "evidence: a topic branch merged into both the branch and main leaves its commits the change's own" \
+  '! "$ANT" evidence topic --tier 1 > "$T/gf4" 2>&1 && grep -q "S-zeta-001.*UNMAPPED" .ant/work/topic/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; the mainline took this branch.s commits; branch\)$" .ant/work/topic/EVIDENCE.md || { cat "$T/gf4"; grep "^- " .ant/work/topic/EVIDENCE.md; false; }'
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
