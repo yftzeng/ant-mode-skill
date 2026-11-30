@@ -1,0 +1,86 @@
+# Feature: backlog
+
+`ant backlog` shows a repo's backlog the way a ranking needs it: the open count per priority, every place where the summary line or a ranking table disagrees with the entries, the entries deferred to a date, and the commits the entries cite that HEAD can no longer reach; it draws the ranked table and the Optimal timeline from the rows the ranking chose. The numbers come from the kit's `scripts/_backlog_ranking.py`, which a repo's own gate can run without the plugin; the method (three axes, Fastest and Optimal, batch cuts, the table's columns) is `skills/ant-mode/references/backlog.md`. Everything a repo writes its own way -- the file, the priority scale, the summary line, the ranking tables, the words for "not deployed" -- is a `backlog*` key in `.ant/config`, and a repo with none of them gets a working generic layout. Who relies on it: whoever decides what to work on next from a ranking, and the agent that would otherwise count entries by hand or rank an item that is already fixed.
+
+```gherkin
+Feature: backlog
+  @S-backlog-001
+  Scenario: the open count per priority comes from the entries
+    Given a backlog whose entries start "- `P<n>`", some struck through, some carrying a closed marker such as "(fixed", and a format template line
+    When  ant backlog show runs
+    Then  its first line gives the open count per priority of the scale, counting only open entries, and its last line repeats it
+    And   it lists the open entries of --pri (default the top two priorities) with their line numbers and the heading above each
+
+  @S-backlog-002
+  Scenario: the summary line drifted
+    Given a summary line whose per-priority count, or whose total, differs from the entries, or whose total is not the sum of its own parts
+    When  ant backlog show or ant backlog check runs
+    Then  each disagreement is named with both numbers, show ends "<n> drift(s) -- report them before ranking" and exits 1, check ends FAILED and exits 1
+    And   a number in bold counts the same as a plain one
+
+  @S-backlog-003
+  Scenario: a ranking table drifted
+    Given backlog_tables= names a count table, a bands table and a top table
+    Then  a count heading that differs from the open count of its priorities, band rows that do not add up to their heading, a top row whose parts are not its total, a covered count that is not the rows' sum, a universe that is not the open count, or rows that are not really the top sections by count are each named
+    And   ties among the top sections pass, and a section that grew past the smallest listed row without being listed fails
+
+  @S-backlog-004
+  Scenario: a ranking block that is gone is drift, a backlog without one is not
+    Given backlog_tables= is set and the backlog has neither the summary nor any of those tables, or one configured table is missing
+    Then  check names it as drift
+    And   with no table configured and no summary line, the counts print with a notice that nothing cross-checks them, and that is not a failure
+
+  @S-backlog-005
+  Scenario: a repo's own layout is keys, not code
+    Given backlog=, backlog_priorities=, backlog_closed_re=, backlog_summary_re=, backlog_count_re=, backlog_top_re=, backlog_undeployed_re=, backlog_deployed_re= and backlog_quote_re= describe a backlog written in another language and on another scale
+    Then  the counts, drift, deploy claims and time gate read it as they read the default layout
+    And   a key that does not compile, a backlog* key that does not exist, or a malformed backlog_tables= fails with exit 2 naming the key; ant backlog config prints every key with its value and whether it is set or the default
+
+  @S-backlog-006
+  Scenario: an entry deferred to a date stays off the ranking
+    Given an open entry with the clock mark whose latest ISO date anywhere in the entry is after today
+    Then  ant backlog show lists it under TIME-GATED with that date and the line it is on
+    And   an entry whose date has passed, an entry with a future date but no clock mark, and a closed entry are not listed
+
+  @S-backlog-007
+  Scenario: a cited commit HEAD cannot reach
+    Given an entry citing in backticks a commit that exists in the clone and is not an ancestor of HEAD
+    When  ant backlog check runs
+    Then  it fails naming the commit when their number exceeds backlog_dangling_baseline= (default 0), and says how to find the replacement
+    And   a backticked hex run git does not resolve as a commit (a date, a file magic, a number) is never reported; a backlog that cites none says there is nothing to check
+    And   in a shallow clone, or where git cannot resolve HEAD, a backlog that cites commits fails as unreadable rather than passing
+
+  @S-backlog-008
+  Scenario: "not deployed" is a claim with an expiry date
+    Given open entries whose lines say "not deployed" and name commits
+    When  ant backlog check runs with --deployed <sha>, or with deployed_sha_cmd= set, or with deploys recorded in the file ("deployed `<sha>`")
+    Then  a line whose every named commit is an ancestor of a base is listed as stale with the base it was judged against, as a warning that does not fail the check
+    And   a line with a commit not yet deployed, a quoted "not deployed", and a line between two entries are not listed; a claim that names no commit is listed apart as one git cannot judge
+
+  @S-backlog-009
+  Scenario: the table is drawn by display width
+    Given rows mixing CJK and Latin text, long enough to wrap
+    When  ant backlog table runs, in en, zh-TW or zh-CN
+    Then  every line of the table has the same display width, a CJK character counting two columns and a combining mark none, with the headers of that language
+    And   a cell carrying markdown (bold, code, a link, strikethrough, emphasis) is refused with exit 1, naming the row and the construct
+
+  @S-backlog-010
+  Scenario: the timeline is drawn from the table's rows
+    Given rows.json and a plan of milestones done, ready or waiting
+    When  ant backlog timeline runs
+    Then  each milestone is one line with its glyph (● done, ◐ ready, ○ waiting) and its hours or "waits on <who>", each row appears under exactly one milestone with its size, the first line gives the hours left and the next milestone, and the last line is the Fastest ordering
+    And   a row missing or placed twice, a waiting milestone that names no one, a ready one that names someone, or a missing Fastest line is refused with exit 1
+    And   a plan of kind schedule needs no Fastest and no sizes, and refuses an ETA that is a single number instead of a range
+
+  @S-backlog-011
+  Scenario: the counter ships in the kit
+    Given a repo where ant init ran
+    Then  scripts/_backlog_ranking.py and scripts/_backlog_dangling_shas.py are vendored, ant doctor reports drift when the repo's copy differs from the plugin's, and python3 scripts/_backlog_ranking.py check runs without the plugin with the same verdict as ant backlog check
+```
+
+## Must NOT
+- @N-backlog-001 no ant backlog subcommand writes the backlog or any other file in the repo
+- @N-backlog-002 a scan that read nothing never prints the words of a clean result: a configured backlog that is missing, a ranking block that is gone, unreadable citations each fail
+
+## Revisions
+- 2026-11-30 · created · +S-backlog-001..011 +N-backlog-001..002 · decision: none -- the backlog method and its counter lived in one repo's own skill and scripts; moved into ant-mode as a reference, a command and a kit file, with every repo-specific word a key in .ant/config

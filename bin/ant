@@ -26,8 +26,10 @@
 #   ant brief                               the brief a fresh sub-agent starts from (stdout), with the repo's .ant/brief.md
 #   ant verdict tree|record|check|prune     a layer's verdict on an exact tree, so a later step can reuse it
 #   ant nightly status|set|run|schedule|line   the optional nightly run of what no gate runs
+#   ant backlog [show]|table|timeline|check|config   the backlog's counts, drift and ranking table (read-only)
+#   ant status [--since <hours>]            claims, detached jobs, the queue, the deploy stage: one fact a line
 #
-# Needs bash 3.2+, git and POSIX tools; ant usage also needs python3.
+# Needs bash 3.2+, git and POSIX tools; ant usage and ant backlog also need python3.
 set -uo pipefail
 ANT_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export ANT_HOME
@@ -36,7 +38,7 @@ usage() { sed -n '/^#   ant /p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; 
 
 cmd="${1:-}"
 case "$cmd" in
-  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|upstream|usage|claude-batch|brief|verdict|nightly)
+  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|upstream|usage|claude-batch|brief|verdict|nightly|backlog|status)
     shift
     exec bash "$ANT_HOME/libexec/ant-$cmd.sh" "$@" ;;
   approval|evidence-mode)

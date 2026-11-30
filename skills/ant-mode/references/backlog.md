@@ -1,0 +1,152 @@
+# Ranking the backlog
+
+Read this when the user asks to see, rank or prioritise the backlog or the tech-debt list, or asks what to work on next ("/backlog", "what next", 「接下來做什麼」). It answers: what the backlog looks like now, which few items to do next, and in what order.
+
+Three rules hold throughout:
+
+- **Read-only.** Never edit the backlog. Adding and removing entries belongs to the session that did the work.
+- **Do not start the work.** The output is a list to decide from; work starts when the user picks.
+- **Never count by hand.** Every number comes from `ant backlog` (section 1).
+
+## 1. Numbers: one source
+
+```
+ant backlog show [--pri P0,P1]
+```
+
+It prints the open count per priority, every **drift** (a summary line or ranking table that disagrees with the entries), the **time-gated** entries, and the open entries of the priorities you ask for, with line numbers. The heading in parentheses is the section the entry sits under, not the entry: read the entry by its line number.
+
+- **Drift first.** If `show` prints a `DRIFT:` line, report it before anything else: the table the user reads is wrong. A hand-kept count drifts one way, toward fewer open items, which reads as "the problem got smaller".
+- **Time-gated entries stay off the table.** An entry with the clock mark (⏰ by default) whose latest date is still ahead is a clock, not work: ranking it makes the user answer the same question again. Name each one under the table with its earliest date; leaving it out silently makes the next round check it again. The list errs toward listing: an entry with the mark that mentions any future date is on it, and the line it prints for the date lets you dismiss a false one in seconds.
+- **Labels are not verified, numbers are.** A ranking table's labels are a person's abbreviations; to use one, read the section it points at.
+- **Do not report that the file was edited.** It is the user's file; derive the numbers again each time.
+- **No counter, no numbers.** If `ant backlog` cannot read the backlog, say "totals not verified" and print none. A missing number reads as missing; a hand-counted wrong one does not.
+
+## 2. Staleness: prove each candidate is not already fixed
+
+Only for the candidates going into the table, not for every entry:
+
+```
+ant stale "<a string the fix would leave>"   # fixed? deployed?
+ant backlog check [--deployed <sha>]          # drift, dangling citations, stale "not deployed"
+```
+
+- An entry is the shape someone saw once, not a fact. A ranking that puts an item fixed the same day at the top sends the user to do it again.
+- **Fixed but not deployed is not fixed; deployed but not verified is not fixed.** Say the three states apart.
+- `ant backlog check` lists the commits the entries cite that HEAD cannot reach (a rebase or an amend left them behind). For those, `git merge-base --is-ancestor` answers "not in", which reads exactly like "not fixed yet". Only hex runs that git resolves as commits are reported; a date or a number that looks like a sha never is. Its findings go in the note under the table.
+- Give it the deployed commit (`--deployed`, or `deployed_sha_cmd=` in `.ant/config`): without it, the "not deployed" claims are judged only against the deploys the file itself records, and the latest deploy is invisible.
+- A candidate already fixed comes off the table, and the note under the table says "fixed in `<sha>`, dropped". If production cannot be reached, say so and check the code or the live data instead.
+
+## 3. Ranking: three axes, two orderings, batch cuts
+
+Every candidate must answer three questions; one that cannot is not understood yet.
+
+| Axis | Asks | Why it changes the order |
+|---|---|---|
+| **Domain** | Which subsystem, which files, which mental model? | Same-domain work done together rebuilds the context once. Three same-domain items done apart rebuild it three times: the biggest hidden cost. |
+| **Dependence** | What does it block, and what blocks it? | Done in the wrong order, work is done twice. Includes soft dependence: A done makes checking B cheaper, or possible. |
+| **Impact** | The cost of the failure x whether anyone notices when it fails | The second factor is what orders the list: a loud failure is cheap, a silent one is expensive. The priority label is one input to this column, not the order. |
+
+Give both orderings. They differ in what they optimise, not in what they include; giving only one decides for the user what to optimise.
+
+- **Fastest = Impact -> Domain -> Dependence**: when does the first fix land? It skips what is blocked (and says where) and accepts leaving debt. State the tie-break: among unblocked items compare Impact, but **landable beats large** -- a defect with no reproduction cannot be the first thing fixed; say "first make it observable, then fix it".
+- **Optimal = Dependence -> Domain -> Impact**: what does finishing all of it cost? Unblockers first, same domain together, Impact only breaks ties within a layer.
+
+When the two disagree, the disagreement is the information: it points at the items that hurt now but would be done twice, or that hurt little but block three others.
+
+### Batch cuts: how much fits in one round
+
+Size measures effort, not context. Three other signals predict a round running out:
+
+| Signal | Why it predicts context and size does not |
+|---|---|
+| **Bounded** | No reproduction means investigation: how much has to be read is unknown. A small investigation can fill a round; a medium mechanical change (N modules, a guard that says when each is done) barely costs any. |
+| **Depth** | A vertical slice (data -> API -> UI) plus a walk, translations and the gate: holding three layers at once takes most of a round. |
+| **Domain switch** | A new subsystem rebuilds the premises; the switch costs, and it is in no column. |
+
+Three rules: **an unbounded item gets a round of its own**; **a domain switch is a free cut**; **at most one vertical slice per round** (shallow same-domain items go two or three to a batch). An unbounded item sharing a round leaves the second item half done, and half done is worse than not started.
+
+Before ranking, ask of each item: **can a minutes-long first half be split off?** Work blocked on a person almost always can (sending the request and doing the work are two things); unbounded work often can (first add the signal that makes it speak next time; that half is bounded). The split halves go into batch 0. Write them `1a` / `1b` and say under the table that this round split them: the backlog has one entry.
+
+## 4. The table
+
+```
+ant backlog table [--lang en|zh-TW|zh-CN] rows.json
+```
+
+`rows.json` = `[{"n", "item", "why", "size", "cost"}, ...]`. Never draw the table by hand: column widths are counted by East Asian Width (a CJK character is two columns) and a hand-drawn table skews at its first wrapped line, where it looks like odd data, not a broken drawing.
+
+- **4-6 rows**, ordered by **Impact alone**, and say so above the table. Past six it is another backlog, not a decision; the totals line from section 1 covers the rest. Do not number the rows in Fastest or Optimal order: one plan would then read `1 -> 2 -> 3 -> 4`, as if it had no opinion.
+- **Cells are plain text.** The renderer refuses markdown in a cell (`**`, `__`, `~~`, backticks, links, emphasis): the consumer renders it away and that row comes out shorter. Emphasis goes outside the table, and the table goes outside a code fence.
+- **The `why` cell names the defect, not the fix.** A reader shown a fix can only argue with the fix.
+- **Size** (S / M / L) and **cost** are estimated now; the backlog stores neither. Write under the table "size and cost are this round's estimates", and never write a precision you did not measure ("3.5 person-days").
+
+| Size | Criteria |
+|---|---|
+| **S** | one file or one pure function; no migration; no deploy window; the guard exists |
+| **M** | several files, a migration, a normal deploy, or a new guard to write |
+| **L** | several subsystems, downtime or a maintenance window, or another party's help |
+
+**Cost** is every amount the item will spend, one-off and recurring, both in this column and each labelled: `one-off US$7`, `monthly US$10`, both: `one-off US$7; monthly 0`. **`0` means estimated and free; `—` means not estimated** (the usage is not known yet). They are different claims and never interchangeable. A one-off cost written only in `why` while the column says `0` reads as "free".
+
+## 5. Output, in this order
+
+1. **One line of status**: open total and per-priority counts, saying they come from `ant backlog`.
+2. **The table** (section 4).
+3. **The note under it**: size and cost are estimates; candidates dropped as already fixed, with their sha; time-gated entries with their dates; this round's `1a` / `1b` splits; what `ant backlog check` found.
+4. **The timeline**: the Optimal plan, top down, one milestone per batch, inside a code fence (the indentation matters).
+
+```
+ant backlog timeline [--lang en|zh-TW|zh-CN] rows.json plan.json
+```
+
+`plan.json` holds the milestones (`id`, `title`, `state` done / ready / wait, `wait` naming on whom, `items` by `n`), optional `cost` and `aside`, and `fastest`. The renderer takes the item names from `rows.json` (two copies of a name drift silently) and refuses a row missing or placed twice, a waiting batch that names no one, or a ready one that names someone.
+
+- **The glyphs speak for themselves, no legend**: ● done (when a batch is re-planned midway), ◐ can start, ○ waiting, followed by on whom: `waits on B1`, `waits on the operator`, `waits on 12-19`. That phrase is the dependency; no paragraph about it.
+- **A milestone's name is its cut reason** ("backend + DB", "unbounded, a round of its own", "send now, takes no round"). Cut when there are more than three items or any is unbounded or a vertical slice: an uncut long chain claims it fits one round.
+- **Time is a conversion, not a measurement**: S about 1 h, M about half a day, L a day or more, rounded up to the half day; a waiting batch shows no hours (its time is not ours).
+- **Fastest is one line**: `Fastest: <n> -> <n> | <n>, <where it differs from Optimal and why>`. The disagreement between the two orderings is the point of the output; it stays on that line, not in three paragraphs.
+
+## Settings
+
+Everything a repo writes its own way is a key in `.ant/config`; `ant backlog config` prints each with its value and whether it is set. With none set, the generic layout is read: the file `docs/backlog.md`, entries `- `P1` **heading** -- text` on the scale P0-P4, a summary line `Open items: 42 -- `P0` 0 / `P1` 5 / ...`.
+
+| Key | Default | What |
+|---|---|---|
+| `backlog` | `docs/backlog.md` | the file; set and missing fails `ant backlog check` (moved, not clean) |
+| `backlog_priorities` | `P0 P1 P2 P3 P4` | the scale, highest first |
+| `backlog_item_re` | derived from the scale | an entry line: group 1 the priority, group 2 the rest |
+| `backlog_closed_re` | `^~` or `(fixed` / `(done` after the priority | a match in the rest means the entry is not open (a format template line starts with `~`) |
+| `backlog_summary_re` | `Open items: <n>` | the summary line, group `n` the total; the per-priority counts follow it up to the next blank line |
+| `backlog_summary_item_re` | derived from the scale | one per-priority count after the summary: groups (priority, number) |
+| `backlog_tables` | none | ranking tables: `<id>=count|bands|top:<priority>[,<priority>]`, space separated |
+| `backlog_count_re` | `<n> items` | the count in a `count` or `bands` table's heading |
+| `backlog_top_re` | `<covered> of <universe>` | a `top` table's heading, named groups `covered` and `universe` |
+| `backlog_band_re` | `| A | topic | 8 |` | a band row of a `bands` table, group 1 its count |
+| `backlog_clock` | ⏰ | the time-gate mark |
+| `backlog_deployed_re` | ``deployed `<sha>` `` | a deploy the file records (a base for "not deployed") |
+| `backlog_undeployed_re` | `not deployed` / `undeployed` | a claim that a fix is not deployed |
+| `backlog_quote_re` | double quotes, straight or curly | quoted words are talk about the words, not a claim |
+| `backlog_dangling_baseline` | `0` | dangling citations tolerated: lower it, never raise it without saying which and why |
+| `backlog_lang` | `en` | the table and timeline language: `en`, `zh-TW`, `zh-CN` |
+
+The three table kinds: **count** -- the heading states how many entries of its priorities are open; **bands** -- the heading states that count and each band row a part, and the parts add up to it; **top** -- the heading states how many entries the rows cover out of the universe (all open entries of its priorities), each row gives a section's count per priority and a total, and the rows must be the top sections by total (ties pass; a section that grew past the smallest row without being listed fails).
+
+A backlog written in another language sets the words, for example `backlog_closed_re=^.{0,23}[((]已修`, `backlog_count_re=(?<!\d)(?P<n>\d+) 條`, `backlog_undeployed_re=未部署`, `backlog_quote_re=「[^」]*」`, `backlog_lang=zh-TW`. A key that does not compile, or a `backlog*` key that does not exist, stops every subcommand with exit 2 naming it.
+
+The counter is the kit's `scripts/_backlog_ranking.py` (vendored by `ant init`, drift-checked by `ant doctor`), so a repo's own lint can run `python3 scripts/_backlog_ranking.py check` without the plugin; `scripts/_backlog_dangling_shas.py` is the citation check on its own.
+
+## Checklist (paste into the turn)
+
+```
+[ ] 1. counts from ant backlog show; any DRIFT reported first
+[ ] 2. time-gated entries off the table, named under it with their dates
+[ ] 3. candidates through ant stale (and ant backlog check --deployed); fixed ones dropped, with the sha
+[ ] 4. every row answers Domain / Dependence / Impact; the priority label is not the order
+[ ] 5. each row asked "can a minutes-long first half split off?"
+[ ] 6. size by the criteria; cost has one-off and recurring, labelled, 0 apart from —; noted as estimates
+[ ] 7. ant backlog table: 4-6 rows, plain cells, ordered by Impact alone
+[ ] 8. ant backlog timeline: Optimal, batches cut (more than 3 items or anything unbounded), names = cut reasons
+[ ] 9. one Fastest line naming where it differs from Optimal, and why
+[ ] 10. the backlog untouched, and no word that it was edited
+```

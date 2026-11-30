@@ -152,6 +152,18 @@ NREF="$P/skills/ant-mode/references/nightly.md"
 check "nightly.md: the first-use questions, AskUserQuestion, every channel and its key, nobody merges" \
   '[ -f "$NREF" ] && grep -q "references/nightly.md" "$S" && grep -q "AskUserQuestion" "$NREF" && ( for w in "Enable it?" "what skips a night" "What runs?" "Multi-select" "fix agent on a red night" "Who merges a fix?" NTFY_URL SLACK_WEBHOOK_URL TELEGRAM_BOT_TOKEN DISCORD_WEBHOOK_URL EMAIL_TO OTHER_NOTIFY_CMD "nightly_merge=nobody" "additive"; do grep -qiF -- "$w" "$NREF" || { echo "     missing: $w"; exit 1; }; done )'
 
+# ---------------------------------------------------------------- the backlog reference, the antchup skill
+# shellcheck disable=SC2034
+CU="$P/skills/antchup/SKILL.md"
+check "references/backlog.md exists, and SKILL.md and the routing point at it" \
+  '[ -f "$P/skills/ant-mode/references/backlog.md" ] && grep -q "references/backlog.md" "$S" && grep -q "references/backlog.md" "$P/hooks/routing.md"'
+check "antchup: frontmatter names the skill, its description names its triggers" \
+  '[ "$(sed -n 1p "$CU")" = "---" ] && [ "$(sed -n 2p "$CU")" = "name: antchup" ] && sed -n "2,/^---$/p" "$CU" | grep -q "^description:.*/antchup.*done?"'
+check "antchup: the MIT notice of the ketchup text it adapts travels beside it" \
+  'grep -q "Copyright (c) 2026 Lauren Tan" "$P/skills/antchup/NOTICE" && grep -q "shall be included in all" "$P/skills/antchup/NOTICE" && grep -q "NOTICE" "$CU"'
+check "antchup: the commands it names exist" \
+  '( for c in $(grep -oE "\`ant [a-z-]+" "$CU" | sed "s/^.ant //" | sort -u); do [ -f "$P/libexec/ant-$c.sh" ] || { echo "     missing: ant $c"; exit 1; }; done ) && grep -q "ant status" "$CU"'
+
 # ---------------------------------------------------------------- one metric, many rounds
 # @S-gauntlet-016
 check "measure.md: one metric over many rounds is a logged loop with a stop rule" \

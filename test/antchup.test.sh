@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# ant status (the facts the antchup skill is built from), in a scratch repo.
+# The one live process is a sleep this test starts and stops by its own pid.
+# shellcheck disable=SC2016,SC2034 # the check strings are eval'd later, and read the variables set for them
+set -uo pipefail
+HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ANT="$HOME_DIR/bin/ant"
+T="$(mktemp -d)"
+JOB=""
+trap '[ -z "$JOB" ] || kill "$JOB" 2>/dev/null; rm -rf "$T" 2>/dev/null || :' EXIT
+pass=0 fail=0
+ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+last() { tail -n 1 "$1"; }
+export GIT_OPTIONAL_LOCKS=0
+unset DETACH_DIR
+
+R="$T/r"; mkdir -p "$R"; cd "$R" || exit 2
+git init -q . && git config user.email t@example.invalid && git config user.name t
+echo a > a.txt && git add -A && git commit -qm one
+st() { "$ANT" status "$@" > "$T/out" 2>&1; }
+
+# @S-antchup-005
+st; rc=$?
+check "nothing to read: one none line per source, exit 0, zero counts" \
+  '[ $rc -eq 0 ] && [ "$(grep -c "^none " "$T/out")" -eq 4 ] && last "$T/out" | grep -qxF "ant status: 0 claim(s), 0 running, 0 finished, 0 died, 0 queued"'
+check "each none line names where it looked and the key that moves it" \
+  'grep -q "^none   claims -- .*status_claims=" "$T/out" && grep -q "^none   jobs -- .*status_detach_dir=" "$T/out" && grep -q "^none   queue -- .*\.ant/queue\.md.*status_queue=" "$T/out" && grep -q "^none   stage -- .*status_stage_cmd=" "$T/out"'
+
+# @S-antchup-001
+D=.ant/work/logs/detach
+mkdir -p "$D/main-busy.d" "$D/docs-busy.d"
+echo "wt-payments 2026-11-30T10:00:00Z payments: tests, then land" > "$D/main-busy.d/owner"
+st
+check "a claim directory in the detach dir is a claim, with its owner's first line" \
+  'grep -qE "^claim  \.ant/work/logs/detach/main-busy\.d held [0-9]+[smhd] by: wt-payments 2026-11-30T10:00:00Z payments: tests, then land$" "$T/out"'
+check "a claim with no owner file says so" 'grep -q "^claim  .*docs-busy\.d held .* by: (no owner file)$" "$T/out"'
+mkdir -p locks/deploy.lock; printf 'status_claims=locks/*.lock\n' > .ant/config
+st
+check "status_claims= names where claims are, globs allowed" 'grep -q "^claim  locks/deploy\.lock held" "$T/out" && ! grep -q "main-busy" "$T/out"'
+rm -rf locks .ant/config "$D/docs-busy.d"
+
+# @S-antchup-002
+# @N-antchup-001
+sleep 300 & JOB=$!
+echo "$JOB" > "$D/build.pid"; printf 'compiling\nstep 2 \033[32mgreen\033[0m\r50%%\n' > "$D/build.log"
+echo 0 > "$D/lint.rc"; echo "lint ok" > "$D/lint.log"; echo 1 > "$D/lint.pid"
+echo 2 > "$D/tests.rc"
+echo 99999999 > "$D/crashed.pid"; echo "half" > "$D/crashed.log"
+echo "3" > "$D/torn.rc.tmp"; echo 99999998 > "$D/torn.pid"
+echo "launcher said no" > "$D/neverran.log"
+echo 0 > "$D/old.rc"; touch -t 202001010000 "$D/old.rc"
+st
+check "a live pid and no .rc is running, with its log's last line, colours and \\r stripped" 'grep -qE "^job    running build [0-9]+[smhd] -- now: 50%$" "$T/out"'
+check "a .rc is exited with the job's own status" 'grep -qE "^job    exited 0 lint [0-9]+[smhd] ago$" "$T/out" && grep -qE "^job    exited 2 tests [0-9]+[smhd] ago$" "$T/out"'
+check "a dead pid and no .rc is died, never exited" 'grep -q "^job    died crashed -- no exit status" "$T/out" && ! grep -q "exited.* crashed" "$T/out"'
+check "a half-written .rc.tmp is not a status: died" 'grep -q "^job    died torn " "$T/out" && ! grep -q "exited 3" "$T/out"'
+check "a log alone is a launcher that failed" 'grep -q "^job    unstarted neverran -- a log, no pid" "$T/out"'
+check "a finished job older than --since is left out; the counts add up" '! grep -q " old " "$T/out" && last "$T/out" | grep -qxF "ant status: 1 claim(s), 1 running, 2 finished, 2 died, 0 queued"'
+st --since 99999
+check "--since reaches back to it" 'grep -q "^job    exited 0 old " "$T/out"'
+check "--since takes whole hours only" '"$ANT" status --since 1h > /dev/null 2>&1; [ $? -eq 2 ]'
+mkdir -p "$T/elsewhere"; cp "$D/lint.rc" "$T/elsewhere/other.rc"
+check "DETACH_DIR is where detach.sh writes, so it is where status reads" 'DETACH_DIR="$T/elsewhere" "$ANT" status > "$T/out2" 2>&1 && grep -q "^job    exited 0 other " "$T/out2"'
+printf 'status_detach_dir=%s\n' "$T/elsewhere" > .ant/config
+check "status_detach_dir= moves it too" '"$ANT" status > "$T/out3" 2>&1 && grep -q "^job    exited 0 other " "$T/out3" && ! grep -q " lint " "$T/out3"'
+rm .ant/config
+
+# @S-antchup-003
+cat > .ant/queue.md <<'EOF'
+# Queue
+<!-- one item per line, in order -->
+
+- [x] fix the refund floor
+- deploy the batch (waits: operator)
+1. search accents
+* [ ] rotate the old key -- waits: 12-19
+EOF
+st
+check "queue: items in file order, done / waits / open; headings, comments, blanks skipped" \
+  'grep -qxF "queue  1 done fix the refund floor" "$T/out" && grep -qxF "queue  2 waits deploy the batch (waits: operator)" "$T/out" && grep -qxF "queue  3 open search accents" "$T/out" && grep -qxF "queue  4 waits rotate the old key -- waits: 12-19" "$T/out" && last "$T/out" | grep -q " 4 queued$"'
+mkdir -p plan; mv .ant/queue.md plan/next.txt; printf 'status_queue=plan/next.txt\n' > .ant/config
+check "status_queue= names the file" '"$ANT" status > "$T/out" 2>&1 && grep -q "^queue  1 done" "$T/out"'
+printf 'status_queue=plan/none.txt\n' > .ant/config
+check "a named queue that is not there is a none line naming it" '"$ANT" status > "$T/out" 2>&1 && grep -q "^none   queue -- no queue file (plan/none.txt" "$T/out"'
+
+# @S-antchup-004
+printf 'status_stage_cmd=printf "gate: 3/7 lanes\\nmore\\n"\napproval=human\n' > .ant/config
+mkdir -p .ant/work/refund-floor .ant/work/search-accents
+git rev-parse HEAD > .ant/work/refund-floor/base; git rev-parse HEAD > .ant/work/search-accents/base; echo approved > .ant/work/search-accents/approval
+printf 'abcdef1234567890\t2026-11-30T09:00:00Z\tlogin broken\tsemgrep\topen\n0123456789abcdef\t2026-11-29T09:00:00Z\told\t\tclosed abc 2026-11-29T10:00:00Z\n' > .ant/work/logs/hotfix.tsv
+st
+check "stage: the stage command's first line" 'grep -qxF "stage  gate: 3/7 lanes" "$T/out"'
+check "hotfix: an open row, with its time and reason; a closed one is not shown" 'grep -qxF "hotfix abcdef1 open since 2026-11-30T09:00:00Z: login broken" "$T/out" && ! grep -q "0123456" "$T/out"'
+check "approval=human: a change started and not approved is owed; an approved one is not" 'grep -qxF "approval refund-floor -- approval=human and not approved yet" "$T/out" && ! grep -q "approval search-accents" "$T/out"'
+printf 'status_stage_cmd=true\n' > .ant/config
+check "a stage command that prints nothing is said" '"$ANT" status > "$T/out" 2>&1 && grep -q "^none   stage -- status_stage_cmd printed nothing" "$T/out" && ! grep -q "^approval" "$T/out"'
+rm .ant/config
+
+# @N-antchup-002
+snap() { find . -path ./.git -prune -o -print | sort | while IFS= read -r f; do [ -f "$f" ] && cksum "$f" || echo "$f"; done; }
+before="$(snap)"
+"$ANT" status > /dev/null 2>&1; "$ANT" status --since 999 > /dev/null 2>&1
+check "status writes nothing in the repo" '[ "$(snap)" = "$before" ]'
+check "and signals nothing: the running job is still running" 'kill -0 "$JOB" 2>/dev/null'
+kill "$JOB" 2>/dev/null; wait "$JOB" 2>/dev/null; JOB=""
+
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]

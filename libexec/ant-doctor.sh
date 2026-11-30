@@ -16,6 +16,7 @@ say_bad() { echo "  ✗ $*"; problems=$((problems + 1)); }
 
 gate="$(conf gate)"
 for src in "$ANT_HOME"/kit/scripts/*; do
+  [ -f "$src" ] || continue  # a __pycache__ is not a kit file
   base="$(basename "$src")"
   case "$base" in
     precommit.sh|precommit.test.sh)

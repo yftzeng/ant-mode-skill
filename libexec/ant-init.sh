@@ -20,6 +20,8 @@ problems=0 copied=0 same=0
 # The repo's gate decides whether the kit's minimal gate is installed.
 gate="$(conf gate)"
 for src in "$ANT_HOME"/kit/scripts/*; do
+  # Files only: a __pycache__ left beside the kit's python is not a kit file.
+  [ -f "$src" ] || continue
   base="$(basename "$src")"
   case "$base" in
     precommit.sh|precommit.test.sh)

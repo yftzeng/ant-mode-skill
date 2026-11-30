@@ -1,0 +1,339 @@
+#!/usr/bin/env bash
+# ant backlog show | table | timeline | check | config, the kit's counter and
+# the two renderers, in scratch repos. No network.
+# shellcheck disable=SC2016,SC2034 # the check strings are eval'd later, and read the variables set for them
+set -uo pipefail
+HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ANT="$HOME_DIR/bin/ant"
+KIT="$HOME_DIR/kit/scripts"
+T="$(mktemp -d)"
+trap 'rm -rf "$T" 2>/dev/null || :' EXIT
+pass=0 fail=0
+ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+last() { tail -n 1 "$1"; }
+# A python block prints "ok <name>" / "FAIL <name>" lines; they count here.
+py() {
+  local out; out="$(python3 - "$KIT" "$HOME_DIR/libexec" "$@" 2>&1)"
+  printf '%s\n' "$out"
+  pass=$((pass + $(grep -c '^ok ' <<<"$out")))
+  fail=$((fail + $(grep -c '^FAIL ' <<<"$out")))
+  grep -qE '^(ok|FAIL) ' <<<"$out" || { echo "FAIL a python block printed no result"; fail=$((fail + 1)); }
+}
+export GIT_OPTIONAL_LOCKS=0
+# The blocks below import the kit from the plugin's tree: write no
+# __pycache__ there (ant init would take it for a kit file).
+export PYTHONDONTWRITEBYTECODE=1
+
+R="$T/r"; mkdir -p "$R/docs"; cd "$R" || exit 2
+git init -q . && git config user.email t@example.invalid && git config user.name t
+B=docs/backlog.md
+write_backlog() {  # <summary P1 count> <total>
+  cat > "$B" <<EOF
+# Backlog
+
+> Open items: **$2** -- \`P0\` **0** / \`P1\` **$1** / \`P2\` 1 / \`P3\` **1** / \`P4\` **0**
+>
+> Format: - \`P0\`~\`P4\` **<short heading>** (where) -- one line
+
+## Payments
+
+- \`P1\` **Refund total can go negative** (payments/refund.py) -- no floor
+- \`P1\` **Export job retries forever** -- the export job never gives up
+- \`P2\` (fixed) **Currency rounding** -- kept here for the record
+- ~~\`P2\` **Struck through**~~ done
+- \`P2\` **Search ignores accents** -- fixed in a branch, not merged
+- \`P0\`~\`P4\` **<short heading>** (where) -- one line
+
+## Search
+
+- \`P3\` **Ranking weights are hard-coded**
+EOF
+}
+write_backlog 2 4
+git add -A && git commit -qm one
+
+# @S-backlog-001
+"$ANT" backlog > "$T/s1" 2>&1; rc=$?
+check "show: the open count per priority, open entries only (struck, (fixed), the template left out)" \
+  '[ $rc -eq 0 ] && head -1 "$T/s1" | grep -qF "4 open (P0 0 / P1 2 / P2 1 / P3 1 / P4 0)" && last "$T/s1" | grep -qxF "ant backlog: 4 open (P0 0 / P1 2 / P2 1 / P3 1 / P4 0)"'
+check "show: the open entries of the top two priorities, with line numbers and their heading" \
+  'grep -qF "OPEN P0,P1: 2" "$T/s1" && grep -qE "^    L9 \[P1\] \(Payments\) - .P1. \*\*Refund" "$T/s1" && ! grep -q "\[P2\]" "$T/s1"'
+"$ANT" backlog show --pri P2,P3 > "$T/s1b" 2>&1
+check "show --pri: those priorities only" 'grep -qF "OPEN P2,P3: 2" "$T/s1b" && grep -q "\[P3\] (Search)" "$T/s1b" && ! grep -q "\[P1\]" "$T/s1b"'
+check "show --pri with a priority off the scale is a usage error" '"$ANT" backlog show --pri P9 > "$T/s1c" 2>&1; [ $? -eq 2 ] && grep -q "P9" "$T/s1c"'
+
+# @S-backlog-002
+write_backlog 3 4
+"$ANT" backlog > "$T/s2" 2>&1; rc=$?
+check "show: a summary count that drifted is named with both numbers, and show exits 1" \
+  '[ $rc -eq 1 ] && grep -qF "DRIFT: summary says P1 3, open P1 is 2" "$T/s2" && last "$T/s2" | grep -qF "2 drift(s) -- report them before ranking"'
+check "show: a total that is not the sum of its parts is named" 'grep -qF "summary total 4 is not the sum of its own parts, 5" "$T/s2"'
+"$ANT" backlog check > "$T/s2b" 2>&1; rc=$?
+check "check: drift fails" '[ $rc -eq 1 ] && last "$T/s2b" | grep -q "^ant backlog check: FAILED (2 drift(s)"'
+write_backlog 2 5
+check "a total that differs from the entries is named" '"$ANT" backlog > "$T/s2c" 2>&1; grep -qF "summary total 5, open entries 4" "$T/s2c"'
+write_backlog 2 4
+check "a plain (not bold) count is read like a bold one: P2 1 is checked" \
+  'sed -i.bak "s/\`P2\` 1/\`P2\` 7/" "$B" && rm -f "$B.bak" && "$ANT" backlog > "$T/s2d" 2>&1; grep -qF "summary says P2 7, open P2 is 1" "$T/s2d"'
+write_backlog 2 4
+
+# @S-backlog-003
+py <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import _backlog_ranking as R
+C = R.Config({"backlog_tables": "R1=count:P1 R2=bands:P2 R3=top:P3,P4"})
+def items(p, n, head): return "\n".join([f"### {head}", ""] + [f"- `{p}` **item {i}**" for i in range(n)] + [""])
+def build(r1=2, r2=5, bands=(3, 2), uni=10, cov=8, rows=((3, 1, 4), (2, 2, 4)), secs=((3, 1), (2, 2), (1, 0), (1, 0))):
+    t = [f"## R1 -- P1 open ({r1} items)", "", f"## R2 -- P2 **{r2} items**, banded", "", "| Band | Topic | Count |", "|---|---|---|"]
+    t += [f"| **{chr(65 + i)}** | topic | {n} |" for i, n in enumerate(bands)]
+    t += ["", f"## R3 -- P3/P4 hot spots (top {len(rows)}, **{cov}** of **{uni}**)", "", "| Section | P3 | P4 | Total |", "|---|---|---|---|"]
+    t += [f"| s{i} | {a} | {b} | {c} |" for i, (a, b, c) in enumerate(rows)]
+    body = [items("P1", 2, "one"), items("P2", 5, "two")]
+    for i, (a, b) in enumerate(secs):
+        if a: body.append(items("P3", a, f"sec {i}"))
+        if b: body.append(items("P4", b, f"sec {i}"))
+    return "\n".join(t) + "\n\n" + "\n".join(body)
+def case(name, text, want_fail, needle=""):
+    got = R.check(text, C)
+    good = bool(got) == want_fail and (not needle or any(needle in g for g in got))
+    print(("ok   " if good else "FAIL ") + name + ("" if good else f" -- got {got}"))
+case("tables: consistent", build(), False)
+case("tables: a count heading behind the entries", build(r1=1), True, "R1 heading says 1, open P1 is 2")
+case("tables: bands that do not add up to their heading", build(bands=(3, 1)), True, "its bands add up to 4")
+case("tables: a bands heading behind the entries", build(r2=4, bands=(2, 2)), True, "R2 heading says 4, open P2 is 5")
+case("tables: a top row whose parts are not its total", build(rows=((3, 1, 5), (2, 2, 4)), cov=9), True, "row 1: 3+1 is not its total 5")
+case("tables: covered is not the rows' sum", build(cov=7), True, "covers 7")
+case("tables: a universe that is not the open count", build(uni=9), True, "universe says 9")
+case("tables: rows that are not the top sections", build(rows=((3, 1, 4), (1, 0, 1)), cov=5), True, "is not listed")
+case("tables: a tie among the top sections passes", build(rows=((3, 1, 4), (2, 2, 4)), secs=((3, 1), (2, 2), (4, 0))) .replace("**10**", "**12**"), False)
+case("tables: bold numbers in rows count", build().replace("| s0 | 3 | 1 | 4 |", "| s0 | **3** | 1 | **4** |"), False)
+PY
+
+# @S-backlog-004
+# @N-backlog-002
+py <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import _backlog_ranking as R
+C = R.Config({"backlog_tables": "R1=count:P1 R2=bands:P2"})
+t = "\n".join(f"- `P2` **item {i}**" for i in range(3))
+got = R.check(t, C)
+print(("ok   " if any("no ranking block found" in g for g in got) else "FAIL ") + f"configured tables, none present: drift ({got})")
+got = R.check("## R1 -- P1 open (0 items)\n\n" + t, C)
+print(("ok   " if any("table R2 is configured" in g for g in got) else "FAIL ") + f"one configured table missing: named ({got})")
+print(("ok   " if R.check(t, R.Config({})) == [] else "FAIL ") + "nothing configured and no summary: no drift")
+PY
+printf '# Backlog\n\n- `P1` **a**\n' > "$T/plain.md"
+cp "$B" "$T/keep.md"; cp "$T/plain.md" "$B"
+"$ANT" backlog > "$T/s4" 2>&1; rc=$?
+check "no summary and no table: counts with a notice, not a failure" '[ $rc -eq 0 ] && grep -q "nothing to cross-check" "$T/s4"'
+"$ANT" backlog check > "$T/s4b" 2>&1; rc=$?
+check "check: the same notice, and OK" '[ $rc -eq 0 ] && grep -q "not cross-checked" "$T/s4b" && last "$T/s4b" | grep -q "^ant backlog check: OK"'
+cp "$T/keep.md" "$B"
+mkdir -p .ant; printf 'backlog=docs/moved.md\n' > .ant/config
+"$ANT" backlog check > "$T/s4c" 2>&1; rc=$?
+check "a backlog= that names no file fails, never passes as clean" '[ $rc -eq 1 ] && last "$T/s4c" | grep -qF "FAILED (backlog=docs/moved.md missing)"'
+check "show on it fails too" '"$ANT" backlog > /dev/null 2>&1; [ $? -eq 1 ]'
+rm .ant/config; mv "$B" "$T/keep.md"
+"$ANT" backlog check > "$T/s4d" 2>&1; rc=$?
+check "no backlog at the default path: check is SKIPPED in its last line, exit 0" '[ $rc -eq 0 ] && last "$T/s4d" | grep -qx "ant backlog check: SKIPPED -- no backlog"'
+check "show with no backlog says which key to set, exit 2" '"$ANT" backlog > "$T/s4e" 2>&1; [ $? -eq 2 ] && last "$T/s4e" | grep -q "set backlog= in .ant/config"'
+mv "$T/keep.md" "$B"
+
+# @S-backlog-005
+mkdir -p notes
+cat > notes/待辦.md <<'EOF'
+# 待辦
+
+> 共 **3** 條開放 —— `A` **1** / `B` **2** / `C` **0**
+
+### 表一 — `B` 開放(**2 條**)
+
+## 付款
+
+- `A` **退款可能為負數** —— 沒有下限
+- `B` **匯出工作永遠重試** —— 已修(`facade01`,未部署)
+- `B`(已修)**舊的條目**
+- `B` **搜尋不分重音** —— 原本寫「未部署」,說的是那個詞
+- `C`(原文)**修好之前長這樣**
+EOF
+cat > .ant/config <<'EOF'
+backlog=notes/待辦.md
+backlog_priorities=A B C
+backlog_closed_re=^.{0,23}[((]已修|^.{0,26}[((]原文[))]
+backlog_summary_re=共 \*\*(?P<n>\d+)\*\* 條開放
+backlog_tables=表一=count:B
+backlog_count_re=(?<!\d)(?P<n>\d+) 條
+backlog_undeployed_re=未部署
+backlog_quote_re=「[^」]*」
+backlog_lang=zh-TW
+EOF
+"$ANT" backlog > "$T/s5" 2>&1; rc=$?
+check "keys: a backlog in another language and on another scale is counted" \
+  '[ $rc -eq 0 ] && last "$T/s5" | grep -qxF "ant backlog: 3 open (A 1 / B 2 / C 0)" || { cat "$T/s5"; false; }'
+"$ANT" backlog check > "$T/s5b" 2>&1
+check "keys: its unquoted claim with no deploy base, and its quoted words are not a claim" \
+  'grep -q "cannot be judged" "$T/s5b" && ! grep -q "name no commit" "$T/s5b"'
+sed -i.bak 's/\*\*2 條\*\*/**1 條**/' notes/待辦.md && rm -f notes/待辦.md.bak
+check "keys: its table drifted, named" '"$ANT" backlog > "$T/s5c" 2>&1; [ $? -eq 1 ] && grep -qF "表一 heading says 1, open B is 2" "$T/s5c"'
+"$ANT" backlog config > "$T/s5d" 2>&1
+check "config: every key with its value, set or default" \
+  'grep -qF "backlog=notes/待辦.md    (set)" "$T/s5d" && grep -q "^  backlog_clock=⏰    (default)" "$T/s5d" && last "$T/s5d" | grep -qF "9 key(s) set"'
+# shellcheck disable=SC2034
+keys="$(python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import _backlog_ranking as R; print(' '.join(k for k, _, _ in R.KEYS))" "$KIT")"
+check "every key the counter reads is documented in references/backlog.md and in ant backlog's header" \
+  '[ "$(wc -w <<<"$keys")" -ge 15 ] && ( for k in $keys; do grep -q "\`$k\`" "$HOME_DIR/skills/ant-mode/references/backlog.md" && grep -q "^#   $k=" "$HOME_DIR/libexec/ant-backlog.sh" || { echo "     undocumented: $k"; exit 1; }; done )'
+for k in 'backlog_count_re=(unclosed' 'backlog_tabels=R1=count:A' 'backlog_tables=R1=sum:A' 'backlog_tables=R1=count:Z' 'backlog_top_re=(\d+) of (\d+)'; do
+  printf '%s\n' "$k" > .ant/config
+  "$ANT" backlog check > "$T/s5e" 2>&1; rc=$?
+  check "a wrong key fails with exit 2 naming it: ${k%%=*}" '[ $rc -eq 2 ] && grep -qF "${k%%=*}" "$T/s5e"'
+done
+rm -f .ant/config
+
+# @S-backlog-006
+cat >> "$B" <<'EOF'
+
+## Later
+
+- `P2` **Rotate the old key** -- ⏰ decided 2026-01-05: wait for the vendor
+  not before 2026-12-19
+- `P2` **Archive the logs** -- ⏰ not before 2026-11-01
+- `P2` **Renew the contract** -- it runs to 2027-01-01
+- `P2` (fixed) **Done thing** -- ⏰ not before 2026-12-19
+EOF
+sed -i.bak 's/`P2` 1 /`P2` 4 /; s/Open items: \*\*4\*\*/Open items: **7**/' "$B" && rm -f "$B.bak"
+"$ANT" backlog show --today 2026-11-30 > "$T/s6" 2>&1
+check "time gate: a clock-marked entry whose latest date is ahead is listed with that date and its line" \
+  'grep -qF "TIME-GATED: 1" "$T/s6" && grep -qE "^    L2[0-9] not before 2026-12-19 \(date on L2[0-9]\)  - .P2. \*\*Rotate" "$T/s6"'
+check "time gate: a passed date, no clock mark, a closed entry are not listed" '! grep -q "Archive\|Renew\|Done thing" <<<"$(sed -n "/TIME-GATED/,/OPEN/p" "$T/s6")"'
+"$ANT" backlog show --today 2027-01-02 > "$T/s6b" 2>&1
+check "time gate: past its date the entry is back" 'grep -qF "TIME-GATED: 0" "$T/s6b"'
+git add -A && git commit -qm two
+
+# @S-backlog-007
+A1="$(git rev-parse HEAD)"
+git checkout -q -b side && git commit -q --allow-empty -m side && SIDE="$(git rev-parse HEAD)" && git checkout -q -
+printf '\n## Cited\n\n- `P4` **Cite** -- fixed in `%s`, also `%s`, dated `20250101`, magic `504b0304`\n' "${A1:0:9}" "${SIDE:0:9}" >> "$B"
+sed -i.bak 's/`P4` \*\*0\*\*/`P4` **1**/; s/Open items: \*\*7\*\*/Open items: **8**/' "$B" && rm -f "$B.bak"
+"$ANT" backlog check > "$T/s7" 2>&1; rc=$?
+check "dangling: a cited commit HEAD cannot reach fails the check, named, with the way out" \
+  '[ $rc -eq 1 ] && grep -q "^      ${SIDE:0:9}$" "$T/s7" && grep -q "patch-id" "$T/s7" && last "$T/s7" | grep -qF "1 dangling citation(s)"'
+check "dangling: a reachable commit, a date and a file magic are never reported" '! grep -q "^      \(${A1:0:9}\|20250101\|504b0304\)" "$T/s7"'
+printf 'backlog_dangling_baseline=1\n' > .ant/config
+check "dangling: within the baseline it passes and still lists it" '"$ANT" backlog check > "$T/s7b" 2>&1 && grep -qF "1 dangling of 4 candidate(s) (baseline 1)" "$T/s7b"'
+rm .ant/config
+git add -A && git commit -qm three
+git clone -q --depth 1 "file://$R" "$T/shallow" 2>/dev/null
+check "dangling: a shallow clone cannot read citations, and fails rather than passing" \
+  '( cd "$T/shallow" && "$ANT" backlog check > "$T/s7c" 2>&1; [ $? -eq 1 ] ) && grep -q "shallow clone" "$T/s7c"'
+py "$R" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import _backlog_dangling_shas as D
+toks = D.cited_tokens("`aaaaaaa1` red / `bbbbbbb2` green, number `12345678`, see `ddddddd4`")
+got = D.dangling(toks, lambda t: t in {"aaaaaaa1", "bbbbbbb2", "ddddddd4"}, lambda t: t == "aaaaaaa1")
+print(("ok   " if got == ["bbbbbbb2", "ddddddd4"] else "FAIL ") + f"dangling: the regex proposes, git disposes ({got})")
+print(("ok   " if D.premise_holds(toks, lambda t: False) is False and D.premise_holds([], lambda t: True) is False else "FAIL ") + "premise: no commit resolved is not a clean result")
+PY
+
+# @S-backlog-008
+sed -i.bak "s/fixed in a branch, not merged/fixed in \`${A1:0:9}\`, not deployed/" "$B" && rm -f "$B.bak"
+cat >> "$B" <<EOF
+- \`P4\` **Partly** -- \`${A1:0:9}\` and \`${SIDE:0:9}\`, not deployed
+- \`P4\` **Quoted** -- the entry used to say "not deployed" for \`${A1:0:9}\`
+- \`P4\` **Firewall rule** -- committed, not deployed, nothing to cite
+
+> a note between entries: \`${A1:0:9}\` not deployed
+EOF
+sed -i.bak 's/`P4` \*\*1\*\*/`P4` **4**/; s/Open items: \*\*8\*\*/Open items: **11**/' "$B" && rm -f "$B.bak"
+printf 'backlog_dangling_baseline=1\n' > .ant/config
+"$ANT" backlog check --deployed "$(git rev-parse HEAD)" > "$T/s8" 2>&1; rc=$?
+check "markers: a line whose every commit is deployed is a warning, with its base; the check still passes" \
+  '[ $rc -eq 0 ] && grep -qF "1 line(s) still say not deployed" "$T/s8" && grep -q "base [0-9a-f]\{12\}, deployed" "$T/s8" && grep -q "Search ignores accents" "$T/s8" || { cat "$T/s8"; false; }'
+check "markers: half deployed, quoted words, a note between entries are not stale" '! grep -q "Partly\|Quoted\|a note between" <<<"$(sed -n "/still say/,/claim(s) name/p" "$T/s8")"'
+check "markers: a claim that names no commit is listed apart" 'grep -qF "1 \"not deployed\" claim(s) name no commit" "$T/s8" && grep -q "Firewall rule" "$T/s8"'
+printf 'backlog_dangling_baseline=1\ndeployed_sha_cmd=git rev-parse HEAD\n' > .ant/config
+check "markers: deployed_sha_cmd= is the base when --deployed is not given" '"$ANT" backlog check > "$T/s8b" 2>&1 && grep -q "base [0-9a-f]\{12\}, deployed" "$T/s8b"'
+printf 'backlog_dangling_baseline=1\ndeployed_sha_cmd=echo dev\n' > .ant/config
+check "markers: a deployed_sha_cmd that prints no commit id is said" '"$ANT" backlog check > "$T/s8c" 2>&1; grep -q "not a commit id: the deployed state is unknown" "$T/s8c"'
+printf 'backlog_dangling_baseline=1\n' > .ant/config
+printf '\n> deployed `%s` on the night of the release\n' "${A1:0:9}" >> "$B"
+check "markers: a deploy the file records is a base too" '"$ANT" backlog check > "$T/s8d" 2>&1; grep -qF "the 1 deploy(s) the file records" "$T/s8d"'
+check "markers: --deployed that is not a commit id fails" '! "$ANT" backlog check --deployed HEAD > "$T/s8e" 2>&1 && grep -q "not a commit id" "$T/s8e"'
+rm .ant/config
+
+# @S-backlog-009
+cat > "$T/rows.json" <<'EOF'
+[{"n": "1", "item": "退款總額可能為負數 refund total can go negative", "why": "沒有下限,客戶會收到負的帳單,而且沒有任何告警會響 -- a long reason that wraps twice", "size": "M", "cost": "0"},
+ {"n": "2", "item": "export job retries forever", "why": "café résumé naïve é", "size": "S", "cost": "one-off US$7; monthly 0"}]
+EOF
+for l in en zh-TW zh-CN; do
+  "$ANT" backlog table --lang "$l" "$T/rows.json" > "$T/t-$l" 2>&1
+  check "table ($l): every line the same display width, wrapped CJK rows included" \
+    'python3 -c "import sys,unicodedata as u; w=lambda s: sum(0 if u.combining(c) else (2 if u.east_asian_width(c) in \"WF\" else 1) for c in s); L=open(sys.argv[1],encoding=\"utf-8\").read().splitlines(); sys.exit(0 if len(L) > 8 and len({w(x) for x in L}) == 1 else 1)" "$T/t-$l"'
+done
+check "table: the language's headers" 'grep -q " Item " "$T/t-en" && grep -q "項目" "$T/t-zh-TW" && grep -q "项目" "$T/t-zh-CN"'
+printf '[{"n":"1","item":"x","why":"it **never** ran","size":"M","cost":"0"}]' > "$T/md.json"
+check "table: a cell with markdown is refused, naming the row and the construct" '! "$ANT" backlog table "$T/md.json" > "$T/t-md" 2>&1 && grep -q "row 1" "$T/t-md" && grep -q "bold" "$T/t-md"'
+printf 'backlog_lang=zh-TW\n' > .ant/config
+check "table: backlog_lang= picks the language, stdin works" '"$ANT" backlog table - < "$T/rows.json" | grep -q "理由"'
+rm .ant/config
+check "renderer self-tests pass" 'python3 "$HOME_DIR/libexec/render_table.py" --selftest > /dev/null && python3 "$HOME_DIR/libexec/render_timeline.py" --selftest > /dev/null'
+
+# @S-backlog-010
+cat > "$T/plan.json" <<'EOF'
+{"cost": "one-off US$7", "milestones": [
+  {"id": "B0", "title": "send now", "state": "done", "items": ["2"]},
+  {"id": "B1", "title": "unbounded, a round of its own", "state": "wait", "wait": "the vendor", "items": ["1"]}],
+ "aside": ["7 waits on 12-19"], "fastest": "1 -> 2, the cheap one waits"}
+EOF
+"$ANT" backlog timeline "$T/rows.json" "$T/plan.json" > "$T/tl" 2>&1; rc=$?
+check "timeline: first line hours left, done count, next step, cost" '[ $rc -eq 0 ] && head -1 "$T/tl" | grep -qxF "this batch ~4h · B0 done 1/2 items · all waiting · cost one-off US\$7"'
+check "timeline: a glyph per milestone, waits on whom, rows under it with their size" \
+  'grep -qxF "● B0 send now  ~1h" "$T/tl" && grep -qxF "○ B1 unbounded, a round of its own  waits on the vendor" "$T/tl" && grep -qE "^    1   退款.*  M · ~half a day$" "$T/tl"'
+check "timeline: the last line is Fastest" 'last "$T/tl" | grep -qxF "Fastest: 1 -> 2, the cheap one waits"'
+"$ANT" backlog timeline --lang zh-TW "$T/rows.json" "$T/plan.json" > "$T/tl2" 2>&1
+check "timeline (zh-TW): sizes and words in the language" 'grep -q "^本批 約 4h" "$T/tl2" && grep -q "中 · 約半天" "$T/tl2" && grep -q "等 the vendor" "$T/tl2"'
+refused() {  # <name> <python edit of the plan>
+  python3 -c "import json,sys; p=json.load(open(sys.argv[1])); $2; json.dump(p, open(sys.argv[2],'w'))" "$T/plan.json" "$T/bad.json"
+  check "timeline refuses: $1" '! "$ANT" backlog timeline "$T/rows.json" "$T/bad.json" > "$T/tlb" 2>&1 && grep -q "inconsistent" "$T/tlb"'
+}
+refused "a row not placed" 'p["milestones"][0]["items"]=[]'
+refused "a row placed twice" 'p["milestones"][0]["items"]=["2","1"]'
+refused "a wait that names no one" 'p["milestones"][1].pop("wait")'
+refused "a ready milestone that names someone" 'p["milestones"][0].update(state="ready", wait="B9")'
+refused "no Fastest" 'p.pop("fastest")'
+cat > "$T/srows.json" <<'EOF'
+[{"n": "1", "item": "gate on the batch", "eta": "20-40 min"}, {"n": "2", "item": "deploy", "eta": "unknown"}]
+EOF
+printf '{"kind":"schedule","eta":"1-2 h","milestones":[{"id":"now","title":"gate","state":"ready","items":["1"]},{"id":"then","title":"deploy","state":"wait","wait":"the gate","items":["2"]}]}' > "$T/splan.json"
+"$ANT" backlog timeline "$T/srows.json" "$T/splan.json" > "$T/stl" 2>&1; rc=$?
+check "schedule: no Fastest, no sizes, ETA ranges shown" '[ $rc -eq 0 ] && head -1 "$T/stl" | grep -qF "all done 1-2 h" && grep -q "gate on the batch.*20-40 min" "$T/stl" && ! grep -q Fastest "$T/stl"'
+sed 's/20-40 min/20 min/' "$T/srows.json" > "$T/srows2.json"
+check "schedule: a single-number ETA is refused" '! "$ANT" backlog timeline "$T/srows2.json" "$T/splan.json" > "$T/stl2" 2>&1 && grep -q "not a range" "$T/stl2"'
+
+# @N-backlog-001
+snap() { find . -path ./.git -prune -o -type f -print | sort | xargs cksum; }
+git add -A >/dev/null 2>&1; git commit -qm four
+before="$(snap)"; st0="$(git status --porcelain)"
+for sub in "" "show --pri P2" "check" "config" "table $T/rows.json" "timeline $T/rows.json $T/plan.json"; do
+  # shellcheck disable=SC2086 # the subcommand and its words
+  "$ANT" backlog $sub > /dev/null 2>&1
+done
+check "no subcommand writes a file in the repo" '[ "$(snap)" = "$before" ] && [ "$(git status --porcelain)" = "$st0" ]'
+
+# @S-backlog-011
+V="$T/v"; mkdir -p "$V/docs"; cd "$V" || exit 2
+git init -q . && git config user.email t@example.invalid && git config user.name t
+cp "$R/$B" docs/backlog.md
+"$ANT" init > /dev/null 2>&1
+check "init vendors the counter and the citation check" 'cmp -s scripts/_backlog_ranking.py "$KIT/_backlog_ranking.py" && cmp -s scripts/_backlog_dangling_shas.py "$KIT/_backlog_dangling_shas.py" && [ -x scripts/_backlog_ranking.py ]'
+git add -A && git commit -q --no-verify -m v
+"$ANT" backlog check > "$T/v1" 2>&1; r1=$?
+python3 scripts/_backlog_ranking.py check > "$T/v2" 2>&1; r2=$?
+check "the vendored counter runs without the plugin, with ant backlog check's verdict" \
+  '[ "$r1" = "$r2" ] && [ "$(last "$T/v1" | sed "s/^ant backlog check://")" = "$(last "$T/v2" | sed "s/^backlog://")" ] || { tail -2 "$T/v1" "$T/v2"; false; }'
+python3 scripts/_backlog_dangling_shas.py > "$T/v3" 2>&1
+check "the vendored citation check runs on its own" 'last "$T/v3" | grep -q "^backlog citations: \(OK\|FAILED\)"'
+echo '# local edit' >> scripts/_backlog_ranking.py
+check "doctor reports a drifted counter" '! "$ANT" doctor > "$T/v4" 2>&1 && grep -qF "drift: scripts/_backlog_ranking.py differs from the kit" "$T/v4"'
+
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]

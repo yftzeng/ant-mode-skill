@@ -110,7 +110,7 @@ point).
 | `skills/ant-mode/SKILL.md` | the loop, tiers, rules and what enforces each, under 12.5 KB |
 | `skills/ant-mode/templates/` | a feature spec, gauntlet.conf, a project CLAUDE.md |
 | `skills/ant-mode/references/workflow.md` | the loop in detail: layout, one change from find to commit, a bug whose cause is unknown, UI walk outcomes, reusing a verdict, comments, the two switches |
-| `bin/ant`, `libexec/` | init, doctor, spec, change, evidence, gauntlet (lint, suggest), review (setup, plan, usage), stale, post-deploy, push-scope, record, usage (report, check, ack, statusline-tap), claude-batch, brief, verdict (tree, record, check, prune), nightly (status, set, run, schedule, line) |
+| `bin/ant`, `libexec/` | init, doctor, spec, change, evidence, gauntlet (lint, suggest), review (setup, plan, usage), stale, post-deploy, push-scope, record, usage (report, check, ack, statusline-tap), claude-batch, brief, verdict (tree, record, check, prune), nightly (status, set, run, schedule, line), backlog (show, table, timeline, check, config), status |
 | `.ant/work/` (in your repo) | ignores itself (`ant init` writes its `.gitignore`; yours is never edited). A change's base, approval, skips, notes and EVIDENCE, and every log the kit writes (`.ant/work/logs/`, or `logs_dir=` in `.ant/config`). The feature specs and decisions are versioned; `scripts/commit.sh --change <name>` appends the approval, scenarios, verdict and decisions as trailers |
 | `specs/features/*.md` | ant-mode's own Gherkin feature specs; the tests name their scenarios in `# @S-<feature>-NNN` comment tags. Revisions lines up to 0.9.3 were written before ant-mode moved here; the decision records they relied on were not carried over. Its own `.ant/config` lets `ant spec lint` check them, and `ci.sh` runs it |
 | `test/mutants/*.list` | the guards' own mutants: `kit/scripts/mutants.sh -f test/mutants/libexec.list -- bash test/ant.test.sh` (run a copy for `mutants-sh.list`; minutes, so not in `ci.sh`) |
@@ -118,7 +118,9 @@ point).
 | `skills/ant-mode/references/measure.md` | seven questions a measured number answers before it is evidence; one metric over many rounds |
 | `skills/ant-mode/references/review.md` | the tier 3-4 review: models other than the author on one diff, the failure model, what blocks and what is dropped, comments, the lead's five buckets, `review.md`; `ant review setup|plan`; `ant setup` for every setting a person decides |
 | `skills/ant-mode/references/nightly.md` | the optional nightly module: the first-use questions, `.ant/nightly.conf`, channels and their secrets |
-| `kit/scripts/` | vendored into a repo by `ant init`: commit.sh + hook, logged.sh, detach.sh, mutate-check.sh, mutants.sh, probe.sh, a minimal precommit.sh, and their tests |
+| `skills/ant-mode/references/backlog.md` | ranking the backlog: Domain / Dependence / Impact, Fastest and Optimal, batch cuts, the table and its cost column, the timeline; every repo-specific word a `backlog*` key in `.ant/config` (`ant backlog`) |
+| `skills/antchup/` | the catch-up skill (`/antchup`, "done?"): what waits on you, what came of each request, the schedule as a timeline, the calls only you can make; its facts from `ant status`. Adapted from pstack's ketchup, MIT notice in its `NOTICE` |
+| `kit/scripts/` | vendored into a repo by `ant init`: commit.sh + hook, logged.sh, detach.sh, mutate-check.sh, mutants.sh, probe.sh, a minimal precommit.sh, and their tests; _backlog_ranking.py and _backlog_dangling_shas.py, the backlog counter and citation check a repo's own lint can run |
 | `ci.sh` | every check this plugin must pass; last line `ant-mode ci: ALL PASS` |
 
 The kit is copied into the repo rather than run from the plugin: the repo's

@@ -1,0 +1,44 @@
+# Feature: antchup
+
+The antchup skill (`skills/antchup/SKILL.md`) catches the user up: what waits on them, what came of each thing they asked since their last message, the schedule as a timeline, the calls only they can make, and what the assistant can still do itself. Its facts come from `ant status`, which prints, one per line, what a reply would otherwise reconstruct from memory: the claim directories held and by whom, the jobs `scripts/detach.sh` started (running, exited with their own status, died), the queue in order and what each item waits on, the deploy chain's stage, an open hotfix and an approval a person owes. Every source is a key in `.ant/config` with a default, and a source a repo does not have is said, never an error. Who relies on it: the user coming back to a session, who acts on "done" and "waiting on you" without reading the work.
+
+```gherkin
+Feature: antchup
+  @S-antchup-001
+  Scenario: a held claim and who holds it
+    Given a claim directory exists -- by default any *.d directory in the detach directory, or what status_claims= names (globs allowed)
+    When  ant status runs
+    Then  it prints "claim <dir> held <age> by: <first line of its owner file>", or "(no owner file)" when it has none
+    And   with no claim directory it prints "none   claims -- ..." naming where it looked and the key that moves it
+
+  @S-antchup-002
+  Scenario: detached jobs, from their files
+    Given scripts/detach.sh's files in the detach directory ($DETACH_DIR, status_detach_dir=, else <logs_dir>/detach)
+    Then  a .rc file is "job exited <its content> <name> <age> ago"; a .pid whose process is alive and no .rc is "job running <name> <age> -- now: <the log's last line>"; a .pid whose process is gone and no .rc is "job died"; a log alone is "job unstarted"
+    And   a finished job older than --since hours (default 24) is left out; a running or died one never is
+
+  @S-antchup-003
+  Scenario: the queue in its order
+    Given the queue file (status_queue=, default .ant/queue.md) with list items, a heading and a comment
+    Then  each item is "queue <n> done|open|waits <text>" in file order: "[x]" is done, an open item saying "waits: <who>" is waits; headings, comments and blank lines are not items
+    And   no queue file is "none   queue -- ..." naming the path and the key
+
+  @S-antchup-004
+  Scenario: the deploy stage and what a person owes
+    Given status_stage_cmd= prints the deploy chain's stage, an open row in the hotfix ledger, and with approval=human a change started and not approved
+    Then  it prints "stage <first line>", "hotfix <short sha> open since <time>: <reason>" and "approval <change> -- approval=human and not approved yet"
+    And   a stage command that prints nothing is said, and no stage command is "none   stage -- ..."
+
+  @S-antchup-005
+  Scenario: a repo with none of the sources
+    Given a repo with no claim, no detach directory, no queue and no stage command
+    When  ant status runs
+    Then  it prints one "none" line per source, exits 0, and ends "ant status: 0 claim(s), 0 running, 0 finished, 0 died, 0 queued"
+```
+
+## Must NOT
+- @N-antchup-001 a job is never reported exited or finished without its .rc file, and never as running from anything but its pid file's process being alive
+- @N-antchup-002 ant status changes nothing: no file in the repo is written and no process is signalled (a running job is still running after it)
+
+## Revisions
+- 2026-11-30 · created · +S-antchup-001..005 +N-antchup-001..002 · decision: none -- the catch-up skill needs facts from files rather than memory; no feature gathered claims, detached jobs, the queue and the deploy stage in one read-only place

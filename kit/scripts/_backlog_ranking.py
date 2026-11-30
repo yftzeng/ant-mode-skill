@@ -1,0 +1,799 @@
+#!/usr/bin/env python3
+# Part of the ant-mode kit -- the last line is the verdict.
+"""A backlog's ranking numbers, derived from its entries, never retyped by hand.
+
+A backlog often opens with a summary line ("Open items: 42 -- P0 0 / P1 5 /
+...") and a few ranking tables, all copied by hand from entries that change
+every day. A hand-kept count drifts, and it drifts one way: it shows fewer
+open items than there are, which reads as "the problem got smaller", and
+every number in a drifted table still looks plausible. So the entries are the
+only truth and the tables are a projection: check() names every place where
+the two disagree. Labels are not checked (a person abbreviates them); numbers
+are.
+
+What a repo writes its own way is a key in .ant/config (the KEYS table below,
+the ant-mode reference references/backlog.md, `ant backlog config`). With no
+key set it reads this layout:
+
+    - `P1` **Short heading** (where) -- one line of description
+
+An entry is open when it starts with a priority in backticks and is not
+struck through (`- ~~`P1`...`), and no closed marker (backlog_closed_re=)
+follows the priority. Headings (`#` to `######`) group entries.
+
+Library (used by `ant backlog` and by a repo's own lint): open_items, counts,
+declared, check, section_pairs, time_blocked, deployed_shas,
+stale_deploy_markers, unjudgeable_deploy_claims, load_config, active. They
+take text, not files, and what needs git or a clock (is_ancestor, today) is
+passed in, so their tests need neither. Each takes cfg=; without it the
+active config is read once from the repo's .ant/config.
+
+Command (`ant backlog` runs it; a repo's gate may run its vendored copy
+without the plugin). The last line is the verdict, the exit status matches:
+    python3 scripts/_backlog_ranking.py [--root DIR] facts [--pri P0,P1] [--today YYYY-MM-DD]
+    python3 scripts/_backlog_ranking.py [--root DIR] check [--deployed SHA]
+    python3 scripts/_backlog_ranking.py [--root DIR] config
+Exit: 0 consistent / printed; 1 drift, a dangling citation over the
+baseline, or a backlog configured and missing; 2 usage or a key that does
+not compile.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+from typing import Callable, Iterable
+
+# Every key, its default, and what it means. One table: `config` prints it,
+# the reference documents it, and a key not listed here is not read.
+KEYS: list[tuple[str, str, str]] = [
+    ("backlog", "docs/backlog.md",
+     "the backlog file, relative to the repo root"),
+    ("backlog_priorities", "P0 P1 P2 P3 P4",
+     "the priority scale, highest first, space separated"),
+    ("backlog_item_re", "",
+     "an entry line: group 1 the priority, group 2 the rest of the line "
+     "(empty: ^\\s*[-*] `(<a priority>)`(.*)$ from the scale)"),
+    ("backlog_closed_re", r"^~|^\W{0,4}\((?i:fixed|done)\b",
+     "searched in the rest of an entry line: a match means not open"),
+    ("backlog_summary_re", r"(?i)\bopen items\W{0,4}(?P<n>\d+)",
+     "the summary line: group n (or 1) is the declared total; the per-priority "
+     "counts are read after it, up to the next blank line"),
+    ("backlog_summary_item_re", "",
+     "one per-priority count after the summary: groups (priority, number) "
+     "(empty: `<priority>` then the number, bold allowed)"),
+    ("backlog_tables", "",
+     "ranking tables to check, space separated <id>=<kind>:<priority>[,<priority>]; "
+     "kind count (the heading states the open count), bands (the heading count "
+     "and the band rows' sum), top (the heading states covered and universe, "
+     "the rows are the top sections); empty: none"),
+    ("backlog_count_re", r"(?<!\d)\*{0,2}(?P<n>\d+)\*{0,2} (?:open )?items?\b",
+     "the count in a count or bands table's heading: group n (or 1)"),
+    ("backlog_top_re", r"(?P<covered>\d+)\*{0,2} of \*{0,2}(?P<universe>\d+)",
+     "a top table's heading: groups covered and universe"),
+    ("backlog_band_re", r"^\|\s*\*{0,2}[A-Z]\*{0,2}\s*\|[^|]*\|\s*\*{0,2}(\d+)\*{0,2}\s*\|",
+     "a band row in a bands table: group 1 its count"),
+    ("backlog_clock", "⏰",
+     "the mark of a time-gated entry; its latest ISO date is the gate"),
+    ("backlog_deployed_re", r"(?i)(?<!not )\bdeployed `([0-9a-f]{7,40})`",
+     "a deploy record in the file: group 1 the commit deployed"),
+    ("backlog_undeployed_re", r"(?i)\b(?:not deployed|undeployed)\b",
+     "a claim that a fix is not deployed yet"),
+    ("backlog_quote_re", r'"[^"\n]*"|“[^”\n]*”',
+     "quoted text: a claim inside quotes is talk about the words, not a claim "
+     "(empty: no quotes)"),
+    ("backlog_dangling_baseline", "0",
+     "how many cited commits HEAD cannot reach are tolerated (a ratchet: lower "
+     "it, never raise it without saying which citation and why)"),
+    ("backlog_lang", "en",
+     "the language of the rendered table and timeline: en, zh-TW or zh-CN"),
+]
+DEFAULTS = {k: v for k, v, _ in KEYS}
+KINDS = ("count", "bands", "top")
+
+HEAD = re.compile(r"^(#{1,6}) (.+)$")
+SHA = re.compile(r"`([0-9a-f]{7,40})`")
+#: Dates are ISO only: "next month" has no value to compare, and guessing one
+#: is deciding the user's deadline for them.
+ISO = re.compile(r"\b(20\d\d)-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b")
+
+
+class ConfigError(ValueError):
+    """A key that does not compile or does not parse; the message names it."""
+
+
+class Table:
+    def __init__(self, tid: str, kind: str, prios: tuple[str, ...]):
+        self.id, self.kind, self.prios = tid, kind, prios
+
+    def __repr__(self) -> str:
+        return f"{self.id}={self.kind}:{','.join(self.prios)}"
+
+
+def _rx(key: str, pattern: str, flags: int = 0) -> re.Pattern:
+    try:
+        return re.compile(pattern, flags)
+    except re.error as e:
+        raise ConfigError(f"{key}= does not compile: {e}") from None
+
+
+def _num(m: re.Match, name: str) -> int:
+    """Group `name` when the pattern names it, else group 1."""
+    return int(m.group(name) if name in m.re.groupindex else m.group(1))
+
+
+class Config:
+    """The effective settings: .ant/config's backlog keys over the defaults."""
+
+    def __init__(self, values: dict[str, str] | None = None, root: Path | None = None):
+        given = dict(values or {})
+        unknown = sorted(k for k in given if k not in DEFAULTS)
+        if unknown:
+            raise ConfigError(f"{'=, '.join(unknown)}= is not a backlog key (`ant backlog config` lists them)")
+        self.set_keys = frozenset(given)
+        v = {**DEFAULTS, **given}
+        self.values, self.root = v, root
+        self.path = v["backlog"]
+        self.priorities = tuple(v["backlog_priorities"].split())
+        if not self.priorities:
+            raise ConfigError("backlog_priorities= is empty")
+        if len(set(self.priorities)) != len(self.priorities):
+            raise ConfigError("backlog_priorities= names a priority twice")
+        alt = "|".join(re.escape(p) for p in self.priorities)
+        self.item = _rx("backlog_item_re", v["backlog_item_re"] or rf"^\s*[-*] `({alt})`(.*)$")
+        if self.item.groups < 2:
+            raise ConfigError("backlog_item_re= needs two groups: the priority and the rest")
+        self.closed = _rx("backlog_closed_re", v["backlog_closed_re"]) if v["backlog_closed_re"] else None
+        self.summary = _rx("backlog_summary_re", v["backlog_summary_re"], re.M) if v["backlog_summary_re"] else None
+        self.summary_item = _rx("backlog_summary_item_re",
+                                v["backlog_summary_item_re"] or rf"`({alt})` \*{{0,2}}(\d+)")
+        if self.summary_item.groups < 2:
+            raise ConfigError("backlog_summary_item_re= needs two groups: the priority and the number")
+        self.tables = self._tables(v["backlog_tables"])
+        self.count = _rx("backlog_count_re", v["backlog_count_re"])
+        self.top = _rx("backlog_top_re", v["backlog_top_re"])
+        if not {"covered", "universe"} <= set(self.top.groupindex):
+            raise ConfigError("backlog_top_re= needs the named groups covered and universe")
+        self.band = _rx("backlog_band_re", v["backlog_band_re"], re.M)
+        self.clock = v["backlog_clock"]
+        self.deployed = _rx("backlog_deployed_re", v["backlog_deployed_re"])
+        self.undeployed = _rx("backlog_undeployed_re", v["backlog_undeployed_re"])
+        self.quote = _rx("backlog_quote_re", v["backlog_quote_re"]) if v["backlog_quote_re"] else None
+        b = v["backlog_dangling_baseline"]
+        if not re.fullmatch(r"\d{1,6}", b):
+            raise ConfigError(f"backlog_dangling_baseline={b} is not a whole number")
+        self.baseline = int(b)
+        if v["backlog_lang"] not in ("en", "zh-TW", "zh-CN"):
+            raise ConfigError(f"backlog_lang={v['backlog_lang']} is not en, zh-TW or zh-CN")
+        self.lang = v["backlog_lang"]
+
+    def _tables(self, spec: str) -> list[Table]:
+        out, seen = [], set()
+        for word in spec.split():
+            m = re.fullmatch(r"([^\s=]+)=([a-z]+):(\S+)", word)
+            if not m:
+                raise ConfigError(f"backlog_tables=: '{word}' is not <id>=<kind>:<priority>[,<priority>]")
+            tid, kind, prios = m.group(1), m.group(2), tuple(m.group(3).split(","))
+            if kind not in KINDS:
+                raise ConfigError(f"backlog_tables=: '{word}': kind {kind} is not count, bands or top")
+            bad = [p for p in prios if p not in self.priorities]
+            if bad:
+                raise ConfigError(f"backlog_tables=: '{word}': {', '.join(bad)} not in backlog_priorities=")
+            if tid in seen:
+                raise ConfigError(f"backlog_tables=: table {tid} is listed twice")
+            seen.add(tid)
+            out.append(Table(tid, kind, prios))
+        return out
+
+    def is_open(self, rest: str) -> bool:
+        return not (self.closed and self.closed.search(rest))
+
+    def backlog_file(self) -> Path:
+        p = Path(self.path)
+        return p if p.is_absolute() or self.root is None else self.root / p
+
+
+def read_conf(path: Path) -> dict[str, str]:
+    """The backlog_* keys of a .ant/config file: key=value, first match wins,
+    trailing whitespace dropped (a regex that ends in a space is a typo far
+    more often than a choice)."""
+    out: dict[str, str] = {}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return out
+    for line in text.splitlines():
+        k, sep, v = line.partition("=")
+        # Every backlog* key, known or not: a misspelt key read as "unset"
+        # would quietly fall back to a default; Config names it instead.
+        if sep and re.fullmatch(r"backlog(_[a-z_]+)?", k) and k not in out:
+            out[k] = v.rstrip()
+    return out
+
+
+def find_root(start: str | None = None) -> Path | None:
+    """The repo whose .ant/config applies. A vendored copy (scripts/ in the
+    repo) answers for its own repo; otherwise walk up from the working
+    directory to the first .ant/config or .git, never past it."""
+    here = Path(__file__).resolve().parent.parent
+    if (here / ".ant" / "config").is_file():
+        return here
+    p = Path(start or os.getcwd()).resolve()
+    for d in (p, *p.parents):
+        if (d / ".ant" / "config").is_file() or (d / ".git").exists():
+            return d
+    return None
+
+
+def load_config(root: Path | str | None = None) -> Config:
+    r = Path(root) if root is not None else find_root()
+    vals = read_conf(r / ".ant" / "config") if r is not None else {}
+    return Config(vals, r)
+
+
+_ACTIVE: Config | None = None
+
+
+def active() -> Config:
+    global _ACTIVE
+    if _ACTIVE is None:
+        _ACTIVE = load_config()
+    return _ACTIVE
+
+
+# ── counting ─────────────────────────────────────────────────────────────────
+
+
+def open_items(text: str, cfg: Config | None = None) -> list[tuple[int, str, str]]:
+    """(line number, priority, nearest heading above). The third value is the
+    heading, not the entry: read the entry by its line number."""
+    c = cfg or active()
+    head, out = "", []
+    for lineno, line in enumerate(text.split("\n"), 1):
+        m = HEAD.match(line)
+        if m:
+            head = m.group(2).strip()
+            continue
+        m = c.item.match(line)
+        if m and c.is_open(m.group(2)):
+            out.append((lineno, m.group(1), head))
+    return out
+
+
+def counts(text: str, cfg: Config | None = None) -> dict[str, int]:
+    """Open entries per priority of the scale. An entry whose priority is not
+    on the scale (a custom backlog_item_re) is not counted here; check() names it."""
+    c = cfg or active()
+    out = {p: 0 for p in c.priorities}
+    for _, pri, _ in open_items(text, c):
+        if pri in out:
+            out[pri] += 1
+    return out
+
+
+def section_pairs(text: str, prios: Iterable[str] | None = None,
+                  cfg: Config | None = None) -> list[tuple[int, ...]]:
+    """Per heading, the open count of each priority in `prios`, largest total
+    first -- what a top table's "top N sections" claims to list. Default
+    prios: the first top table's, else the last two of the scale."""
+    c = cfg or active()
+    if prios is None:
+        top = [t for t in c.tables if t.kind == "top"]
+        prios = top[0].prios if top else c.priorities[-2:]
+    prios = tuple(prios)
+    per: dict[str, list[int]] = {}
+    for _, pri, head in open_items(text, c):
+        if pri in prios:
+            per.setdefault(head, [0] * len(prios))[prios.index(pri)] += 1
+    return sorted((tuple(v) for v in per.values()),
+                  key=lambda t: (-sum(t), *(-x for x in t)))
+
+
+def _slice(text: str, tid: str) -> tuple[str, int]:
+    """A table's section: its heading line up to the next heading of the same
+    or a higher level, and where its id ends in the heading line."""
+    m = re.search(rf"^(#{{1,6}}) {re.escape(tid)}(?=[\s:.,(]|$)", text, re.M)
+    if not m:
+        return "", 0
+    level = len(m.group(1))
+    nxt = re.search(rf"^#{{1,{level}}} ", text[m.end():], re.M)
+    end = m.end() + nxt.start() if nxt else len(text)
+    return text[m.start():end], m.end() - m.start()
+
+
+def declared(text: str, cfg: Config | None = None) -> dict:
+    r"""What the summary and the tables claim. A number not found is absent,
+    never 0: absent and zero are different claims. Bold (``**``) around a
+    number is tolerated everywhere -- emphasis is everyday editing, and a
+    reader that skipped a bolded number would silently count one row fewer.
+    """
+    c = cfg or active()
+    d: dict = {}
+    if c.summary:
+        m = c.summary.search(text)
+        if m:
+            d["total"] = _num(m, "n")
+            tail = text[m.end():]
+            stop = re.search(r"\n>\s*\n|\n\s*\n", tail)
+            chunk = tail[: stop.start()] if stop else tail
+            by: dict[str, int] = {}
+            for pm in c.summary_item.finditer(chunk):
+                by.setdefault(pm.group(1), int(pm.group(2)))
+            if by:
+                d["summary"] = by
+    tables: dict[str, dict] = {}
+    for t in c.tables:
+        sec, idend = _slice(text, t.id)
+        if not sec:
+            continue
+        heading = sec.split("\n", 1)[0][idend:]
+        e: dict = {}
+        if t.kind in ("count", "bands"):
+            m = c.count.search(heading)
+            if m:
+                e["count"] = _num(m, "n")
+        if t.kind == "bands":
+            e["bands"] = [_num(b, "n") for b in c.band.finditer(sec)]
+        if t.kind == "top":
+            m = c.top.search(heading)
+            if m:
+                e["universe"], e["covered"] = int(m.group("universe")), int(m.group("covered"))
+            n = r"\s*\*{0,2}(\d+)\*{0,2}\s*\|"
+            row = re.compile(r"^\|[^|\n]+\|" + n * (len(t.prios) + 1), re.M)
+            e["rows"] = [tuple(int(x) for x in rm.groups()) for rm in row.finditer(sec)]
+        tables[t.id] = e
+    if tables:
+        d["tables"] = tables
+    return d
+
+
+def _label(prios: Iterable[str]) -> str:
+    return "+".join(prios)
+
+
+def check(text: str, cfg: Config | None = None) -> list[str]:
+    """Where the summary or a table disagrees with the entries. [] = consistent.
+
+    With tables configured, finding no summary and none of the tables is
+    drift (edited away, or deleted). With none configured and no summary
+    line, there is nothing to compare: [] and the caller says so.
+    """
+    c = cfg or active()
+    cnt, d, bad = counts(text, c), declared(text, c), []
+    scale = set(c.priorities)
+    for ln, pri, _ in open_items(text, c):
+        if pri not in scale:
+            bad.append(f"line {ln}: priority {pri} is not in backlog_priorities=")
+    if not d:
+        if c.tables:
+            ids = ", ".join(t.id for t in c.tables)
+            bad.append(f"no ranking block found (neither the summary nor {ids}) -- edited away, or deleted?")
+        return bad
+
+    if "summary" in d:
+        for pri in c.priorities:
+            if pri in d["summary"] and d["summary"][pri] != cnt[pri]:
+                bad.append(f"summary says {pri} {d['summary'][pri]}, open {pri} is {cnt[pri]}")
+        parts = sum(d["summary"].values())
+        if "total" in d and d["total"] != parts:
+            bad.append(f"summary total {d['total']} is not the sum of its own parts, {parts}")
+    if "total" in d and d["total"] != sum(cnt.values()):
+        bad.append(f"summary total {d['total']}, open entries {sum(cnt.values())}")
+
+    for t in c.tables:
+        e = d.get("tables", {}).get(t.id)
+        want = sum(cnt[p] for p in t.prios)
+        lab = _label(t.prios)
+        if e is None:
+            bad.append(f"table {t.id} is configured (backlog_tables=) and not in the backlog")
+            continue
+        if t.kind in ("count", "bands") and "count" not in e and not (t.kind == "bands" and e["bands"]):
+            bad.append(f"table {t.id}: no count in its heading (backlog_count_re=)")
+        if "count" in e and e["count"] != want:
+            bad.append(f"{t.id} heading says {e['count']}, open {lab} is {want}")
+        if t.kind == "bands" and e["bands"]:
+            s = sum(e["bands"])
+            if "count" in e and e["count"] != s:
+                bad.append(f"{t.id} heading says {e['count']}, its bands add up to {s}")
+            elif "count" not in e and s != want:
+                bad.append(f"{t.id} bands add up to {s}, open {lab} is {want}")
+        if t.kind == "top":
+            if "universe" not in e:
+                bad.append(f"table {t.id}: no covered/universe in its heading (backlog_top_re=)")
+            elif e["universe"] != want:
+                bad.append(f"{t.id} universe says {e['universe']}, open {lab} is {want}")
+            rows = e["rows"]
+            for i, r in enumerate(rows, 1):
+                if sum(r[:-1]) != r[-1]:
+                    bad.append(f"{t.id} row {i}: {'+'.join(map(str, r[:-1]))} is not its total {r[-1]}")
+            if rows:
+                covered = sum(r[-1] for r in rows)
+                if "covered" in e and e["covered"] != covered:
+                    bad.append(f"{t.id} heading covers {e['covered']}, its rows' totals add up to {covered}")
+                bad += _top_n(t.id, [r[:-1] for r in rows], section_pairs(text, t.prios, c))
+    return bad
+
+
+def _top_n(tid: str, rows: list[tuple[int, ...]], mech: list[tuple[int, ...]]) -> list[str]:
+    """Are the rows really the top N? Compares count tuples, not labels (a
+    person abbreviates labels). Ties make "top N" non-unique, so: every row's
+    tuple must exist, and no section left off may total more than the
+    smallest row -- a section that grew into the top N without being listed
+    is exactly how this table drifts next."""
+    pool, out = list(mech), []
+    for r in rows:
+        if r in pool:
+            pool.remove(r)
+        else:
+            out.append(f"{tid} lists {r}, and no section has those counts")
+    if out or not pool:
+        return out
+    floor = min(sum(r) for r in rows)
+    hi = max(sum(p) for p in pool)
+    if hi > floor:
+        out.append(f"{tid} claims the top {len(rows)}, and a section totalling {hi} "
+                   f"(more than the smallest row, {floor}) is not listed")
+    return out
+
+
+# ── "not deployed" markers ──────────────────────────────────────────────────
+#
+# "Fixed, not deployed" is a sentence with an expiry date, and nothing watches
+# it expire: the next deploy ships the commit and the entry keeps saying it is
+# not deployed, so the ranking overstates what is left. Ancestry comes from
+# the caller (is_ancestor), so this module needs no repo to test.
+
+
+def deployed_shas(text: str, cfg: Config | None = None) -> list[str]:
+    """The commits the file itself records as deployed, in order, deduplicated."""
+    c = cfg or active()
+    return list(dict.fromkeys(m.group(1) for m in c.deployed.finditer(text)))
+
+
+def _item_body(lines: list[str], start_ln: int, next_ln: int | None) -> str:
+    """One entry's text, without a quote block (``>``) between it and the
+    next entry: a note between two entries belongs to neither, and reading on
+    to the next entry would pin every such note on the entry above it."""
+    end = (next_ln - 1) if next_ln is not None else len(lines)
+    body = []
+    for raw in lines[start_ln - 1:end]:
+        if raw.lstrip().startswith(">"):
+            break
+        body.append(raw)
+    return "\n".join(body)
+
+
+def _bodies(text: str, c: Config):
+    """(line number, body lines) of every open entry."""
+    lines = text.split("\n")
+    starts = [i + 1 for i, line in enumerate(lines) if c.item.match(line)]
+    for ln, _pri, _head in open_items(text, c):
+        i = starts.index(ln)
+        nxt = starts[i + 1] if i + 1 < len(starts) else None
+        yield ln, _item_body(lines, ln, nxt).split("\n")
+
+
+def _claims_undeployed(line: str, c: Config) -> bool:
+    """Does the line CLAIM "not deployed", or quote the words? Quoted spans
+    (backlog_quote_re=) are removed first; what remains decides."""
+    stripped = c.quote.sub("", line) if c.quote else line
+    return bool(c.undeployed.search(stripped))
+
+
+def stale_deploy_markers(text: str, is_ancestor: Callable[[str, str], bool],
+                         extra_bases: Iterable[str] = (),
+                         cfg: Config | None = None) -> list[tuple[int, list[str]]]:
+    """Lines of open entries whose "not deployed" no longer holds:
+    [(line number, [sha, ...]), ...].
+
+    The unit is the line, not the entry: one entry can log months of work,
+    and per entry its newest sentence would vouch for all the older ones. A
+    line must name commits, and every commit it names must be deployed --
+    half deployed means the sentence is still true for the other half.
+
+    The bases are the commits the file records as deployed plus extra_bases:
+    pass the commit running in production, or the latest deploy is invisible
+    until someone writes it down.
+    """
+    c = cfg or active()
+    bases = list(dict.fromkeys([*deployed_shas(text, c), *extra_bases]))
+    if not bases:
+        return []
+    out: list[tuple[int, list[str]]] = []
+    for ln, body in _bodies(text, c):
+        for k, line in enumerate(body):
+            if not _claims_undeployed(line, c):
+                continue
+            shas = list(dict.fromkeys(SHA.findall(line)))
+            if shas and all(any(is_ancestor(sh, b) for b in bases) for sh in shas):
+                out.append((ln + k, shas))
+    return out
+
+
+def unjudgeable_deploy_claims(text: str, cfg: Config | None = None) -> list[tuple[int, str]]:
+    """Lines of open entries that claim "not deployed" and name no commit, so
+    git can never judge them: [(line number, line), ...]. The complement of
+    stale_deploy_markers over the same population; without this list the
+    skipped lines and a clean file print the same sentence."""
+    c = cfg or active()
+    out: list[tuple[int, str]] = []
+    for ln, body in _bodies(text, c):
+        for k, line in enumerate(body):
+            if _claims_undeployed(line, c) and not SHA.findall(line):
+                out.append((ln + k, line.strip()))
+    return out
+
+
+# ── the time gate ───────────────────────────────────────────────────────────
+#
+# An entry deferred to a date ("not before 2026-12-01") must stay off the
+# ranking until then, or the user answers the same question again. The
+# command that prints the counts prints this list too, so a ranking cannot be
+# written without seeing it.
+
+
+def time_blocked(text: str, today: date, cfg: Config | None = None) -> list[tuple[int, date, int]]:
+    """Open entries carrying the clock mark whose latest ISO date is after
+    `today`: [(entry line, latest date, line of that date), ...].
+
+    The latest date in the whole entry, not the one on the clock's line: the
+    clock line often carries the day the deferral was decided, and the
+    deadline comes later. It errs toward "go and read it" -- an entry with
+    the mark that mentions any future date is listed -- and the third value
+    lets a reader dismiss a false one in seconds.
+    """
+    c = cfg or active()
+    out: list[tuple[int, date, int]] = []
+    for ln, body in _bodies(text, c):
+        if not any(c.clock in raw for raw in body):
+            continue
+        latest: tuple[date, int] | None = None
+        for k, raw in enumerate(body):
+            for y, m, d in ISO.findall(raw):
+                seen = date(int(y), int(m), int(d))
+                if latest is None or seen > latest[0]:
+                    latest = (seen, ln + k)
+        if latest is not None and latest[0] > today:
+            out.append((ln, latest[0], latest[1]))
+    return out
+
+
+# ── the command ─────────────────────────────────────────────────────────────
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)
+
+
+def _tally(c: Config, cnt: dict[str, int]) -> str:
+    return " / ".join(f"{p} {cnt[p]}" for p in c.priorities)
+
+
+def _read(c: Config) -> tuple[str | None, str]:
+    f = c.backlog_file()
+    try:
+        return f.read_text(encoding="utf-8"), str(f)
+    except OSError:
+        return None, str(f)
+
+
+def _missing(c: Config, name: str, verb: str) -> int:
+    """A backlog= that names no file is a moved file, never a clean one; the
+    default path missing is a repo without a backlog: check says SKIPPED (its
+    last line, so a skip never reads as a pass), show cannot show anything."""
+    if "backlog" in c.set_keys:
+        print(f"  ✗ backlog={c.path} is set and there is no such file -- moved, or renamed?")
+        print(f"{name}: FAILED (backlog={c.path} missing)")
+        return 1
+    print(f"  - no backlog at {c.path} (the default) -- set backlog= in .ant/config to {verb} one")
+    if verb == "check":
+        print(f"{name}: SKIPPED -- no backlog")
+        return 0
+    print(f"{name}: no backlog at {c.path} -- set backlog= in .ant/config")
+    return 2
+
+
+def cmd_facts(c: Config, name: str, pri: list[str], today: date) -> int:
+    text, where = _read(c)
+    if text is None:
+        return _missing(c, name, "show")
+    lines = text.split("\n")
+    cnt = counts(text, c)
+    total = sum(cnt.values())
+    print(f"  {c.path}: {total} open ({_tally(c, cnt)}) -- counted by _backlog_ranking.py, never by hand")
+    drift = check(text, c)
+    for b in drift:
+        print(f"  DRIFT: {b}")
+    d = declared(text, c)
+    if not d:
+        print("  - no summary line and no ranking table found: nothing to cross-check the counts against")
+    blocked = time_blocked(text, today, c)
+    print(f"  TIME-GATED: {len(blocked)} -- leave them off the table until their date, and name them under it")
+    for ln, until, src in blocked:
+        print(f"    L{ln} not before {until} (date on L{src})  {lines[ln - 1].strip()[:90]}")
+    pri = pri or list(c.priorities[:2])
+    bad = [p for p in pri if p not in c.priorities]
+    if bad:
+        print(f"{name}: --pri {','.join(bad)} is not on the scale ({' '.join(c.priorities)})")
+        return 2
+    cand = [(ln, p, h) for ln, p, h in open_items(text, c) if p in pri]
+    print(f"  OPEN {','.join(pri)}: {len(cand)} -- the third field is the heading above, read the entry by its line")
+    for ln, p, h in cand:
+        print(f"    L{ln} [{p}] ({h[:40]}) {lines[ln - 1].strip()[:120]}")
+    tail = f"{total} open ({_tally(c, cnt)})"
+    if drift:
+        print(f"{name}: {tail}; {len(drift)} drift(s) -- report them before ranking")
+        return 1
+    print(f"{name}: {tail}")
+    return 0
+
+
+def cmd_check(c: Config, name: str, deployed: str) -> int:
+    text, where = _read(c)
+    if text is None:
+        return _missing(c, name, "check")
+    root = c.root or Path.cwd()
+    failed: list[str] = []
+    notes: list[str] = []
+    lines = text.split("\n")
+
+    print("== counts ==")
+    cnt = counts(text, c)
+    drift = check(text, c)
+    for b in drift:
+        print(f"  ✗ {b}")
+    if drift:
+        failed.append(f"{len(drift)} drift(s)")
+    elif declared(text, c):
+        print(f"  ✓ the summary and tables match the entries ({_tally(c, cnt)}; {sum(cnt.values())} open)")
+    else:
+        print("  - no summary line and no ranking table found: the counts are not cross-checked"
+              " (backlog_summary_re=, backlog_tables=)")
+
+    print("== commits the entries cite ==")
+    # No __pycache__ beside the kit: in a repo it is an untracked directory,
+    # in the plugin a "kit file" ant init would try to copy.
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import _backlog_dangling_shas as D  # noqa: E402  (the sibling kit file)
+    toks = D.cited_tokens(text)
+    head = _git(root, "rev-parse", "-q", "--verify", "HEAD^{commit}")
+    shallow = _git(root, "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
+    is_commit = D.git_is_commit(root)
+    is_anc = D.git_is_ancestor(root)
+    if not toks:
+        print("  - the backlog cites no commit (`<7-40 hex>`): nothing to check")
+    elif head.returncode != 0 or shallow:
+        # The premise: git can resolve commits here. Without it every cited
+        # commit reads as "not a commit" and none is reported -- the words of
+        # a clean result over a scan that never looked.
+        why = "a shallow clone" if shallow else "git cannot resolve HEAD here"
+        print(f"  ✗ {why}: a cited commit would read as not a commit, and a dangling one would go unseen")
+        failed.append("citations unreadable")
+    else:
+        bad = D.dangling(toks, is_commit, lambda t: is_anc(t))
+        if len(bad) > c.baseline:
+            print(f"  ✗ {len(bad)} cited commit(s) HEAD cannot reach (baseline {c.baseline}): "
+                  "a staleness check on them answers \"not in\", which reads like \"not fixed\"")
+            for t in bad:
+                print(f"      {t}")
+            print("    point them at the commit that replaced them (git patch-id), or raise "
+                  "backlog_dangling_baseline= and say which and why")
+            failed.append(f"{len(bad)} dangling citation(s)")
+        else:
+            print(f"  ✓ {len(bad)} dangling of {len(toks)} candidate(s) (baseline {c.baseline})")
+            if bad:
+                print("      " + " ".join(bad))
+
+    print("== \"not deployed\" claims ==")
+    if deployed and not re.fullmatch(r"[0-9a-f]{7,40}", deployed):
+        print(f"  ✗ --deployed '{deployed}' is not a commit id (7-40 hex)")
+        failed.append("bad --deployed")
+        deployed = ""
+    if deployed and _git(root, "cat-file", "-e", f"{deployed}^{{commit}}").returncode != 0:
+        print(f"  ✗ the deployed commit {deployed} is not in this clone -- fetch first")
+        failed.append("deployed commit unknown")
+        deployed = ""
+    recorded = deployed_shas(text, c)
+    base = (f"base {deployed[:12]}, deployed" if deployed else
+            (f"base: the {len(recorded)} deploy(s) the file records; a later deploy is invisible "
+             "without --deployed or deployed_sha_cmd=" if recorded else "no base"))
+    stale = stale_deploy_markers(text, lambda s, b: is_anc(s, b), (deployed,) if deployed else (), c)
+    if stale:
+        print(f"  ! {len(stale)} line(s) still say not deployed, and every commit they name is ({base}):")
+        for ln, shas in stale[:12]:
+            print(f"      L{ln} {' '.join(shas[:3])}  {lines[ln - 1].strip()[:60]}")
+        if len(stale) > 12:
+            print(f"      ... {len(stale) - 12} more")
+        notes.append(f"{len(stale)} stale \"not deployed\"")
+    elif recorded or deployed:
+        print(f"  ✓ no stale \"not deployed\" claim ({base})")
+    else:
+        print("  - no deploy recorded and no --deployed: \"not deployed\" claims cannot be judged")
+    unj = unjudgeable_deploy_claims(text, c)
+    if unj:
+        print(f"  · {len(unj)} \"not deployed\" claim(s) name no commit -- git cannot judge them; check where they live:")
+        for ln, _t in unj[:8]:
+            print(f"      L{ln}  {lines[ln - 1].strip()[:64]}")
+        if len(unj) > 8:
+            print(f"      ... {len(unj) - 8} more")
+        notes.append(f"{len(unj)} unjudgeable")
+
+    tail = f"{sum(cnt.values())} open" + (f"; {', '.join(notes)}" if notes else "")
+    if failed:
+        print(f"{name}: FAILED ({', '.join(failed)}; {tail})")
+        return 1
+    print(f"{name}: OK ({tail})")
+    return 0
+
+
+def cmd_config(c: Config, name: str) -> int:
+    for k, default, what in KEYS:
+        v = c.values[k]
+        src = "set" if k in c.set_keys else "default"
+        print(f"  {k}={v}    ({src}) {what}")
+    print(f"  derived item pattern: {c.item.pattern}")
+    print(f"  backlog file: {c.backlog_file()}")
+    print(f"{name}: {len(c.set_keys)} key(s) set in .ant/config, the rest default")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    root: str | None = None
+    name = "backlog"
+    while args and args[0] in ("--root", "--name"):
+        if len(args) < 2:
+            print("_backlog_ranking.py: --root and --name take a value", file=sys.stderr)
+            return 2
+        if args[0] == "--root":
+            root = args[1]
+        else:
+            name = args[1]
+        args = args[2:]
+    cmd = args.pop(0) if args else "facts"
+    try:
+        c = load_config(root)
+    except ConfigError as e:
+        print(f"  ✗ .ant/config: {e}")
+        print(f"{name}: FAILED (a backlog key in .ant/config is wrong)")
+        return 2
+    if cmd == "facts":
+        pri: list[str] = []
+        today = date.today()
+        while args:
+            a = args.pop(0)
+            if a == "--pri" and args:
+                pri = [p for p in args.pop(0).split(",") if p]
+            elif a == "--today" and args:
+                try:
+                    today = date.fromisoformat(args.pop(0))
+                except ValueError:
+                    print(f"{name}: --today needs YYYY-MM-DD")
+                    return 2
+            else:
+                print(f"{name}: unknown argument '{a}'")
+                return 2
+        return cmd_facts(c, name, pri, today)
+    if cmd == "check":
+        deployed = ""
+        while args:
+            a = args.pop(0)
+            if a == "--deployed" and args:
+                deployed = args.pop(0).strip()
+            else:
+                print(f"{name}: unknown argument '{a}'")
+                return 2
+        return cmd_check(c, name, deployed)
+    if cmd == "config":
+        return cmd_config(c, name)
+    print(f"{name}: unknown subcommand '{cmd}' (facts, check, config)")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
