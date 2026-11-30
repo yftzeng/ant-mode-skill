@@ -389,8 +389,17 @@ check "stale: a string never committed is not fixed (exit 1)" '"$ANT" stale NEVE
 check "stale: fixed and deployed (exit 0)" '"$ANT" stale THE_FIX_STRING --deployed "$(git rev-parse HEAD)" > "$T/t2" 2>&1 && grep -q "${fix:0:7}" "$T/t2"'
 check "stale: fixed but not deployed (exit 3)" '"$ANT" stale THE_FIX_STRING --deployed "$(git rev-parse HEAD~2)" >/dev/null 2>&1; [ $? -eq 3 ]'
 check "stale: deployed state unknown is said, not assumed (exit 4)" '"$ANT" stale THE_FIX_STRING > "$T/t3" 2>&1; [ $? -eq 4 ] && last "$T/t3" | grep -q "unknown"'
-mkdir -p .ant; printf 'deployed_sha_cmd=git rev-parse HEAD\n' > .ant/config
-check "stale: the deployed sha can come from .ant/config" '"$ANT" stale THE_FIX_STRING >/dev/null 2>&1'
+mkdir -p .ant; printf 'deployed_sha_cmd=touch "%s/stale-ran"; git rev-parse HEAD\n' "$T" > .ant/config
+# @S-backlog-012
+# deployed_sha_cmd= is the repository's own config: run only where the user's
+# global git config trusts the repository (S-backlog-012; the backlog method
+# runs ant stale on "what next"). A private global config here.
+: > "$T/gc-stale"
+check "stale: in a repository not trusted, deployed_sha_cmd= is not run, and the line says how to trust it (exit 4)" \
+  'GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale THE_FIX_STRING > "$T/t8" 2>&1; [ $? -eq 4 ] && [ ! -e "$T/stale-ran" ] && grep -qF "git config --global --add ant.trustedRepo $(cd -P "$S" && pwd -P)" "$T/t8" && last "$T/t8" | grep -q "not run: this repository is not trusted"'
+GIT_CONFIG_GLOBAL="$T/gc-stale" git config --global --add ant.trustedRepo "$(cd -P "$S" && pwd -P)"
+check "stale: in a trusted repository the deployed sha can come from .ant/config" \
+  'GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale THE_FIX_STRING >/dev/null 2>&1 && [ -e "$T/stale-ran" ]'
 check "stale: a ref name as the deployed commit is unknown, not deployed (exit 4)" \
   'git branch dev 2>/dev/null; "$ANT" stale THE_FIX_STRING --deployed dev > "$T/t9" 2>&1; [ $? -eq 4 ] && grep -q "not a commit id" "$T/t9"'
 

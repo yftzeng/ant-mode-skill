@@ -12,6 +12,70 @@ conf() {
   [ -f "$ROOT/.ant/config" ] || return 0
   sed -n "s/^$1=//p" "$ROOT/.ant/config" | head -1
 }
+# S-antchup-008 / S-backlog-012: whether the user trusts this repository, as
+# git's safe.directory does it. ant status, ant backlog and ant stale read a
+# repository's own config and files (its .ant/config, queue, claims, jobs,
+# ledger) and run its commands only in a trusted one, because the skills run them on a
+# casual phrase ("done?", "what next") in whatever repository the session is
+# in. Trusted: the user's global or system git config lists the real path of
+# its top-level directory under ant.trustedRepo, exactly (`~/` expands; a
+# trailing slash is ignored). No glob: one would trust whatever a later clone
+# or download unpacks under it. Never the repository's own config: a clone
+# brings no git config, but a tarball can bring .git/config, and .ant/config
+# is the repository's own file. A linked worktree is trusted when its main
+# checkout is listed and that checkout's own git lists the worktree: its .git
+# file alone can name any repository's admin entry.
+# A directory's real path, or nothing: a path holding a newline is refused
+# (it would read as two names wherever it is compared, and $(...) drops a
+# trailing one).
+real_dir() {
+  local d
+  [ -n "$1" ] || return 1
+  d="$(cd -P "$1" 2>/dev/null && pwd -P && echo .)" || return 1
+  d="${d%.}"; d="${d%$'\n'}"
+  case "$d" in *$'\n'*) return 1 ;; esac
+  printf '%s\n' "$d"
+}
+# The listed values, NUL-separated as git prints them (-z: a value may hold a
+# newline), each compared whole -- never as a grep pattern list, where a
+# newline in the path splits it into two patterns.
+TRUSTED=()
+read_trusted() {
+  local t
+  TRUSTED=()
+  while IFS= read -r -d '' t; do
+    while [ "${#t}" -gt 1 ] && [ "${t%/}" != "$t" ]; do t="${t%/}"; done
+    TRUSTED+=("$t")
+  done < <({ git config --system -z --path --get-all ant.trustedrepo; git config --global -z --path --get-all ant.trustedrepo; } 2>/dev/null)
+}
+listed() { local t; for t in ${TRUSTED[@]+"${TRUSTED[@]}"}; do [ "$t" = "$1" ] && return 0; done; return 1; }
+git_common_real() {  # <checkout> -- the real path of its git common directory
+  local c; c="$(cd "$1" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null)" && [ -n "$c" ] || return 1
+  case "$c" in /*) ;; *) c="$1/$c" ;; esac
+  real_dir "$c"
+}
+repo_trusted() {
+  local me gc main w
+  me="$(real_dir "$ROOT")" || return 1
+  read_trusted
+  listed "$me" && return 0
+  gc="$(git_common_real "$ROOT")" || return 1
+  [ "${gc##*/}" = .git ] || return 1
+  main="${gc%/*}"
+  [ "$main" != "$me" ] && listed "$main" || return 1
+  [ "$(git_common_real "$main")" = "$gc" ] || return 1
+  while IFS= read -r w; do
+    [ "$(real_dir "$w")" = "$me" ] && return 0
+  done < <(git -C "$main" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+  return 1
+}
+# The command that trusts this repository, its path quoted for a shell (a
+# clone's directory is named after the repository, so it may hold a quote).
+trust_hint() {
+  local me
+  if me="$(real_dir "$ROOT")"; then printf 'git config --global --add ant.trustedRepo %s\n' "$(LC_ALL=C printf '%q' "$me")"
+  else echo "none: this directory's path holds a newline, and such a path is never trusted"; fi
+}
 # S-evidence-016 / S-review-setup-016: the review round minimum for tier $1,
 # review_rounds_min_tier<N>= (1-999), else two at tier 3 and three at tier 4
 # (operator, 2026-10-27). One place, so the plan and evidence agree.

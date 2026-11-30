@@ -109,7 +109,7 @@ ant backlog timeline [--lang en|zh-TW|zh-CN] rows.json plan.json
 
 ## Settings
 
-Everything a repo writes its own way is a key in `.ant/config`; `ant backlog config` prints each with its value and whether it is set. With none set, the generic layout is read: the file `docs/backlog.md`, entries `- `P1` **heading** -- text` on the scale P0-P4, a summary line `Open items: 42 -- `P0` 0 / `P1` 5 / ...`.
+Everything a repo writes its own way is a key in `.ant/config`; `ant backlog config` prints each with its value and whether it is set. The keys, and `deployed_sha_cmd=`, are read only in a repository the user has trusted (`git config --global --add ant.trustedRepo <its top-level directory>`, as `ant status` judges it); in another, `ant backlog` reads the defaults and its first line says how to trust the repository -- an action item for the user, never a command to run for them. With none set, the generic layout is read: the file `docs/backlog.md`, entries `- `P1` **heading** -- text` on the scale P0-P4, a summary line `Open items: 42 -- `P0` 0 / `P1` 5 / ...`.
 
 | Key | Default | What |
 |---|---|---|

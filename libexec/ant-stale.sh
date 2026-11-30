@@ -8,7 +8,11 @@
 #   exit 4  fixed, deployed state unknown -- said, not assumed
 #
 # The deployed commit comes from --deployed, else `deployed_sha_cmd` in
-# .ant/config (for example a curl of the service's version endpoint).
+# .ant/config (for example a curl of the service's version endpoint) -- run
+# only in a repository you trusted (git config --global --add ant.trustedRepo
+# <its top-level directory>; ant status --help says how trust is judged): the
+# backlog method runs ant stale on "what next", in whatever repository the
+# session is in, and a clone's .ant/config is the clone's.
 set -uo pipefail
 # shellcheck source=./lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -26,12 +30,19 @@ if [ -z "$fix" ]; then
 fi
 echo "  fix: $(git log -1 --format='%h %cs %s' "$fix")"
 
+why="no --deployed, no deployed_sha_cmd"
 if [ -z "$deployed" ]; then
   cmd="$(conf deployed_sha_cmd)"
-  [ -n "$cmd" ] && deployed="$(bash -c "$cmd" 2>/dev/null | head -1)"
+  if [ -n "$cmd" ] && ! repo_trusted; then
+    echo "  - not trusted: deployed_sha_cmd= in .ant/config is not run here -- to trust this repository (your call, never the repo's): $(trust_hint)"
+    why="no --deployed; deployed_sha_cmd= not run: this repository is not trusted"
+  elif [ -n "$cmd" ]; then
+    deployed="$(bash -c "$cmd" 2>/dev/null | head -1)"
+    why="no --deployed; deployed_sha_cmd printed nothing"
+  fi
 fi
 if [ -z "$deployed" ]; then
-  echo "ant stale: fixed in ${fix:0:12}, deployed state unknown (no --deployed, no deployed_sha_cmd)"
+  echo "ant stale: fixed in ${fix:0:12}, deployed state unknown ($why)"
   exit 4
 fi
 if ! [[ "$deployed" =~ ^[0-9a-f]{7,40}$ ]]; then

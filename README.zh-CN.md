@@ -122,6 +122,7 @@ kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会�
 - `ant nightly`：修复 agent 只在它撤回不了的通知渠道下运行（Slack、email 或命令；Discord 与 Telegram 同类）；`ant nightly set` 依一次调用留下的值判断；机密检查哈希权限、所有者、大小与内容，遇到 FIFO 不会卡住；通知文件被改动是独立的红灯；红灯夜晚被跳过的重跑不再重发。
 - `ant backlog` 与 `references/backlog.md`：按 Domain、Dependence、Impact 排序 backlog，Fastest 与 Optimal、批次切点、4-6 行的表格与按显示宽度绘制的时间轴；数量、漂移、有时间闸的条目与悬空的 commit 引用都来自 kit 的 `scripts/_backlog_ranking.py` 与 `_backlog_dangling_shas.py`，repo 自己的 lint 不需要 plugin 也能运行；每个 repo 特有的词都是 `.ant/config` 里的 `backlog*` 键。已经自有 `scripts/_backlog_ranking.py` 的 repo，要在 `ant init` 前删除它，否则 `ant init` 会报告它与 kit 不同。
 - `antchup` skill（改编自 pstack 的 ketchup，MIT）依据 `ant status` 帮用户跟上进度：持有中的 claim、从各自文件读出的后台作业、队列、部署阶段（取自你自己的 git config 的命令，逐个 repo 设置；绝不取自 `.ant/config` 或其他 clone 带来的文件），以及有人该做的事，一行一个事实，只读；repo 文字打印时不带控制字符或双向文本字符。
+- `ant status` 与 `ant backlog` 只在你信任的 repo 里读取该 repo 自己的配置与文件、执行它配置的命令，做法同 git 的 safe.directory：`git config --global --add ant.trustedRepo <它的顶层目录>`（真实路径，完全匹配；linked worktree 随其主 checkout 受信任）。其他 repo 里，`ant status` 只打印 git 的分支与 HEAD，`ant backlog` 用默认值，各附一行说明如何信任该 repo；clone 或 tarball 都无法设置它。
 
 ## 0.10.0 的变更
 

@@ -27,8 +27,15 @@ export GIT_OPTIONAL_LOCKS=0
 # __pycache__ there (ant init would take it for a kit file).
 export PYTHONDONTWRITEBYTECODE=1
 
+# Trust lives in the user's global git config (S-backlog-012): a private one
+# here, so the run neither reads nor writes the real one.
+export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1
+: > "$GIT_CONFIG_GLOBAL"
+trust() { git config --global --add ant.trustedRepo "$(cd -P "$1" && pwd -P)"; }
+
 R="$T/r"; mkdir -p "$R/docs"; cd "$R" || exit 2
 git init -q . && git config user.email t@example.invalid && git config user.name t
+trust "$R"
 B=docs/backlog.md
 write_backlog() {  # <summary P1 count> <total>
   cat > "$B" <<EOF
@@ -303,6 +310,7 @@ check "dangling: within the baseline it passes and still lists it" '"$ANT" backl
 rm .ant/config
 git add -A && git commit -qm three
 git clone -q --depth 1 "file://$R" "$T/shallow" 2>/dev/null
+trust "$T/shallow"
 check "dangling: a shallow clone cannot read citations, and fails rather than passing" \
   '( cd "$T/shallow" && "$ANT" backlog check > "$T/s7c" 2>&1; [ $? -eq 1 ] ) && grep -q "shallow clone" "$T/s7c"'
 py "$R" <<'PY'
@@ -418,6 +426,37 @@ printf '["a"]' > "$T/notobj.json"
 check "table and timeline: rows that are not objects are refused, not a traceback" \
   '! "$ANT" backlog table "$T/notobj.json" > "$T/no1" 2>&1 && ! "$ANT" backlog timeline "$T/notobj.json" "$T/splan.json" > "$T/no2" 2>&1 && grep -q "list of objects" "$T/no1" && grep -q "list of objects" "$T/no2" && ! grep -q Traceback "$T/no1" "$T/no2"'
 
+# @S-backlog-012
+# A clone the user has not trusted: its .ant/config is not read -- no
+# backlog= path, no pattern, no deployed_sha_cmd= run -- and one line says how
+# to trust it; trusted, the keys apply (operator 2026-12-01).
+UO="$T/uo" UB="$T/ub"
+mkdir -p "$UO/docs" "$UO/notes" "$UO/.ant" && (cd "$UO" && git init -q . && git config user.email t@example.invalid && git config user.name t &&
+  printf -- '- `P1` **DEFAULT-ENTRY** -- the default path\n' > docs/backlog.md &&
+  printf -- '- `P1` **CONFIGURED-ENTRY** -- the path backlog= names\n' > notes/other.md &&
+  printf 'backlog=notes/other.md\nbacklog_lang=zh-TW\ndeployed_sha_cmd=touch %s/ran-deployed; git rev-parse HEAD\n' "$T" > .ant/config &&
+  git add -A && git commit -qm uo)
+git clone -q "$UO" "$UB" 2>/dev/null
+UBR="$(cd -P "$UB" && pwd -P)"
+git -C "$UB" config ant.trustedRepo "$UBR"
+(cd "$UB" && "$ANT" backlog check) > "$T/u1" 2>&1; rc=$?
+check "an untrusted clone: check reads no .ant/config key and runs no deployed_sha_cmd=; the default backlog is counted" \
+  '[ $rc -eq 0 ] && [ ! -e "$T/ran-deployed" ] && ! grep -q "deployed_sha_cmd" <(grep -v "not trusted" "$T/u1") && last "$T/u1" | grep -qxF "ant backlog check: OK (1 open)"'
+check "an untrusted clone: one line says how to trust it (a trust in the repository's own git config counts for nothing)" \
+  'grep -qF "not trusted: .ant/config is not read here" "$T/u1" && grep -qF "git config --global --add ant.trustedRepo $UBR" "$T/u1"'
+(cd "$UB" && "$ANT" backlog show --pri P1) > "$T/u2" 2>&1
+check "an untrusted clone: show lists the default backlog's entries, not the configured file's" \
+  'grep -q "DEFAULT-ENTRY" "$T/u2" && ! grep -q "CONFIGURED-ENTRY" "$T/u2" && grep -qF "not trusted" "$T/u2"'
+(cd "$UB" && "$ANT" backlog config) > "$T/u3" 2>&1
+check "an untrusted clone: config says .ant/config was not read, every key its default" \
+  'grep -q "^  backlog=docs/backlog.md    (default)" "$T/u3" && last "$T/u3" | grep -qF ".ant/config not read"'
+check "an untrusted clone: the table is drawn in the default language" \
+  '(cd "$UB" && "$ANT" backlog table "$T/rows.json") > "$T/u4" 2>&1 && ! grep -q "理由" "$T/u4" && grep -q "Why" "$T/u4"'
+trust "$UB"
+(cd "$UB" && "$ANT" backlog check) > "$T/u5" 2>&1; (cd "$UB" && "$ANT" backlog show) > "$T/u6" 2>&1
+check "trusted in the user's global git config: the keys apply and deployed_sha_cmd= runs" \
+  '[ -e "$T/ran-deployed" ] && grep -q "the deployed commit: .* from deployed_sha_cmd=" "$T/u5" && grep -q "notes/other.md: 1 open" "$T/u6" && ! grep -qF "not trusted" "$T/u5" "$T/u6"'
+
 # @N-backlog-001
 snap() { find . -path ./.git -prune -o -type f -print | sort | xargs cksum; }
 git add -A >/dev/null 2>&1; git commit -qm four
@@ -431,6 +470,7 @@ check "no subcommand writes a file in the repo" '[ "$(snap)" = "$before" ] && [ 
 # @S-backlog-011
 V="$T/v"; mkdir -p "$V/docs"; cd "$V" || exit 2
 git init -q . && git config user.email t@example.invalid && git config user.name t
+trust "$V"
 cp "$R/$B" docs/backlog.md
 "$ANT" init > /dev/null 2>&1
 check "init vendors the counter and the citation check" 'cmp -s scripts/_backlog_ranking.py "$KIT/_backlog_ranking.py" && cmp -s scripts/_backlog_dangling_shas.py "$KIT/_backlog_dangling_shas.py" && [ -x scripts/_backlog_ranking.py ]'

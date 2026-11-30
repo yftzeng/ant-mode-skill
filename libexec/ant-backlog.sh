@@ -7,7 +7,13 @@
 #
 # No subcommand writes the backlog or any other file. check runs one command:
 # deployed_sha_cmd= from .ant/config, as ant stale does, bounded to 20 s
-# (ANT_BOUND_SECONDS=<n> changes it), and says that it ran. Ranking is judgment (skills/ant-mode/references/backlog.md); the
+# (ANT_BOUND_SECONDS=<n> changes it), and says that it ran -- only in a
+# repository you trusted (git config --global --add ant.trustedRepo <its
+# top-level directory>; ant status --help says how trust is judged). In one
+# you have not, .ant/config is not read at all -- no backlog= path, no
+# pattern, no command: the defaults apply, and one line says how to trust it
+# (the method runs these on "what next", in whatever repository the session
+# is in). Ranking is judgment (skills/ant-mode/references/backlog.md); the
 # numbers are not -- they come from the kit's scripts/_backlog_ranking.py,
 # never from counting by hand, and the table and timeline are drawn by
 # libexec/render_table.py and render_timeline.py, which count display columns
@@ -70,23 +76,29 @@ export PYTHONDONTWRITEBYTECODE=1
 # construction; the repo's vendored copy is what its own gate runs, and
 # ant doctor says when the two differ.
 RANK="$ANT_HOME/kit/scripts/_backlog_ranking.py"
-rank() { python3 "$RANK" --root "$ROOT" --name "ant backlog${1:+ $1}" "${@:2}"; }
+# S-backlog-012: a repository you have not trusted gets the defaults only.
+trusted="" nc=--no-config; repo_trusted && trusted=1 nc=""
+untrusted_line() {
+  [ -n "$trusted" ] || echo "  - not trusted: .ant/config is not read here (backlog keys, deployed_sha_cmd=), the defaults apply -- to trust this repository (your call, never the repo's): $(trust_hint)"
+}
+rank() { python3 "$RANK" --root "$ROOT" --name "ant backlog${1:+ $1}" ${nc:+"$nc"} "${@:2}"; }
 
-# --lang from the argument, else backlog_lang=, else en.
+# --lang from the argument, else backlog_lang= (in a trusted repository), else en.
 lang_args() {
-  local l; l="$(conf backlog_lang | tr -d '[:space:]')"
+  local l=""; [ -z "$trusted" ] || l="$(conf backlog_lang | tr -d '[:space:]')"
   printf '%s\n' "${l:-en}"
 }
 
 cmd="${1:-show}"; [ $# -gt 0 ] && shift
 case "$cmd" in
-  show) rank "" facts "$@" ;;
+  show) untrusted_line; rank "" facts "$@" ;;
   check|lint)
+    untrusted_line
     dep=""
     if [ "${1:-}" = "--deployed" ]; then
       [ -n "${2:-}" ] || { echo "ant backlog: --deployed needs a commit"; exit 2; }
       dep="$2"; shift 2
-    elif [ -n "$(conf deployed_sha_cmd)" ]; then
+    elif [ -n "$trusted" ] && [ -n "$(conf deployed_sha_cmd)" ]; then
       # As ant stale reads it, bounded. Not a commit id: said, and judged without it.
       b="${ANT_BOUND_SECONDS:-20}"; [[ "$b" =~ ^[1-9][0-9]{0,2}$ ]] || b=20
       have_bound || echo "  - deployed_sha_cmd runs unbounded: no timeout(1) or gtimeout here"
@@ -107,7 +119,7 @@ case "$cmd" in
     if [ "${1:-}" = "--lang" ]; then l="${2:-}"; shift 2 || usage; fi
     [ $# -eq 2 ] || usage
     python3 "$ANT_HOME/libexec/render_timeline.py" --lang "$l" "$@" ;;
-  config) rank config config ;;
+  config) untrusted_line; rank config config ;;
   -h|--help|help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
   *) echo "ant backlog: unknown subcommand '$cmd'" >&2; usage ;;
 esac

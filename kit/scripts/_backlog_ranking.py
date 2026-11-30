@@ -33,6 +33,8 @@ without the plugin). The last line is the verdict, the exit status matches:
     python3 scripts/_backlog_ranking.py [--root DIR] facts [--pri P0,P1] [--today YYYY-MM-DD]
     python3 scripts/_backlog_ranking.py [--root DIR] check [--deployed SHA]
     python3 scripts/_backlog_ranking.py [--root DIR] config
+--no-config (before the subcommand) reads the defaults only, never
+.ant/config: `ant backlog` passes it in a repository the user has not trusted.
 Exit: 0 consistent / printed; 1 drift, a dangling citation over the
 baseline, or a backlog configured and missing; 2 usage or a key that does
 not compile.
@@ -135,6 +137,7 @@ class Config:
         if unknown:
             raise ConfigError(f"{'=, '.join(unknown)}= is not a backlog key (`ant backlog config` lists them)")
         self.set_keys = frozenset(given)
+        self.config_read = True
         v = {**DEFAULTS, **given}
         self.values, self.root = v, root
         self.path = v["backlog"]
@@ -229,10 +232,14 @@ def find_root(start: str | None = None) -> Path | None:
     return None
 
 
-def load_config(root: Path | str | None = None) -> Config:
+def load_config(root: Path | str | None = None, read: bool = True) -> Config:
+    """read=False (--no-config): the defaults only, .ant/config not opened --
+    `ant backlog` in a repository the user has not trusted."""
     r = Path(root) if root is not None else find_root()
-    vals = read_conf(r / ".ant" / "config") if r is not None else {}
-    return Config(vals, r)
+    vals = read_conf(r / ".ant" / "config") if r is not None and read else {}
+    c = Config(vals, r)
+    c.config_read = read
+    return c
 
 
 _ACTIVE: Config | None = None
@@ -850,6 +857,9 @@ def cmd_config(c: Config, name: str) -> int:
         print(f"  {k}={v}    ({src}) {what}")
     print(f"  derived item pattern: {c.item.pattern}")
     print(f"  backlog file: {c.backlog_file()}")
+    if not c.config_read:
+        print(f"{name}: .ant/config not read -- every key is its default")
+        return 0
     print(f"{name}: {len(c.set_keys)} key(s) set in .ant/config, the rest default")
     return 0
 
@@ -858,7 +868,11 @@ def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     root: str | None = None
     name = "backlog"
-    while args and args[0] in ("--root", "--name"):
+    read = True
+    while args and args[0] in ("--root", "--name", "--no-config"):
+        if args[0] == "--no-config":
+            read, args = False, args[1:]
+            continue
         if len(args) < 2:
             print("_backlog_ranking.py: --root and --name take a value", file=sys.stderr)
             return 2
@@ -869,7 +883,7 @@ def main(argv: list[str] | None = None) -> int:
         args = args[2:]
     cmd = args.pop(0) if args else "facts"
     try:
-        c = load_config(root)
+        c = load_config(root, read)
     except ConfigError as e:
         print(f"  ✗ .ant/config: {e}")
         print(f"{name}: FAILED (a backlog key in .ant/config is wrong)")

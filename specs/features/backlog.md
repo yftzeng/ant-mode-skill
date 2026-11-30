@@ -81,6 +81,15 @@ Feature: backlog
     And   a plan of kind schedule needs no Fastest and no sizes, and refuses an ETA that holds no range and is not "unknown" -- a single number, a date ("2026-12-01", "2026-12"), a "range" whose end is below its start with no unit on both sides ("12-01", "2026年12-01") -- while words around a range ("~20-40 min", "1-2 working days", "20 minutes - 40 minutes", "1 working day - 2 working days") and a range across units ("45 min - 1 h") are fine
     And   two rows with the same n, or rows, a plan, milestones or items of another shape, are refused with exit 1, not a traceback
 
+  @S-backlog-012
+  Scenario: an untrusted repository's .ant/config is not read
+    Given a clone whose .ant/config sets backlog= to another tracked file, backlog_lang= and a deployed_sha_cmd= that writes a marker, and whose own git config names it under ant.trustedRepo, while the user's global and system git config do not (S-antchup-008)
+    When  ant backlog check, show, config or table runs in it
+    Then  no key of its .ant/config is read and no command runs: the default backlog path is counted, the table is drawn in English, config says ".ant/config not read -- every key is its default"
+    And   show, check and config print one line saying the repository is not trusted and the command that trusts it; table and timeline print only the drawing
+    And   once the user's global git config lists its real path, the keys apply and deployed_sha_cmd= runs as before; the kit's counter run by itself (a repo's own gate) reads .ant/config as always, and reads the defaults only when given --no-config
+    And   ant stale, which the method runs on "what next" too, runs deployed_sha_cmd= only in a trusted repository: elsewhere the deployed state is unknown (exit 4) and one line says how to trust it
+
   @S-backlog-011
   Scenario: the counter ships in the kit
     Given a repo where ant init ran
@@ -88,7 +97,7 @@ Feature: backlog
 ```
 
 ## Must NOT
-- @N-backlog-001 no ant backlog subcommand writes the backlog or any other file in the repo, nor fetches anything (in a partial clone, a cited id the clone lacks is not fetched: GIT_NO_LAZY_FETCH); the one command any of them runs is deployed_sha_cmd=, by check, as ant stale runs it
+- @N-backlog-001 no ant backlog subcommand writes the backlog or any other file in the repo, nor fetches anything (in a partial clone, a cited id the clone lacks is not fetched: GIT_NO_LAZY_FETCH); the one command any of them runs is deployed_sha_cmd=, by check, as ant stale runs it, and only in a repository the user has trusted (S-backlog-012)
 - @N-backlog-002 a scan that read nothing never prints the words of a clean result: a configured backlog that is missing, a ranking block that is gone, unreadable citations each fail
 
 ## Revisions
@@ -98,3 +107,4 @@ Feature: backlog
 - 2026-12-01 · ~S-backlog-005 ~S-backlog-010 · decision: none -- review round 3 (opus security lens, sonnet): inside the repository was not enough -- a backlog= naming the user's ignored .env or the git directory's config, or the default path committed as a link to one, printed it, so the file read must be one git tracks; the round-2 ETA rule refused a unit spelt out in full ("20 minutes - 40 minutes") and a range across units ("45 min - 1 h")
 - 2026-12-01 · ~S-backlog-005 · decision: none -- review round 4 (opus security lens): the tracked check ran git in the directory backlog= named, where a committed bare-repository layout ran its own core.fsmonitor; it now runs from the checkout's top with fsmonitor off
 - 2026-12-01 · ~N-backlog-001 · decision: none -- review round 5 (opus security lens): in a partial clone, each cited id the clone lacked made check fetch from the origin (a read command writing objects and waiting on the network); git now runs with GIT_NO_LAZY_FETCH=1
+- 2026-12-01 · +S-backlog-012 ~N-backlog-001 · decision: none -- operator 2026-12-01 ("only in a trusted repo"): the method runs ant backlog on "what next" in whatever repository the session is in, so a clone's .ant/config chose which file was read, the patterns and the command check ran; ant backlog now reads .ant/config, and runs deployed_sha_cmd=, only where the user's global or system git config lists the repository under ant.trustedRepo, as ant status does, and says how to trust it otherwise; so does ant stale's deployed_sha_cmd= (the method's step 3 runs it). The counter's guards on the file it reads (outside the repository, not tracked, the default path through a link) stay: an untrusted repository's default backlog is still read through them, and the vendored counter has no trust gate of its own (it runs in the repository's own gate)

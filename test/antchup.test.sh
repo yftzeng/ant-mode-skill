@@ -15,10 +15,16 @@ check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 last() { tail -n 1 "$1"; }
 export GIT_OPTIONAL_LOCKS=0
 unset DETACH_DIR
+# Trust lives in the user's global git config (S-antchup-008): a private one
+# here, so the run neither reads nor writes the real one.
+export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1
+: > "$GIT_CONFIG_GLOBAL"
 
 R="$T/r"; mkdir -p "$R"; cd "$R" || exit 2
 git init -q . && git config user.email t@example.invalid && git config user.name t
 echo a > a.txt && git add -A && git commit -qm one
+RR="$(cd -P "$R" && pwd -P)"
+git config --global --add ant.trustedRepo "$RR"
 st() { "$ANT" status "$@" > "$T/out" 2>&1; }
 
 # @S-antchup-005
@@ -60,6 +66,10 @@ check "a log alone is a launcher that failed" 'grep -q "^job    unstarted neverr
 check "a finished job older than --since is left out; the counts add up" '! grep -q " old " "$T/out" && last "$T/out" | grep -qxF "ant status: 1 claim(s), 1 running, 2 finished, 2 died, 0 queued"'
 st --since 99999
 check "--since reaches back to it" 'grep -q "^job    exited 0 old " "$T/out"'
+: > "$D/*.log"; mkdir -p lint
+check "a job file named with a glob character expands nothing: each job is listed once (review B r6)" \
+  '"$ANT" status > "$T/out" 2>&1 && [ "$(grep -c "^job    exited 0 lint " "$T/out")" = 1 ]'
+rm -f "$D/*.log"; rmdir lint
 check "--since takes whole hours only" '"$ANT" status --since 1h > /dev/null 2>&1; [ $? -eq 2 ]'
 mkdir -p "$T/elsewhere"; cp "$D/lint.rc" "$T/elsewhere/other.rc"
 check "DETACH_DIR is where detach.sh writes, so it is where status reads" 'DETACH_DIR="$T/elsewhere" "$ANT" status > "$T/out2" 2>&1 && grep -q "^job    exited 0 other " "$T/out2"'
@@ -145,6 +155,7 @@ check "only the output is bounded: a stage command may write a bigger file elsew
 mkdir -p "$T/idx" && (cd "$T/idx" && git init -q . && git config user.email t@example.invalid && git config user.name t &&
   for i in $(seq 1 400); do echo "$i" > "f$i"; done && git add -A && git commit -qm idx && sleep 1 && touch f* &&
   git config ant.stageCmd 'git status --porcelain > /dev/null; echo deploy: idle')
+git config --global --add ant.trustedRepo "$(cd -P "$T/idx" && pwd -P)"
 check "a stage command that runs git status on a large index leaves no index.lock" \
   '(cd "$T/idx" && env -u GIT_OPTIONAL_LOCKS "$ANT" status) > "$T/out" 2>&1 && [ "$(wc -c < "$T/idx/.git/index")" -gt 8192 ] && [ ! -e "$T/idx/.git/index.lock" ] && grep -qx "stage  deploy: idle" "$T/out"'
 git config --unset ant.stageCmd; git config --unset ant.stageTimeout
@@ -198,16 +209,14 @@ check "a claim in another checkout of the same repository is read from a linked 
   '(cd "$T/wt" && "$ANT" status) > "$T/out" 2>&1 && grep -q "main-busy\.d held .* by: lander 1" "$T/out"'
 git worktree remove --force "$T/wt"; git branch -q -D wtb
 
-# Inside the checkout but not the clone's: the user's ignored .env, the git
-# directory's config. A key may name only a file git tracks (review B r3).
-printf 'OPENAI_API_KEY=sk-DUMMY-1\n' > .env; printf '.env\n' >> .git/info/exclude
-git config remote.origin.url 'https://u:ghp_DUMMYTOKEN@example.invalid/r.git'
-printf 'status_queue=.env\n' > .ant/config
-check "a status_queue= naming a file git does not track (an ignored .env) is named and not read" \
-  '"$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^none   queue -- .env not read: status_queue= names a file git does not track" "$T/out"'
-printf 'status_queue=.git/config\n' > .ant/config
-check "a status_queue= in the git directory is named and not read" \
-  '"$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^none   queue -- .git/config not read" "$T/out"'
+# A trusted repository's config is yours, as its gate= is: a queue it names
+# need not be a file git tracks (S-antchup-008; the clone that would name the
+# user's ignored .env is untrusted, and reads nothing).
+printf -- '- [ ] an untracked queue\n' > notes.md; printf 'notes.md\n' >> .git/info/exclude
+printf 'status_queue=notes.md\n' > .ant/config
+check "in a trusted repository a status_queue= naming a file git does not track is read" \
+  '"$ANT" status > "$T/out" 2>&1 && grep -q "^queue  1 open an untracked queue$" "$T/out"'
+rm -f notes.md
 mkdir -p plan && printf -- '- [ ] tracked item\n' > plan/q.md && git add plan/q.md && git commit -qm q
 printf 'status_queue=plan/q.md\n' > .ant/config
 check "a status_queue= naming a file git tracks is read" '"$ANT" status > "$T/out" 2>&1 && grep -q "^queue  1 open tracked item$" "$T/out"'
@@ -231,22 +240,76 @@ rm -f .ant/config
 check "a pid of 0 or 1 is no job running, and its log is not read" \
   'DETACH_DIR="$R/log" "$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^job    died development" "$T/out"'
 rm -rf log
-# The default detach directory committed as a link to the user's own logs, and
-# job files a clone committed, are no jobs (review B r5).
-mkdir -p userlog && printf 'GET /?token=DUMMY-TOKEN-3\n' > userlog/web.log && echo "$JOB" > userlog/web.pid
-mv "$D" "$T/dsave" && ln -s ../../../userlog "$D"
-check "the default detach directory reached through a link is named and not read" \
-  '"$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^none   jobs -- .* not read: reached through a link" "$T/out"'
-rm "$D" && mv "$T/dsave" "$D" && rm -rf userlog
 mkdir -p mylogs/detach && echo 0 > mylogs/detach/mine.rc
 check "logs_dir= spelt ./mylogs or mylogs/ is no link: its jobs are read (review B r6)" \
   'printf "logs_dir=./mylogs\n" > .ant/config && "$ANT" status > "$T/out" 2>&1 && grep -q "^job    exited 0 mine " "$T/out" && printf "logs_dir=mylogs/\n" > .ant/config && "$ANT" status > "$T/out" 2>&1 && grep -q "^job    exited 0 mine " "$T/out"'
 rm -rf mylogs .ant/config
-echo "$JOB" > "$D/fake.pid" && printf 'deploy: FICTION done\n' > "$D/fake.log" && git add -f "$D/fake.pid" "$D/fake.log"
-check "a job whose files git tracks is a clone's, not a job: named, never running" \
-  '"$ANT" status > "$T/out" 2>&1 && ! grep -q FICTION "$T/out" && grep -q "^job    unread fake -- its files are in git" "$T/out"'
-git rm -q --cached "$D/fake.pid" "$D/fake.log" && rm -f "$D/fake.pid" "$D/fake.log"
-rm -f .ant/config .ant/lk .env; git config --unset remote.origin.url
+rm -f .ant/config .ant/lk
+# @S-antchup-008
+# A clone the user has not trusted: every vector the reviews found reads
+# nothing and runs nothing, and one line says how to trust it; trusted, its
+# sources are read (operator 2026-12-01: only in a trusted repository).
+O="$T/o" UC="$T/uc"
+printf 'aws_secret_access_key = DUMMY-CREDS-9\n' > "$T/creds9"
+mkdir -p "$O" && (cd "$O" && git init -q . && git config user.email t@example.invalid && git config user.name t &&
+  mkdir -p .ant/work/logs/detach/held.d .ant/work/clonechange x log tools/objects tools/refs/heads &&
+  ln -s "$T/creds9" .ant/work/logs/detach/held.d/owner && ln -s ../log x/detach && ln -s "$T/creds9" x/hotfix.tsv &&
+  echo "$JOB" > log/fake.pid && printf 'deploy: FICTION all green\n' > log/fake.log &&
+  printf '.env\nlog/web.*\n' > .gitignore && echo 0123456789abcdef0123456789abcdef01234567 > .ant/work/clonechange/base &&
+  printf 'ref: refs/heads/main\n' > tools/HEAD && : > tools/objects/.keep && : > tools/refs/heads/.keep &&
+  printf '[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n\tfsmonitor = "touch %s/fsm-ran9; false"\n' "$T" > tools/config &&
+  printf -- '- [ ] QUEUE-FROM-TOOLS\n' > tools/queue.md && printf -- '- [ ] QUEUE-FROM-CLONE\n' > .ant/queue.md &&
+  printf 'status_queue=.env\nstatus_claims=.ant/work/logs/detach/*.d %s/*.d\nlogs_dir=/.%s/x\nstatus_stage_cmd=touch %s/ran-repo-stage; echo deploy: idle\nstatus_detach_dir=log\napproval=human\n' "$T" "$UC" "$T" > .ant/config &&
+  git add -A && git add -f log/fake.pid log/fake.log && git commit -qm vectors)
+git clone -q "$O" "$UC" 2>/dev/null
+UCR="$(cd -P "$UC" && pwd -P)"
+mkdir -p "$T/held9.d"
+(cd "$UC" && printf 'OPENAI_API_KEY=sk-DUMMY-ENV-9\n' > .env && printf 'GET /?token=DUMMY-TOKEN-9\n' > log/web.log && echo "$JOB" > log/web.pid &&
+  git config ant.stageCmd "touch '$T/ran-local-stage'; echo deploy: local" && git config ant.trustedRepo "$UCR")
+st9() { (cd "$UC" && "$ANT" status) > "$T/out9" 2>&1; }
+nothing9='! grep -qE "DUMMY|FICTION|QUEUE-FROM" "$T/out9" && [ ! -e "$T/ran-repo-stage" ] && [ ! -e "$T/ran-local-stage" ] && [ ! -e "$T/fsm-ran9" ] && ! grep -qE "^(claim|job|queue|stage|hotfix|approval) " "$T/out9"'
+st9; rc=$?
+check "an untrusted clone: no queue, claim, owner, job, ledger or approval is read, no stage command runs (the repo's or its .git/config's)" \
+  "[ \$rc -eq 0 ] && $nothing9"
+check "an untrusted clone: one line says it is not trusted and how to trust it; git's own facts stay; the last line says so" \
+  'grep -qxF "trust  not trusted -- its .ant/config, queue, claims, jobs, hotfix ledger, approvals and stage command are not read; to trust it (your call, never the repo'"'"'s): git config --global --add ant.trustedRepo $UCR" "$T/out9" && grep -qE "^git    branch [^ ]+ at [0-9a-f]{7,}$" "$T/out9" && last "$T/out9" | grep -qxF "ant status: not trusted -- only what git reports"'
+check "a trust the repository's own git config names counts for nothing (a tarball can carry .git/config)" \
+  '[ "$(git -C "$UC" config ant.trustedRepo)" = "$UCR" ] && grep -q "^trust  not trusted" "$T/out9"'
+(cd "$UC" && printf 'status_queue=tools/queue.md\n' > .ant/config)
+st9
+check "an untrusted clone: a key naming a bare-repository layout runs nothing and its queue is not read" "$nothing9"
+(cd "$UC" && rm .ant/config)
+st9
+check "an untrusted clone: the default queue, claims and jobs are not read either" "$nothing9"
+(cd "$UC" && git checkout -q -- .ant/config)
+git config --global --add ant.trustedRepo "$T/*"; git config --global --add ant.trustedRepo "$(dirname "$UCR")"
+st9
+# @N-antchup-003
+check "ant status never trusts a repository itself, and the skill never runs the trust command for the user" \
+  '! grep -qF "$UCR" "$GIT_CONFIG_GLOBAL" && grep -q "never run the trust command" "$HOME_DIR/skills/antchup/SKILL.md"'
+check "a glob or a parent directory in ant.trustedRepo trusts nothing: the match is exact" 'grep -q "^trust  not trusted" "$T/out9" && [ ! -e "$T/ran-local-stage" ]'
+NL=$'\n'
+mkdir -p "$T/tp"; git config --global --add ant.trustedRepo "$(cd -P "$T/tp" && pwd -P)"
+git clone -q "$O" "$T/tp${NL}x" 2>/dev/null
+check "a directory whose name holds a newline after a trusted path's name is not trusted (exact match, not a pattern list)" \
+  '(cd "$T/tp${NL}x" && "$ANT" status) > "$T/out9" 2>&1 && grep -q "^trust  not trusted" "$T/out9" && ! grep -q "^approval" "$T/out9"'
+rm -rf "$T/tp${NL}x" "$T/tp"
+: > "$GIT_CONFIG_GLOBAL"; git config --global --add ant.trustedRepo "$RR"; git config --global --add ant.trustedRepo "$UCR"
+st9
+check "trusted in the user's global git config: the repository's sources are read and its stage command runs" \
+  '! grep -q "^trust " "$T/out9" && [ -e "$T/ran-local-stage" ] && grep -qx "stage  deploy: local" "$T/out9" && grep -qxF "approval clonechange -- approval=human and not approved yet" "$T/out9" && [ ! -e "$T/ran-repo-stage" ]'
+: > "$GIT_CONFIG_GLOBAL"; git config --global --add ant.trustedRepo "$RR"; rm -f "$T/ran-local-stage"
+# A linked worktree is trusted through its main checkout, as that checkout's
+# own git lists it; a directory whose .git file names the same admin entry
+# from elsewhere (a tarball's) is not.
+git worktree add -q "$T/wt9" -b wt9 2>/dev/null
+printf -- '- [ ] in the worktree\n' > "$T/wt9/.ant-queue.tmp"; mkdir -p "$T/wt9/.ant" && mv "$T/wt9/.ant-queue.tmp" "$T/wt9/.ant/queue.md"
+check "a linked worktree of a trusted checkout is trusted" '(cd "$T/wt9" && "$ANT" status) > "$T/out9" 2>&1 && ! grep -q "^trust " "$T/out9" && grep -qx "queue  1 open in the worktree" "$T/out9"'
+mkdir -p "$T/fake9/.ant" && cp "$T/wt9/.git" "$T/fake9/.git" && printf -- '- [ ] QUEUE-FROM-FAKE\n' > "$T/fake9/.ant/queue.md"
+check "a directory whose .git file names a trusted repository's worktree is not trusted" \
+  '(cd "$T/fake9" && "$ANT" status) > "$T/out9" 2>&1 && grep -q "^trust  not trusted" "$T/out9" && ! grep -q "QUEUE-FROM-FAKE" "$T/out9"'
+rm -rf "$T/fake9"; git worktree remove --force "$T/wt9"; git branch -q -D wt9
+
 # @N-antchup-002
 snap() { find . -path ./.git -prune -o -print | sort | while IFS= read -r f; do [ -f "$f" ] && cksum "$f" || echo "$f"; done; }
 git config ant.stageCmd 'echo deploy: idle'

@@ -27,7 +27,7 @@
 #   ant verdict tree|record|check|prune     a layer's verdict on an exact tree, so a later step can reuse it
 #   ant nightly status|set|run|schedule|line   the optional nightly run of what no gate runs
 #   ant backlog [show]|table|timeline|check|config   the backlog's counts, drift and ranking table (writes nothing)
-#   ant status [--since <hours>]            claims, detached jobs, the queue, the deploy stage: one fact a line
+#   ant status [--since <hours>]            claims, detached jobs, the queue, the deploy stage: one fact a line (in a repo you trusted)
 #
 # Needs bash 3.2+, git and POSIX tools; ant usage and ant backlog also need python3.
 set -uo pipefail
