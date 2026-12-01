@@ -97,7 +97,7 @@ claude --plugin-dir ./ant-mode-skill
 | `skills/ant-mode/SKILL.md` | 循环、等级、规则，以及每条规则由什么执行，小于 12.5 KB |
 | `skills/ant-mode/templates/` | 一份功能规格、gauntlet.conf、一份项目 CLAUDE.md |
 | `skills/ant-mode/references/workflow.md` | 循环的细节：目录布局、一个变更从发现到 commit、原因不明的 bug、两个开关 |
-| `bin/ant`, `libexec/` | init、doctor、spec、change、evidence、gauntlet（lint、suggest）、review（setup、plan、usage）、stale、post-deploy、push-scope、record、usage（report、check、ack、statusline-tap）、claude-batch、brief、verdict（tree、record、check、prune）、nightly（status、set、run、schedule、line）、backlog（show、table、timeline、check、config）、status |
+| `bin/ant`, `libexec/` | init、doctor、spec、change、evidence、gauntlet（lint、suggest）、review（setup、plan、usage）、stale、post-deploy、push-scope、record、usage（report、check、ack、statusline-tap）、claude-batch、brief、verdict（tree、record、check、prune）、nightly（status、set、run、schedule、line）、backlog（show、table、timeline、check、config）、status、metrics |
 | `.ant/work/`（在你的仓库中） | 会忽略自身（`ant init` 会写入它的 `.gitignore`；你的 `.gitignore` 永远不会被修改）。存放一个变更的 base、批准、跳过项、笔记与 EVIDENCE，以及 kit 写出的所有日志（`.ant/work/logs/`，或 `.ant/config` 中的 `logs_dir=`）。功能规格与决策记录纳入版本控制；`scripts/commit.sh --change <name>` 会把批准、场景、判决与决策追加为 trailer |
 | `specs/features/*.md` | ant-mode 自己的 Gherkin 功能规格；测试用 `# @S-<feature>-NNN` 注释标签标出它们的场景。0.9.3 及以前的修订记录写于 ant-mode 迁移到这里之前，它们所依据的决策记录没有一起迁移过来。这个仓库自己的 `.ant/config` 让 `ant spec lint` 检查它们，`ci.sh` 会运行 |
 | `docs/backlog.md` | ant-mode 自己的 backlog，采用 `ant backlog` 读取的通用格式 |
@@ -108,7 +108,7 @@ claude --plugin-dir ./ant-mode-skill
 | `skills/ant-mode/references/nightly.md` | 可选的夜间模块：首次使用的提问、`.ant/nightly.conf`、通知渠道及其密钥 |
 | `skills/ant-mode/references/backlog.md` | backlog 排序：Domain / Dependence / Impact、Fastest 与 Optimal、批次切点、表格与费用栏、时间线；每个仓库特有的写法都是 `.ant/config` 里的 `backlog*` 键（`ant backlog`） |
 | `skills/antchup/` | 进度汇报 skill（`/antchup`、「排程?」）：什么在等你、每件交办的结果、以时间线呈现的排程、只有你能做的决定；事实来自 `ant status`。改编自 pstack 的 ketchup，MIT 授权声明在其 `NOTICE` |
-| `kit/scripts/` | 由 `ant init` vendor 进仓库：commit.sh + hook、logged.sh、detach.sh、mutate-check.sh、mutants.sh、probe.sh、一个最小的 precommit.sh，以及它们的测试；_backlog_ranking.py 与 _backlog_dangling_shas.py，仓库自己的 lint 也能运行的 backlog 计数与引用检查 |
+| `kit/scripts/` | 由 `ant init` vendor 进仓库：commit.sh + hook、logged.sh、detach.sh、mutate-check.sh、mutants.sh、modelcheck.sh、ui-walk.sh、probe.sh、一个最小的 precommit.sh，以及它们的测试；_backlog_ranking.py 与 _backlog_dangling_shas.py，仓库自己的 lint 也能运行的 backlog 计数与引用检查 |
 | `ci.sh` | 这个 plugin 必须通过的所有检查；最后一行为 `ant-mode ci: ALL PASS` |
 
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
@@ -123,6 +123,11 @@ kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会�
 - `ant backlog` 与 `references/backlog.md`：按 Domain、Dependence、Impact 排序 backlog，Fastest 与 Optimal、批次切点、4-6 行的表格与按显示宽度绘制的时间轴；数量、漂移、有时间闸的条目与悬空的 commit 引用都来自 kit 的 `scripts/_backlog_ranking.py` 与 `_backlog_dangling_shas.py`，repo 自己的 lint 不需要 plugin 也能运行；每个 repo 特有的词都是 `.ant/config` 里的 `backlog*` 键。已经自有 `scripts/_backlog_ranking.py` 的 repo，要在 `ant init` 前删除它，否则 `ant init` 会报告它与 kit 不同。
 - `antchup` skill（改编自 pstack 的 ketchup，MIT）依据 `ant status` 帮用户跟上进度：持有中的 claim、从各自文件读出的后台作业、队列、部署阶段（取自你自己的 git config 的命令，逐个 repo 设置；绝不取自 `.ant/config` 或其他 clone 带来的文件），以及有人该做的事，一行一个事实，只读；repo 文字打印时不带控制字符或双向文本字符。
 - `ant status`、`ant backlog` 与 `ant stale` 只在你信任的 repo 里读取该 repo 自己的配置与文件、执行它配置的命令，做法同 git 的 safe.directory：`git config --global --add ant.trustedRepo <它的顶层目录>`（真实路径，完全匹配；linked worktree 随其主 checkout 受信任）。其他 repo 里，`ant status` 只打印 git 的分支与 HEAD，`ant backlog` 用默认值，各附一行说明如何信任该 repo；clone 或 tarball 都无法设置它。只在你愿意自己执行它的 `.ant/config` 时才信任一个 repo：信任后，它的配置决定读取什么，它的 `deployed_sha_cmd=` 会在「接下来做什么」时执行；clone 了它不是信任的理由。未信任时，闸门挡的是 clone 带来的内容（文件、链接、`.ant/config`、历史的形状）。从别处解开的 `.git` 目录（tarball、zip、共享磁盘）不在范围内，与 git 自己的模型相同：git 会对你拥有的任何 repo 执行它的配置，所以只在由 git 建立 `.git` 的地方运行 ant（与 git）。
+- property layer 要说出它生成了什么：标 `# property` 的 layer 每个 property 打印一行 `property: <name> examples=<n> [max_len=<m>] seed=<s>`，列在 Property runs；没有、`examples=0` 或没有 seed 都算失败。标 `@property` 的 scenario 要有调用 property-based 库的测试，或写 `# no-property: <理由>`（`ant spec lint`）。
+- 形式验证只在其产物存在处建议：`ant gauntlet suggest` 只在 spec、harness 或依赖存在时建议 TLC、Quint、Lean、Dafny、Kani、CBMC、JBMC、CrossHair、Gobra、Bombadil、Schemathesis、Porcupine、Elle。`scripts/modelcheck.sh` 在以 digest 固定的容器（jar 以 sha256 固定）中运行 TLC，分清 PASS、VIOLATION、DEADLOCK、TOO SMALL 与 BROKEN；`ant gauntlet lint` 要求状态下限与同一 spec 的负向对照，spec 必须写明其抽象。references/gauntlet.md 新增 Formal verification 一节。
+- UI walk 有了执行器：`scripts/ui-walk.sh` 以 base URL、角色与旅程运行 walk 脚本，保留截图或视频，并写入该旅程的 VERIFIED 或 INCONCLUSIVE 行。设置 `ui_paths=` 时，改到用户可见文件的变更需要一个引用其目录的 walk，或一行 NOT VERIFIED（记录下的豁免，以 walk debt 带走）。nightly replay 可读到 `ANT_NIGHTLY_DIR`。
+- `ant metrics`：窗口内的 revert（按 trailer 与主题）、一周内 commit 的 fixup（估计）与 hotfix；只读，从不拦截。
+- 教训从第一次更正起就要指名执行它的检查：`Enforced by: <路径>` 或 `judgment: <理由>`（`ant record lint`）；`ant record grandfather` 列出规则之前写的教训，该清单只减不增。
 
 ## 0.10.0 的变更
 
