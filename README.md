@@ -149,6 +149,7 @@ every caller the day the plugin is removed.
 - `ant usage report --attribute`: where the units went -- by role, by step, by the context at the call -- memory loaded twice, the wait/poll share and compactions; US$ only from prices you write down with their source.
 - The plugin ships `ant-worker` and `ant-reviewer` agents that compact at 300k (`autoCompactWindow`), and `references/orchestration.md`: one fresh agent per phase with a status file, never resume a multi-day agent; a lock or queue wait ends the run.
 - `ant doctor` names a `.claude/rules` file whose body is only `@imports` (a path-scoped rule does not expand them). `lessons_loaded=index`: `ant record new lesson` writes the full text to the archive and only an index row to the loaded file.
+- Hardening from the 0.11.0 review: the review budget, `ant pending` and the Stop hook read a file under `.ant/work` only as a regular file of the repository (never through a link, at most 1 MiB) and refuse a linked `.ant` or `.ant/work`; a recorded base reaches git only as a commit id; a budget raise counts only in the form ant writes it and is named in the report, the commit (`Evidence-budget-raise`) and `ant push-scope`; `modelcheck.sh` refuses a floor or a state count the shell cannot compare; past the hand-over point the one wait is a call made only of waits and checks; a VERIFIED journey cites its own journey's walk; `ant metrics` reads the hotfix ledger only in a repository you trusted.
 
 ## Changes in 0.10.0
 

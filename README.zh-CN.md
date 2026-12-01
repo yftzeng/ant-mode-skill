@@ -135,6 +135,7 @@ kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会�
 - `ant usage report --attribute`：用量花在哪里——按角色、按步骤、按调用时的 context 大小——重复加载的记忆文件、等待／轮询的占比与压缩次数；US$ 只来自你连同来源一起写下的价格。
 - 插件附带 `ant-worker` 与 `ant-reviewer` 两个 agent，在 300k 时压缩（`autoCompactWindow`），以及 `references/orchestration.md`：每个阶段一个全新的 agent 并留下状态文件，绝不接续一个运行了好几天的 agent；等待锁或队列就结束本次运行。
 - `ant doctor` 会指出内容只有 `@import` 的 `.claude/rules` 文件（路径范围的规则不会展开它们）。`lessons_loaded=index`：`ant record new lesson` 把全文写进归档文件，加载的文件只加一行索引。
+- 0.11.0 审查后的加固：审查预算、`ant pending` 与 Stop hook 只把 `.ant/work` 下的文件当作本仓库的普通文件读取（绝不经由链接、最多 1 MiB），并拒绝链接形式的 `.ant` 或 `.ant/work`；记录的 base 只以 commit id 交给 git；预算追加只认 ant 写出的格式，并在报告、commit（`Evidence-budget-raise`）与 `ant push-scope` 中列出；`modelcheck.sh` 拒绝 shell 无法比较的下限或状态数；过了交接点后，唯一的一次等待必须是只由等待与检查组成的调用；VERIFIED 的旅程必须引用自己旅程的 walk；`ant metrics` 只在你信任的仓库读取 hotfix 记录。
 
 ## 0.10.0 的变更
 
