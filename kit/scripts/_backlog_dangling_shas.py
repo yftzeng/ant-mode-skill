@@ -23,7 +23,9 @@ reports dates (20250101), file magic numbers (504b0304 is a ZIP header), hashes 
 eight-digit registration numbers: a predicate built from what a sha usually
 looks like, and a report that is mostly noise is one nobody finishes reading.
 So the regex proposes and git disposes: a token is a commit iff
-``git cat-file -e <tok>^{commit}`` says so.
+``git cat-file -e <tok>^{commit}`` would say so -- asked of git once for every
+token (git_commits), and reachability in one walk (git_reach), whose names and
+tips are hex commit ids (or HEAD): a ref name is no id here.
 
 WHAT THIS DOES NOT SEE
 ----------------------
@@ -39,8 +41,8 @@ backlog_dangling_baseline= (default 0) is how many dangling citations are
 tolerated. Lower it whenever the file drops below; raising it is a decision,
 and the commit says which citation now points nowhere reachable and why.
 
-Library: cited_tokens, premise_holds, dangling, git_is_commit,
-git_is_ancestor; ROOT, BACKLOG and BASELINE from the repo's .ant/config.
+Library: cited_tokens, premise_holds, dangling, git_commits, git_reach,
+git_is_commit, git_is_ancestor; ROOT, BACKLOG and BASELINE from the repo's .ant/config.
 Command: python3 scripts/_backlog_dangling_shas.py  (`ant backlog check`
 runs the same functions).
 """
@@ -50,6 +52,7 @@ from __future__ import annotations
 import pathlib
 import re
 import subprocess
+import threading
 import sys
 from typing import Callable, Iterable
 
@@ -101,24 +104,111 @@ def git_is_commit(root: pathlib.Path) -> Callable[[str], bool]:
 _HEX = re.compile(r"[0-9a-f]{4,64}")
 
 
-def git_commits(root: pathlib.Path, names: Iterable[str]) -> dict[str, str]:
-    """{name: full commit id} for each name git resolves as a commit, in one
-    `git cat-file --batch-check` for all of them: a process per id let a
-    committed backlog hold check for minutes (review B r11). Only hex names
-    reach git."""
-    names = [n for n in dict.fromkeys(names) if _HEX.fullmatch(n)]
-    if not names:
-        return {}
-    r = subprocess.run(["git", "cat-file", "--batch-check=%(objectname) %(objecttype)"], cwd=root,
-                       input="".join(f"{n}^{{commit}}\n" for n in names), capture_output=True, text=True)
-    out: dict[str, str] = {}
-    got = r.stdout.split("\n") if r.returncode == 0 else []
-    for n, line in zip(names, got):
-        w = line.split()
-        if len(w) == 2 and w[1] == "commit" and _HEX.fullmatch(w[0]):
-            out[n] = w[0]
+def _types(root: pathlib.Path, names: list[str]) -> dict[str, tuple[str, str]]:
+    """{name: (full id, type)} for each hex name git has an object for, from
+    `git cat-file --batch-check`, which reads each object's type and parses
+    nothing: peeling every id at once kept every cited commit in memory
+    (review B r12). A short id that also names a blob or tree is read as the
+    commit (core.disambiguate=committish, as `<id>^{commit}` reads it). A full
+    id is asked as a prefix one digit shorter: git looks a prefix up only in
+    the objects this clone has, where a full id of one a partial clone lacks
+    stops the whole batch (GIT_NO_LAZY_FETCH). Should git stop anyway, the
+    answers before stand, that name has none, and the rest are asked again,
+    up to 1000 times (then the rest have none, as `git cat-file -e` failing
+    on each would say). stderr is not kept: an ambiguous id's hints carry each
+    candidate's subject."""
+    out: dict[str, tuple[str, str]] = {}
+    tries = 0
+    while names and tries < 1000:
+        tries += 1
+        asks = [n[:-1] if len(n) in (40, 64) else n for n in names]
+        r = subprocess.run(["git", "-c", "core.disambiguate=committish", "cat-file",
+                            "--batch-check=%(objectname) %(objecttype)"], cwd=root,
+                           input="".join(a + "\n" for a in asks).encode(),
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        got = r.stdout.decode("ascii", "replace").split("\n")[:-1]
+        for n, line in zip(names, got):
+            w = line.split()
+            if len(w) == 2 and _HEX.fullmatch(w[0]) and w[0].startswith(n):
+                out[n] = (w[0], w[1])
+        if r.returncode == 0 or len(got) >= len(names):
+            break
+        names = names[len(got) + 1:]
     return out
 
+
+def _tag_targets(root: pathlib.Path, tags: list[str]) -> dict[str, tuple[str, str]]:
+    """{tag id: (id, type) it names}, from each annotated tag's own header,
+    read as a stream: neither a tag's message nor what it names is held."""
+    out: dict[str, tuple[str, str]] = {}
+    p = subprocess.Popen(["git", "cat-file", "--batch"], cwd=root, stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    assert p.stdin is not None and p.stdout is not None
+    data = "".join(t + "\n" for t in tags).encode()
+
+    def feed() -> None:
+        try:
+            p.stdin.write(data)
+            p.stdin.close()
+        except OSError:
+            pass
+    th = threading.Thread(target=feed, daemon=True)
+    th.start()
+    try:
+        for t in tags:
+            w = p.stdout.readline(200).split()
+            if len(w) != 3 or not w[2].isdigit():
+                if not w:
+                    break
+                continue  # "<id> missing": no content follows
+            left = int(w[2]) + 1
+            head = p.stdout.read(min(left, 256))
+            left -= len(head)
+            while left > 0:
+                b = p.stdout.read(min(left, 1 << 16))
+                if not b:
+                    break
+                left -= len(b)
+            lines = head.split(b"\n")
+            if len(lines) > 2 and lines[0].startswith(b"object ") and lines[1].startswith(b"type "):
+                tid, tty = lines[0][7:].decode("ascii", "replace"), lines[1][5:].decode("ascii", "replace")
+                if _HEX.fullmatch(tid):
+                    out[t] = (tid, tty)
+    finally:
+        p.kill()
+        p.wait()
+        th.join(5)
+        p.stdout.close()
+    return out
+
+
+def git_commits(root: pathlib.Path, names: Iterable[str]) -> dict[str, str]:
+    """{name: full commit id} for each name git resolves as a commit, as
+    `git cat-file -e <name>^{commit}` does, in a few git processes for all of
+    them: a process per id let a committed backlog hold check for minutes
+    (review B r11). An annotated tag counts as the commit it names, through
+    up to 8 tags. Only hex names reach git."""
+    names = [n for n in dict.fromkeys(names) if _HEX.fullmatch(n)]
+    typed = _types(root, names) if names else {}
+    out = {n: i for n, (i, ty) in typed.items() if ty == "commit"}
+    pending = {n: i for n, (i, ty) in typed.items() if ty == "tag"}
+    for _ in range(8):
+        if not pending:
+            break
+        named = _tag_targets(root, sorted(set(pending.values())))
+        nxt: dict[str, str] = {}
+        cands: dict[str, str] = {}
+        for n, i in pending.items():
+            tid, tty = named.get(i, ("", ""))
+            if tty == "tag":
+                nxt[n] = tid
+            elif tty == "commit":
+                cands[n] = tid
+        # The commit a tag names must be one this clone has, as git's peel needs.
+        have = _types(root, sorted(set(cands.values()))) if cands else {}
+        out.update({n: c for n, c in cands.items() if have.get(c, ("", ""))[1] == "commit"})
+        pending = nxt
+    return out
 
 def git_reach(root: pathlib.Path, names: Iterable[str], tips: Iterable[str]) -> set[str]:
     """The names that are commits reachable from one of tips (hex ids, or
@@ -173,7 +263,12 @@ def main() -> int:
         print(f"  - {BACKLOG} does not exist")
         print("backlog citations: SKIPPED -- no backlog")
         return 0
-    tokens = cited_tokens(BACKLOG.read_text(encoding="utf-8"))
+    try:
+        tokens = cited_tokens(BACKLOG.read_text(encoding="utf-8"))
+    except UnicodeDecodeError:
+        print(f"  ✗ {BACKLOG} is not UTF-8: not read")
+        print("backlog citations: FAILED (the backlog is not UTF-8)")
+        return 1
     # One git process for every id and one walk, as the counter's check asks.
     ids = git_commits(ROOT, tokens)
     if tokens and not premise_holds(tokens, lambda t: t in ids):

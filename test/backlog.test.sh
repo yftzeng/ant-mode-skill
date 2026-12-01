@@ -221,6 +221,19 @@ git clone -q --filter=blob:none "file://$T/po" "$T/pc" 2>/dev/null
 python3 "$KIT/_backlog_ranking.py" --root "$T/pc" check > "$T/s4m" 2>&1
 check "check in a partial clone fetches nothing: a cited blob it lacks stays missing" \
   '! GIT_NO_LAZY_FETCH=1 git -C "$T/pc" cat-file -e "$(cat "$T/po.blob")" 2>/dev/null'
+# One cited full id of an object a partial clone lacks stopped the one git
+# batch that resolves every id: each answer after it was lost, and a dangling
+# citation read "0 dangling" (review B r12). The blob's id sorts first.
+mkdir -p "$T/po2/docs" && (cd "$T/po2" && git init -q . && git config uploadpack.allowfilter true &&
+  git config user.email t@example.invalid && git config user.name t && git commit -q --allow-empty -m root &&
+  git checkout -q -b side && git commit -q --allow-empty -m side && git rev-parse HEAD > "$T/po2.side" && git checkout -q - &&
+  while :; do head -c 64 /dev/urandom > blob.bin; case "$(git hash-object blob.bin)" in 00*) break ;; esac; done &&
+  git add blob.bin && git commit -qm b && git rev-parse HEAD:blob.bin > "$T/po2.blob" && git rm -q blob.bin &&
+  printf -- '- `P2` **x** -- see `%s` and `%s`\n' "$(cat "$T/po2.blob")" "$(cut -c1-12 "$T/po2.side")" > docs/backlog.md && git add -A && git commit -qm bl)
+git clone -q --no-local --filter=blob:none "file://$T/po2" "$T/pc2" 2>/dev/null
+python3 "$KIT/_backlog_ranking.py" --root "$T/pc2" check > "$T/s4n" 2>&1; rc=$?
+check "a partial clone: a cited id of an object it lacks stops no other answer -- the dangling commit is still found" \
+  '[ $rc -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4n" && ! GIT_NO_LAZY_FETCH=1 git -C "$T/pc2" cat-file -e "$(cat "$T/po2.blob")" 2>/dev/null'
 
 # @S-backlog-005
 mkdir -p notes
@@ -513,6 +526,37 @@ printf -- '- `P1` **bad** -- \377\n' > "$UB/docs/backlog.md"
 (cd "$UB" && "$ANT" backlog check) > "$T/u19" 2>&1; rc=$?
 check "an untrusted clone's backlog that is not UTF-8: check fails saying so, not with a traceback" \
   '[ $rc -eq 1 ] && ! grep -q Traceback "$T/u19" && grep -q "not UTF-8" "$T/u19"'
+# Review B r12: deploy records against "not deployed" phrases on one line were
+# compared each with each ...
+ubl 'import sys; sys.stdout.write("- `P1` **n** -- " + "deployed `abc1234` not deployed; " * 30000 + "\n")'
+(cd "$UB" && timeout 60 "$ANT" backlog check) > "$T/u20" 2>&1; rc=$?
+check "an untrusted clone's line of 30k deploy records and claims: no time records x claims" \
+  '[ $rc -eq 0 ] && last "$T/u20" | grep -qxF "ant backlog check: OK (1 open)"'
+# ... and every cited commit asked of one git process was parsed and kept:
+# 48 commits of an 8 MiB message (a pack of a few KB) need about 400 MB at
+# once. Memory capped; the commits are on a side branch, so all 48 dangle.
+(cd "$UB" && git checkout -q -- docs/backlog.md && git checkout -q -b big && head -c $((8 << 20)) /dev/zero | tr '\0' x > "$T/bigmsg" &&
+  for _ in $(seq 48); do git commit -q --allow-empty --no-verify -F "$T/bigmsg" && git rev-parse --short=12 HEAD; done > "$T/bigc"; git checkout -q -)
+{ printf -- '- `P1` **m** --'; while read -r c; do printf ' `%s`' "$c"; done < "$T/bigc"; echo; } > "$UB/docs/backlog.md"
+(cd "$UB" && ulimit -v 300000 && timeout 60 "$ANT" backlog check) > "$T/u21" 2>&1; rc=$?
+check "an untrusted clone's 48 cited commits of 8 MiB each: git holds none of them at once, and all 48 are found dangling" \
+  '[ $rc -eq 1 ] && grep -qF "48 dangling citation(s)" "$T/u21"'
+# Real commits, so the walk runs (review B r12): 50 deploy records and 2900
+# claims, none deployed -- per pair this is 145k git processes; one walk here.
+python3 -c 'import sys
+for i in range(1, 3001):
+    sys.stdout.write("commit refs/heads/many\nmark :%d\ncommitter t <t@example.invalid> 1700000000 +0000\ndata 2\nc\n%s\n" % (i, "from :%d\n" % (i - 1) if i > 1 else ""))' |
+  (cd "$UB" && git fast-import --quiet --export-marks="$T/many.marks")
+python3 - "$T/many.marks" > "$UB/docs/backlog.md" <<'PY'
+import sys
+m = dict(l.split() for l in open(sys.argv[1]))
+print("- `P1` **w** -- " + " ".join("deployed `%s`" % m[":%d" % i][:12] for i in range(1, 51)))
+sys.stdout.write("".join("  not deployed `%s`\n" % m[":%d" % i][:12] for i in range(101, 3001)))
+PY
+(cd "$UB" && timeout 60 "$ANT" backlog check) > "$T/u22" 2>&1; rc=$?
+check "an untrusted clone's 50 deploy records x 2900 claims on real commits: one walk, no stale claim, every citation judged" \
+  '[ $rc -eq 1 ] && grep -qF "no stale \"not deployed\" claim" "$T/u22" && grep -qF "2950 dangling citation(s)" "$T/u22"'
+(cd "$UB" && git checkout -q -- docs/backlog.md)
 (cd "$UB" && git checkout -q -- docs/backlog.md)
 # Each piece on its own (review B r8): run as ant backlog runs it, with
 # --no-config, the counter and the module it imports open no .ant/config at
@@ -577,6 +621,10 @@ check "the vendored counter runs without the plugin, with ant backlog check's ve
   '[ "$r1" = "$r2" ] && [ "$(last "$T/v1" | sed "s/^ant backlog check://")" = "$(last "$T/v2" | sed "s/^backlog://")" ] || { tail -2 "$T/v1" "$T/v2"; false; }'
 python3 scripts/_backlog_dangling_shas.py > "$T/v3" 2>&1
 check "the vendored citation check runs on its own" 'last "$T/v3" | grep -q "^backlog citations: \(OK\|FAILED\)"'
+mkdir -p "$T/nu/docs" && (cd "$T/nu" && git init -q . && printf -- '- `P1` **x** -- \377\n' > docs/backlog.md)
+(cd "$T/nu" && python3 "$KIT/_backlog_dangling_shas.py") > "$T/v4" 2>&1; rc=$?
+check "the citation check run by itself: a backlog that is not UTF-8 fails saying so, not with a traceback (review B r12)" \
+  '[ $rc -eq 1 ] && ! grep -q Traceback "$T/v4" && last "$T/v4" | grep -q "^backlog citations: FAILED"'
 echo '# local edit' >> scripts/_backlog_ranking.py
 check "doctor reports a drifted counter" '! "$ANT" doctor > "$T/v4" 2>&1 && grep -qF "drift: scripts/_backlog_ranking.py differs from the kit" "$T/v4"'
 

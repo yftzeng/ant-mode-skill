@@ -26,7 +26,8 @@ conf() {
 # checkout is listed and that checkout's own git lists the worktree: its .git
 # file alone can name any repository's admin entry.
 # Threat boundary (git's): what a clone delivers -- committed files and links,
-# .ant/config, committed paths and keys -- is in scope. A .git directory the
+# .ant/config, committed paths and keys, the history's shape, and committed
+# content meeting the user's own git config -- is in scope. A .git directory the
 # user unpacked or copied from elsewhere is not: git runs its config for any
 # repository the user owns, and ant defends no further than git does there.
 # Trusting is another matter: it makes the repository's .ant/config the

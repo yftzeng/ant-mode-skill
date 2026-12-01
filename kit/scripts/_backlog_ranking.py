@@ -497,10 +497,14 @@ def deployed_shas(text: str, cfg: Config | None = None) -> list[str]:
     for line in text.split("\n"):
         bare = c.quote.sub(lambda q: " " * len(q.group(0)), line) if c.quote else line
         neg = [n.span() for n in c.undeployed.finditer(bare)]
+        j = 0
         for m in c.deployed.finditer(line):
             # "never deployed `abc1234`": the claim overlaps the record, so no
             # deploy; "deployed `abc1234`; the rest not deployed" still is one.
-            if any(a < m.end() and m.start() < b for a, b in neg):
+            # Both run left to right: one pass, not records x claims (review B r12).
+            while j < len(neg) and neg[j][1] <= m.start():
+                j += 1
+            if j < len(neg) and neg[j][0] < m.end():
                 continue
             # A custom backlog_deployed_re= group reaches git's argv: a commit id only.
             if re.fullmatch(r"[0-9a-f]{7,40}", m.group(1)):
