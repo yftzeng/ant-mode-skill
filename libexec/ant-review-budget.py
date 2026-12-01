@@ -243,6 +243,7 @@ class Review:
         self.unverified = ""
         self.opens: list[tuple[str, str]] = []
         self.stop = ""
+        self.stop_lines = 0
         self.raises = 0
         self.raise_items: list[str] = []
         self.autos = 0
@@ -273,9 +274,11 @@ class Review:
             m = re.match(r"^- open:\s*([a-z]+):\s*(.+)$", line, re.I)
             if m:
                 self.opens.append((m.group(1).lower(), clean(m.group(2)).strip()))
-            m = re.match(r"^- budget stop:\s*(.+)$", line, re.I)
-            if m:
-                self.stop = clean(m.group(1)).strip()
+            m = re.match(r"^- budget stop:(.*)$", line, re.I | re.A)
+            if m:  # the first line, as the report names it (review CD r3)
+                self.stop_lines += 1
+                if self.stop_lines == 1:
+                    self.stop = clean(m.group(1)).strip()
             # A raise counts only in the form ant review decide or plan writes it, and is named
             # in the report and the commit like an override (review CD r1).
             m = re.match(r'^- budget raise: \+(\d{1,10}) tok by "([^"]+)" \((\d{4}-\d{2}-\d{2})\)\s*$', line)
@@ -602,10 +605,17 @@ def cmd_evidence(change: str, tier: int) -> int:
         bad.append(f"review.md has {rv.rounds_lines} \"- rounds:\" lines in its header -- keep one")
     b += rv.raises
     used = rv.used()
-    override = any(re.match(r"^- budget override:\s*\S", l, re.I) for l in rv.text.split("\n## ")[0].split("\n"))
+    # The first override line, its words cleaned, the key in ASCII: what the report names is what
+    # counts (review CD r3: an empty first line, a zero-width word or a look-alike key passed unnamed).
+    ovs = [m for m in (re.match(r"^- budget override:(.*)$", l, re.I | re.A) for l in rv.text.split("\n## ")[0].split("\n")) if m]
+    override = clean(ovs[0].group(1)).strip() if ovs else ""
     if used > b and not override and not rv.stop:
         bad.append(f"the review used {used} tok, over its budget of {b} tok -- the operator's words go in \"- budget override: <words> (<date>)\"")
     print(f"row used {used} of {b} tok")
+    if override:
+        print(f"override {override}")
+    if rv.stop:
+        print(f"stop {rv.stop}")
     if rv.raise_items:
         print("raise " + "; ".join(rv.raise_items))
     for x in bad:

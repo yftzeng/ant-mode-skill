@@ -110,7 +110,7 @@ remind_clean(){
       -e $'s/\xe2\x80[\xa8-\xae]//g' -e $'s/\xe2\x81[\xa0-\xa4\xa6-\xa9]//g' -e $'s/\xef\xbb\xbf//g' -e $'s/\xf3\xa0[\x80\x81][\x80-\xbf]//g'
 }
 remind(){
-  local f c sev line n=0 m=0 sec1="" sec2=""
+  local f c sev line t n=0 m=0 sec1="" sec2="" total=0
   # Only regular files of this repository, never through a link, the first MiB
   # of each (review CD r1: a clone's committed link must not print a user file).
   [[ -d "$ROOT/.ant/work" && ! -L "$ROOT/.ant" && ! -L "$ROOT/.ant/work" ]] || return 0
@@ -120,10 +120,17 @@ remind(){
       n=$((n + 1)); line="$(printf '%s: %s (%s)' "$c" "$f" "$sev" | remind_clean)"; sec1="$sec1  $n. $line"$'\n'
     done < <(head -c 1048576 "$ROOT/.ant/work/.backlog-auto")
   fi
+  # All parked reviews together: 8 MiB read, the rest named; each summary cut (review CD r3).
   for f in "$ROOT"/.ant/work/*/review-pending.md; do
-    [[ -f "$f" && ! -L "$f" && ! -L "${f%/*}" ]] && grep -q '^- status: awaiting decision' < <(head -c 1048576 "$f") || continue
+    [[ -f "$f" && ! -L "$f" && ! -L "${f%/*}" ]] || continue
     c="${f%/review-pending.md}"; c="${c##*/}"; [[ "$c" =~ ^[a-z0-9][a-z0-9-]*$ ]] || continue
-    m=$((m + 1)); line="$(head -c 1048576 "$f" | sed -n 's/^- summary: //p' | head -1 | remind_clean)"; sec2="$sec2  $m. $c: $line"$'\n'
+    if (( total > 8388608 )); then
+      m=$((m + 1)); sec2="$sec2  $m. $c: unreadable (past the 8 MiB read for all parked reviews)"$'\n'; continue
+    fi
+    total=$((total + $(head -c 1048576 "$f" | wc -c)))
+    t="$(head -c 1048576 "$f" | LC_ALL=C tr -d '\000')"
+    grep -q '^- status: awaiting decision' <<<"$t" || continue
+    m=$((m + 1)); line="$(sed -n 's/^- summary: //p' <<<"$t" | head -1 | cut -c1-300 | remind_clean)"; sec2="$sec2  $m. $c: $line"$'\n'
   done
   (( n + m )) || return 0
   echo "Pending"

@@ -100,3 +100,22 @@
 +                 if False:
 -             out.append((c, st, (f"- summary: {m.group(1)[:300]}\n" if m else "") + hashlib.sha256(t.encode()).hexdigest()))
 +             out.append((c, st, t))
+# Review C+D round 3 (S-review-budget-002, N-review-budget-003): one reading of the override and the
+# stop; scripts/commit.sh's reminder under the same total and cut.
+@@ libexec/ant-review-budget.py
+-                 if self.stop_lines == 1:
++                 if True:
+-     ovs = [m for m in (re.match(r"^- budget override:(.*)$", l, re.I | re.A) for l
++     ovs = [m for m in (re.match(r"^- budget override:(.*)$", l, re.I) for l
+-     override = clean(ovs[0].group(1)).strip() if ovs else ""
++     override = ovs[0].group(1).strip() if ovs else ""
+-     override = clean(ovs[0].group(1)).strip() if ovs else ""
++     override = clean(ovs[-1].group(1)).strip() if ovs else ""
+@@ libexec/ant-evidence.sh
+-       "override "*) bud_override="$(cell "${l#override }")" ;;
++       "override "*) ;;
+@@ kit/scripts/commit.sh
+-     if (( total > 8388608 )); then
++     if false; then
+-  | head -1 | cut -c1-300 | remind_clean)"
++  | head -1 | remind_clean)"

@@ -112,7 +112,7 @@ check "hotfix clear: a hotfix of tier 3 work by its trailer owes the review too"
 printf 'abcdef1234567\t2026-11-30T09:00:00Z\tevil \033[31mred \342\200\256rtl\tci\topen\n' >> "$L"
 "$ANT" doctor > "$T/esc-d" 2>&1; "$ANT" push-scope origin/main > "$T/esc-p" 2>&1
 check "hotfix: a ledger row's escape and bidi characters reach no terminal (doctor, push-scope)" \
-  'grep -q "hotfix abcdef1 open .*evil" "$T/esc-d" && grep -q "hotfix abcdef1 open" "$T/esc-p" && ! LC_ALL=C grep -q "$(printf "\033")\|$(printf "\342\200\256")" "$T/esc-d" "$T/esc-p" || { cat -v "$T/esc-d" "$T/esc-p" | grep abcdef1; false; }'
+  'grep -q "hotfix abcdef1 open .*evil" "$T/esc-d" && grep -q "hotfix abcdef1 open" "$T/esc-p" && ! LC_ALL=C grep -qE "$(printf "\033")|$(printf "\342\200\256")" "$T/esc-d" "$T/esc-p" || { cat -v "$T/esc-d" "$T/esc-p" | grep abcdef1; false; }'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

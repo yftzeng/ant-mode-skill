@@ -134,6 +134,17 @@ TOK=500000 review 2 "#X# Notes" "- budget override: written below a heading (202
 "$ANT" evidence big --tier 3 > "$T/e3f" 2>&1
 check "evidence: a heading split by a NUL ends the header for both readers: the override below it does not count" \
   '! lq "$T/e3f" -q PASS && grep -q "over its budget" "$T/e3f" || { tail -5 "$T/e3f"; false; }'
+# One reading of the override and the stop: the first line of each, its words cleaned, the key in ASCII;
+# the report names what the budget check counted (review CD r3).
+i=0
+for ov in "- budget override: $(printf '\342\200\213')" "- budget override:|- budget override: the operator said go (2026-11-17)" \
+          "- budget stop:|- budget stop: the operator said stop (2026-11-17)" "- budget overr$(printf '\304\260')de: go (2026-11-17)"; do
+  i=$((i + 1)); IFS='|' read -r o1 o2 <<<"$ov"
+  if [ -n "$o2" ]; then TOK=500000 review 2 "$o1" "$o2"; else TOK=500000 review 2 "$o1"; fi
+  "$ANT" evidence big --tier 3 > "$T/e3g$i" 2>&1
+  check "evidence: an override or stop the report would not name does not count ($i)" \
+    '! lq "$T/e3g$i" -q PASS && grep -q "over its budget" "$T/e3g$i" || { tail -5 "$T/e3g$i"; false; }'
+done
 
 # @S-review-budget-003 @S-review-budget-010
 review 2 "- findings round 1: critical=0 high=1 medium=2 low=1 nit=0" "- findings round 2: critical=0 high=1 medium=0 low=0 nit=1 classes=money" "- open: high: the refund can be applied twice"
@@ -321,6 +332,9 @@ check "200 parked reviews of 1 MiB each: ant pending ends, bounded, each one lis
   '[ "$rc" = 0 ] && [ "$(grep -c "^  [0-9]*\. many[0-9]*: " "$T/n8m")" = 200 ] || { tail -3 "$T/n8m"; false; }'
 check "parked reviews past 8 MiB in all are named unreadable, not read" 'grep -q "many[0-9]*: unreadable (.*past the 8 MiB read for all parked reviews)" "$T/n8m"'
 check "a parked review's summary is cut, not printed whole" 'grep -q "many1: xxx" "$T/n8m" && ! grep -qE "x{301}" "$T/n8m"'
+( ulimit -v 500000; timeout 60 scripts/commit.sh --gate true -q -m "feat: none" -- none.txt ) > "$T/c8m" 2>&1
+check "scripts/commit.sh's reminder: the same total and the same cut (review CD r3)" \
+  'grep -q "many[0-9]*: unreadable (past the 8 MiB read for all parked reviews)" "$T/c8m" && grep -q "many1: xxx" "$T/c8m" && ! grep -qE "x{301}" "$T/c8m" || { grep -c many "$T/c8m"; false; }'
 rm -rf .ant/work/many*; rm -f .ant/work/.pending-reminded .ant/work/.backlog-auto.shown
 "$ANT" change new lnk >/dev/null 2>&1
 printf 'mine\n' > "$T/mine.md"; ln -s "$T/mine.md" .ant/work/lnk/review.md

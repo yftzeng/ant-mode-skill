@@ -583,11 +583,15 @@ budget_ok() {  # <header>
   bud_stop="$(grep -iE '^- budget stop:' <<<"$1" | head -1 | sed -E 's/^- [^:]*: *//')"
   bud_stop="$(cell "$(trim "$bud_stop")")"
   review_budget_set "$tier" || return 0
+  # With a budget, the override and the stop named are the ones python counted (review CD r3).
+  bud_override="" bud_stop=""
   out="$(review_budget_py evidence "$name" "$tier" 2>&1)"
   while IFS= read -r l; do
     case "$l" in
       "row "*) bud_row="$(cell "${l#row }")" ;;
       "raise "*) bud_raise="$(cell "${l#raise }")" ;;
+      "override "*) bud_override="$(cell "${l#override }")" ;;
+      "stop "*) bud_stop="$(cell "${l#stop }")" ;;
       "bad "*) bud_bad="${bud_bad:+$bud_bad; }$(cell "${l#bad }")" ;;
     esac
   done <<<"$out"
