@@ -97,6 +97,8 @@ claude --plugin-dir ./ant-mode-skill
 | `skills/ant-mode/SKILL.md` | 循环、等级、规则，以及每条规则由什么执行，小于 12.5 KB |
 | `skills/ant-mode/templates/` | 一份功能规格、gauntlet.conf、一份项目 CLAUDE.md |
 | `skills/ant-mode/references/workflow.md` | 循环的细节：目录布局、一个变更从发现到 commit、原因不明的 bug、两个开关 |
+| `skills/ant-mode/references/orchestration.md` | 以全新 agent 进行长时间工作：每个阶段一个并留下状态文件、超过 `usage_ctx_handoff` 时的交接、插件的 agent 与其压缩窗口、两个 checkout 共用一份记忆 |
+| `agents/` | 插件的 `ant-worker` 与 `ant-reviewer` agent，在交接点压缩 |
 | `bin/ant`, `libexec/` | init、doctor、spec、change、evidence、gauntlet（lint、suggest）、review（setup、plan、usage、decide、resume）、stale、post-deploy、push-scope、record、usage（report、check、ack、statusline-tap）、claude-batch、brief、verdict（tree、record、check、prune）、nightly（status、set、run、schedule、line）、backlog（show、table、timeline、check、config）、status、metrics、pending |
 | `.ant/work/`（在你的仓库中） | 会忽略自身（`ant init` 会写入它的 `.gitignore`；你的 `.gitignore` 永远不会被修改）。存放一个变更的 base、批准、跳过项、笔记与 EVIDENCE，以及 kit 写出的所有日志（`.ant/work/logs/`，或 `.ant/config` 中的 `logs_dir=`）。功能规格与决策记录纳入版本控制；`scripts/commit.sh --change <name>` 会把批准、场景、判决与决策追加为 trailer |
 | `specs/features/*.md` | ant-mode 自己的 Gherkin 功能规格；测试用 `# @S-<feature>-NNN` 注释标签标出它们的场景。0.9.3 及以前的修订记录写于 ant-mode 迁移到这里之前，它们所依据的决策记录没有一起迁移过来。这个仓库自己的 `.ant/config` 让 `ant spec lint` 检查它们，`ci.sh` 会运行 |
@@ -125,10 +127,14 @@ kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会�
 - `ant status`、`ant backlog` 与 `ant stale` 只在你信任的 repo 里读取该 repo 自己的配置与文件、执行它配置的命令，做法同 git 的 safe.directory：`git config --global --add ant.trustedRepo <它的顶层目录>`（真实路径，完全匹配；linked worktree 随其主 checkout 受信任）。其他 repo 里，`ant status` 只打印 git 的分支与 HEAD，`ant backlog` 用默认值，各附一行说明如何信任该 repo；clone 或 tarball 都无法设置它。只在你愿意自己执行它的 `.ant/config` 时才信任一个 repo：信任后，它的配置决定读取什么，它的 `deployed_sha_cmd=` 会在「接下来做什么」时执行；clone 了它不是信任的理由。未信任时，闸门挡的是 clone 带来的内容（文件、链接、`.ant/config`、历史的形状）。从别处解开的 `.git` 目录（tarball、zip、共享磁盘）不在范围内，与 git 自己的模型相同：git 会对你拥有的任何 repo 执行它的配置，所以只在由 git 建立 `.git` 的地方运行 ant（与 git）。
 - property layer 要说出它生成了什么：标 `# property` 的 layer 每个 property 打印一行 `property: <name> examples=<n> [max_len=<m>] seed=<s>`，列在 Property runs；没有、`examples=0` 或没有 seed 都算失败。标 `@property` 的 scenario 要有调用 property-based 库的测试，或写 `# no-property: <理由>`（`ant spec lint`）。
 - 形式验证只在其产物存在处建议：`ant gauntlet suggest` 只在 spec、harness 或依赖存在时建议 TLC、Quint、Lean、Dafny、Kani、CBMC、JBMC、CrossHair、Gobra、Bombadil、Schemathesis、Porcupine、Elle。`scripts/modelcheck.sh` 在以 digest 固定的容器（jar 以 sha256 固定）中运行 TLC，分清 PASS、VIOLATION、DEADLOCK、TOO SMALL 与 BROKEN；`ant gauntlet lint` 要求状态下限与同一 spec 的负向对照，spec 必须写明其抽象。references/gauntlet.md 新增 Formal verification 一节。
-- UI walk 有了执行器：`scripts/ui-walk.sh` 以 base URL、角色与旅程运行 walk 脚本，保留截图或视频，并写入该旅程的 VERIFIED 或 INCONCLUSIVE 行。设置 `ui_paths=` 时，改到用户可见文件的变更需要一个引用其目录的 walk，或一行 NOT VERIFIED（记录下的豁免，以 walk debt 带走）。nightly replay 可读到 `ANT_NIGHTLY_DIR`。
+- UI walk 有了执行器：`scripts/ui-walk.sh` 以 base URL、角色与旅程运行 walk 脚本，保留截图或视频，并写入该旅程的 VERIFIED、FAILED 或 INCONCLUSIVE 行：跑了但失败的 walk 会让 `ant evidence` 失败（旅程坏了）；无法运行的 walk（exit 77、找不到命令，或在第一个步骤前就停下）是 INCONCLUSIVE 的债。设置 `ui_paths=` 时，改到用户可见文件的变更需要一个引用其目录的 walk，或一行 NOT VERIFIED（记录下的豁免，以 walk debt 带走）。nightly replay 可读到 `ANT_NIGHTLY_DIR`。
 - `ant metrics`：窗口内的 revert（按 trailer 与主题）、一周内 commit 的 fixup（估计）与 hotfix；只读，从不拦截。
 - 由 repo 自行开启的审查预算（默认没有）：`review_budget_tier<N>=`，或随每 1000 行变更增加的 `review_budget_tier<N>_base=`。`ant review plan --change <名称>` 在每轮前检查；超出时，只剩低风险且递减的问题就停止并记入 backlog，其他情况暂停等操作者决定（`ant evidence` 显示 PAUSED，commit.sh 拦下绿灯 commit），直到 `ant review decide continue|stop|skip`。`ant pending` 列出等待中的项目；Stop hook 默认关闭（`review_stop_hook=on` 才开），每个决定状态只问一次。
 - 教训从第一次更正起就要指名执行它的检查：`Enforced by: <路径>` 或 `judgment: <理由>`（`ant record lint`）；`ant record grandfather` 列出规则之前写的教训，该清单只减不增。
+- 长时间运行的 agent 会交接：每次调用的 context 超过 `usage_ctx_handoff`（默认 300k tokens）时，用量守卫要求 agent 写下状态文件（`ant brief --status`）后结束；`usage_mode=block` 会拒绝其他所有调用。从 `usage_ctx_warn`（默认 250k）起 context 规则先警示：做完手上这一项，然后交接。poll 规则指出在大 context 上反复执行的同一个等待或检查，dupmem 规则指出从第二个 checkout 再次加载的记忆文件；单独一次长时间阻塞等待两者都不会触发。
+- `ant usage report --attribute`：用量花在哪里——按角色、按步骤、按调用时的 context 大小——重复加载的记忆文件、等待／轮询的占比与压缩次数；US$ 只来自你连同来源一起写下的价格。
+- 插件附带 `ant-worker` 与 `ant-reviewer` 两个 agent，在 300k 时压缩（`autoCompactWindow`），以及 `references/orchestration.md`：每个阶段一个全新的 agent 并留下状态文件，绝不接续一个运行了好几天的 agent；等待锁或队列就结束本次运行。
+- `ant doctor` 会指出内容只有 `@import` 的 `.claude/rules` 文件（路径范围的规则不会展开它们）。`lessons_loaded=index`：`ant record new lesson` 把全文写进归档文件，加载的文件只加一行索引。
 
 ## 0.10.0 的变更
 
@@ -168,12 +174,15 @@ context，就用掉了某个账号每周用量的 77.9%；而在仓库内启动�
 
 | 规则 | 默认值 | 触发条件 |
 |---|---|---|
-| context | `usage_ctx_warn=300000` | 最近一次调用携带的 context token 数超过该值 |
+| context | `usage_ctx_warn=250000` | 最近一次调用携带的 context token 数超过该值：做完手上这一项，然后交接 |
 | burn | `usage_burn_pause=10000000` | 该 session 最近 60 分钟用掉的单位超过该值 |
 | account | `usage_week_pct_per_hour=5` | 七日用量 % 在最近一小时上升超过该点数，或按此速度会在 `usage_project_hours=5` 内、且在重置前达到 100%；需要 statusline tap，否则显示“unavailable” |
 | lean | -- | Bash 中的 `claude -p` 缺少 `--setting-sources user`、`--strict-mcp-config` 或 `--tools`（推荐改用 `ant claude-batch`） |
 | batch | `usage_batch_pause=5000000` | 最近 60 分钟内每次 `ant claude-batch` 调用（所有任务合计）用掉的单位超过该值 |
 | fork | `usage_fork_ctx=100000`、`usage_fork=deny` | 最近一次调用携带的 context 超过该值时发出的 `subagent_type: "fork"` 的 `Agent` 调用：两种模式下都会拒绝（设为 `warn` 只告警，`off` 则放行），除非它的 prompt 中有一行 `ant-fork-ok: <reason, 20+ characters>`（记录在 `~/.claude/ant-usage/fork.jsonl` 中）；替代做法是开启一个全新的 agent，让它的 prompt 指向 `ant brief` 的输出 |
+| handoff | `usage_ctx_handoff=300000` | 最近一次调用携带的 context 超过该值：写下状态文件（`ant brief --status`）后结束；block 模式拒绝其他所有调用（status*.md 文件、`ant brief --status`、汇报与一次等待仍允许）；超过后 context 规则不再另外提示 |
+| poll | `usage_poll_repeat=3` | 在 context 超过 `usage_ctx_warn` 时，最近 10 次调用中同一个等待或检查出现这么多次：两种模式都是警示 |
+| dupmem | -- | 从 repo 的第二个 checkout 再次加载的记忆文件：两种模式都是警示 |
 
 单位是 input token 等价量，按 API 标价比例估算（input 1、cache write 1.25、cache read 0.1、output 5），不是套餐本身的计量方式。
 

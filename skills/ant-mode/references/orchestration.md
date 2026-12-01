@@ -1,0 +1,33 @@
+# Orchestration: fresh agents, status files, hand-overs
+
+An agent pays for its whole context on every call. Cost therefore grows with the square of an agent's life: a change agent that lives for days, at a median context of hundreds of thousands of tokens, spends most of its budget re-reading what it already read. Waiting is the same cost with no work in it: every poll re-reads the whole context. This file is how the work is split so that no agent lives long.
+
+## One fresh agent per phase
+
+- A change runs as phases -- **implement**, **evidence**, **land** -- and each phase is one fresh agent (`ant-worker`), started from a brief file (`ant brief > <scratchpad>/brief-<task>.md`, plus the task's own lines) and ended with a status file. Reviews are fresh agents too (`ant-reviewer`), one per round.
+- The orchestrator (the session that starts agents) keeps the plan and the status files, not the work: it reads a status file and starts the next phase.
+- **Never resume a multi-day agent.** Resume means a fresh agent started from the last status file. The old agent's context is the cost, not an asset.
+- **A lock or a queue wait ends the run.** A phase that must wait for a shared resource (the mainline, a test slot, a deploy) writes its status file and ends; the orchestrator starts a fresh lander when the resource is free. Never poll a lock from inside a large context.
+- Long jobs run in the background with a completion notification, or as one long blocking wait (`scripts/detach.sh wait <name> <secs>`, a loop that ends on the condition) -- never a check every few calls. The usage guard's poll rule names the same wait or check repeated on a large context.
+
+## The hand-over
+
+Past `usage_ctx_handoff` tokens of context per call (default 300000) the usage guard's handoff rule tells the agent to hand over; in `usage_mode=block` it denies every other call. Before it, past `usage_ctx_warn` (default 250000), the context rule warns: finish the current item, then hand over -- an agent told to stop only at the hand-over point is usually mid-item there and overshoots it. Handing over is:
+
+1. `ant brief --status > <scratchpad>/status-<task>.md` -- the template: goal, decisions, files touched, open items, the exact next step;
+2. fill it in, so that a fresh agent can act on it without this context;
+3. end the run and report the status file's path.
+
+What stays allowed past the point: writing or reading a `status*.md` file, `ant brief --status`, SubagentHandback or SendMessage to report, and one wait or check for a job already running (its result goes into the status file; the same one again is denied). One long blocking wait is never polling.
+
+## Compaction: the plugin's agents
+
+A 1M-window model auto-compacts only near its window (about 967K): every long agent runs that far first. The plugin's agents -- `agents/ant-worker.md` and `agents/ant-reviewer.md` -- set `autoCompactWindow: 300000` in their frontmatter (Claude Code 2.1.296 and later), the default of `usage_ctx_handoff`, so a compaction, if it comes before the hand-over, comes at the same point. A lower `usage_ctx_handoff` is matched by setting `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to the same number: the lowest of the two wins. The agent files are not generated per repository: their 300000 stays fixed. `ant usage report --attribute` lists each compaction with the context before it.
+
+## Seeing where it went: `ant usage report --attribute`
+
+By role (a subagent's role read from its first prompt), by step (the tool each call issued), by the context at the call, memory loaded twice from two checkouts, the wait/poll share and compactions. Prices are the user's: `usage_price_<family>=<input>,<output>,<cache read>,<cache write>` (US$ per million tokens) with `usage_price_source=<where and when read>` in `<claude dir>/ant-usage/config`; without a source line no price is used.
+
+## Two checkouts, one memory
+
+An agent that touches a main checkout and a worktree of the same repository loads each memory file (CLAUDE.md, nested rules) once per checkout, and both copies stay in its context for every later call; skill listings can be duplicated per sibling checkout too. Start the agent with its working directory in the worktree and keep it out of the main checkout. The usage guard's dupmem rule names a second load. A path-scoped `.claude/rules` file whose body is only `@imports` loads only those lines -- the import is not expanded; `ant doctor` names such a file.

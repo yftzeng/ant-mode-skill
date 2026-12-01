@@ -80,6 +80,17 @@ if [ -f scripts/probe.sh ]; then
   fi
 fi
 
+# S-usage-guard-045: a path-scoped rules file loads its own text; an @import
+# in it is not expanded, so a body of only @imports loads nothing but those
+# lines. A notice, never a problem.
+if [ -d .claude/rules ]; then
+  while IFS= read -r rf; do
+    body="$(awk 'NR == 1 && /^---[[:space:]]*$/ { fm = 1; next } fm == 1 && /^---[[:space:]]*$/ { fm = 2; next } fm == 2' "$rf" | grep -v '^[[:space:]]*$')"
+    # An empty body reaches grep as one empty line, which is not an @import: not named.
+    grep -qv '^[[:space:]]*@' <<<"$body" || echo "  - $rf: its body is only @imports, which a path-scoped rule does not expand -- put the rules in the file itself"
+  done < <(find .claude/rules -type f -name '*.md' 2>/dev/null | LC_ALL=C sort)
+fi
+
 # S-review-setup-014: a suggestion, never a problem.
 security_skill_path >/dev/null || echo "  optional: $SECURITY_SKILL_INSTALL -- the security lens for tier 3-4 reviews (references/review.md)"
 if [ "$problems" -eq 0 ]; then echo "ant doctor: OK"

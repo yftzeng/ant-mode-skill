@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# What an agent loads and how long it lives: ant doctor names a rules file
+# that is only @imports (S-usage-guard-045), and the plugin's agents compact
+# at the hand-over point, with the orchestration reference that says how
+# phases hand over (S-usage-guard-044).
+# shellcheck disable=SC2016,SC2034 # the check strings, and the variables they read, are eval'd later
+set -uo pipefail
+P="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ANT="$P/bin/ant"
+T="$(mktemp -d)"
+trap 'rm -rf "$T" 2>/dev/null || :' EXIT
+pass=0 fail=0
+ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+
+# ---------------------------------------------------------------- S-usage-guard-045
+# @S-usage-guard-045
+R="$T/repo"; mkdir -p "$R"; cd "$R" || exit 2
+{ git init -q . && git config user.email t@example.invalid && git config user.name t &&
+  echo seed > seed && git add seed && git commit -q --no-verify -m seed; } >/dev/null 2>&1
+"$ANT" init >/dev/null 2>&1
+"$ANT" doctor > "$T/d0" 2>&1; rc0=$?
+mkdir -p .claude/rules/deep
+printf -- '---\npaths: src/api/**\n---\n@docs/api-rules.md\n' > .claude/rules/api.md
+printf -- '---\npaths:\n  - web/**\n---\n\n@docs/a.md\n\n  @docs/b.md\n' > .claude/rules/deep/ui.md
+printf -- '---\npaths: src/**\n---\n@docs/a.md\nAlways go through the client.\n' > .claude/rules/text.md
+printf -- '@docs/a.md\n' > .claude/rules/plain.md
+printf -- '---\npaths: src/**\n---\n' > .claude/rules/empty.md
+"$ANT" doctor > "$T/d1" 2>&1; rc1=$?
+check "doctor: a rules file whose body after its frontmatter is only @imports is named, with what to do" \
+  'grep -q "^  - .claude/rules/api.md: its body is only @imports, which a path-scoped rule does not expand -- put the rules in the file itself" "$T/d1" || { cat "$T/d1"; false; }'
+check "doctor: at any depth, blank lines and indentation aside" 'grep -q "^  - .claude/rules/deep/ui.md: its body is only @imports" "$T/d1"'
+check "doctor: a rules file with text of its own, one without frontmatter, and one with no body are not named" \
+  '! grep -qE "rules/(text|plain|empty)\.md" "$T/d1"'
+check "doctor: it is a notice, not a problem -- the exit status does not change" '[ "$rc0" = "$rc1" ] && [ "$(grep -c "✗" "$T/d0")" = "$(grep -c "✗" "$T/d1")" ]'
+
+# ---------------------------------------------------------------- S-usage-guard-044
+# @S-usage-guard-044
+want="$(sed -nE 's/^ *"usage_ctx_handoff": ([0-9]+),.*/\1/p' "$P/libexec/ant-usage.py")"
+fm() { awk 'NR == 1 && /^---$/ { f = 1; next } f && /^---$/ { exit } f' "$1"; }
+for a in ant-worker ant-reviewer; do
+  f="$P/agents/$a.md"
+  check "agents: $a ships with a name, a description and autoCompactWindow equal to usage_ctx_handoff's default ($want)" \
+    '[ -n "$want" ] && [ -f "$f" ] && fm "$f" | grep -qx "name: $a" && fm "$f" | grep -q "^description: ." && [ "$(fm "$f" | sed -n "s/^autoCompactWindow: //p")" = "$want" ]'
+  check "agents: $a hands over with ant brief --status" 'grep -q "ant brief --status > <scratchpad>/status-<task>.md" "$f"'
+done
+O="$P/skills/ant-mode/references/orchestration.md"
+check "orchestration: one fresh agent per phase, never resume a multi-day agent, a lock or queue wait ends the run" \
+  'grep -q "one fresh agent (\`ant-worker\`)" "$O" && grep -q "Never resume a multi-day agent" "$O" && grep -q "A lock or a queue wait ends the run" "$O"'
+check "orchestration: the session-start routing points at it" 'grep -q "references/orchestration.md" "$P/hooks/routing.md"'
+check "orchestration: the hand-over, and a lower usage_ctx_handoff matched by CLAUDE_CODE_AUTO_COMPACT_WINDOW" \
+  'grep -q "ant brief --status > <scratchpad>/status-<task>.md" "$O" && grep -q "CLAUDE_CODE_AUTO_COMPACT_WINDOW" "$O" && grep -q "autoCompactWindow: $want" "$O"'
+
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]
