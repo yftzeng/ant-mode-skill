@@ -13,8 +13,8 @@
 
 # no usage reads as zero
 @@ libexec/ant-review.sh
--         if (!seen) { printf "usage: unknown
-+         if (0) { printf "usage: unknown
+-         END { if (!seen) printf "unknown (no turn.completed usage in %s)\n", src;
++         END { if (0) printf "unknown (no turn.completed usage in %s)\n", src;
 
 # a remainder below zero is clamped into a cost
 @@ libexec/ant-review.sh
@@ -48,8 +48,8 @@
 
 # the usage is not cut at its parenthesis
 @@ libexec/ant-evidence.sh
-- | sed -nE 's/.*usage: *//p' | sed 's/ (.*//')"
-+ | sed -nE 's/.*usage: *//p')"
+- grep -vE "$is_self_re" | head -1 | sed -nE 's/.*usage: *//p' | sed 's/ (.*//')"
++ grep -vE "$is_self_re" | head -1 | sed -nE 's/.*usage: *//p')"
 
 # a reviewer without usage is left out instead of unknown
 @@ libexec/ant-evidence.sh

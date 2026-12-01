@@ -12,8 +12,8 @@
 + false && required=
 - if ! bash "$ANT_HOME/libexec/ant-gauntlet.sh" lint; then
 + if false; then
-- bash -c "$l_cmd" < /dev/null >
-+ bash -c "$l_cmd" >
+- ( exec < /dev/null > "$logs/$l_name.log" 2>&1;
++ ( exec > "$logs/$l_name.log" 2>&1;
 - while IFS='|' read -r l_name l_tier l_expect l_cmd || [ -n "$l_name" ]; do
 + while IFS='|' read -r l_name l_tier l_expect l_cmd; do
 # Not listed: the `recorded -ne expected` audit. It is a backstop for a loop
