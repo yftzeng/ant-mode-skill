@@ -23,6 +23,8 @@ SWALLOW='[|][|][[:space:]]*(true|:|exit[[:space:]]+0)([[:space:]]|;|$)|;[[:space
 # A coverage layer, by its name or its command; and what a threshold looks like.
 COVERAGE='(^|[^a-z])cov([^a-z]|erage|$)|coverage|llvm-cov|jacoco|scoverage'
 THRESHOLD='fail[-_]under|threshold|check-coverage|minimum'
+# S-gauntlet-021: a layer that runs the kit's model checker.
+MODELCHECK='(^|[[:space:]/])modelcheck\.sh([[:space:]]|$)'
 
 problems=0 n=0 l_name=""
 bad() { echo "  ✗ line $n, $l_name: $*"; problems=$((problems + 1)); }
@@ -31,6 +33,7 @@ lint() {
   local conf_file="$ROOT/.ant/gauntlet.conf"
   [ -f "$conf_file" ] || { echo "ant gauntlet lint: FAILED (no .ant/gauntlet.conf -- ant init writes one)"; return 1; }
   local layers=0 seen=" " line l_tier l_expect l_cmd hit re err rc
+  local mc_spec mc_pass="" mc_ctrl=" "
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
     IFS='|' read -r l_name l_tier l_expect l_cmd <<< "$line"
@@ -71,7 +74,32 @@ $l_cmd"; then
       grep -qiE -- "$THRESHOLD" <<< "$l_cmd" ||
         bad "a coverage layer without a threshold prints a number and exits 0 -- add --cov-fail-under=<n> (or the tool's equivalent), or name where it lives with '# threshold: <file and key>'"
     fi
+    # S-gauntlet-021: a floor, a spec, and (for a pass) a control on that spec.
+    if grep -qE -- "$MODELCHECK" <<< "$l_cmd"; then
+      grep -qE -- '--min-states[[:space:]=]+[1-9][0-9]*([[:space:]]|$)' <<< "$l_cmd" ||
+        bad "a model-check layer states its floor, --min-states <n> (n >= 1): a model that explores nothing passes without one"
+      mc_spec="$(grep -oE '[^[:space:]]+\.tla([[:space:]]|$)' <<< "$l_cmd" | tail -1 | tr -d '[:space:]')"
+      if [ -z "$mc_spec" ]; then bad "a model-check layer names its .tla spec"
+      else
+        case "$l_expect" in
+          pass) mc_pass="$mc_pass$n|$l_name|$mc_spec"$'\n' ;;
+          fail:?*)
+            mc_ctrl="$mc_ctrl$mc_spec "
+            re="${l_expect#fail:}"
+            if grep -qE -- "$re" <<< "modelcheck: BROKEN (TLC did not finish)
+modelcheck: TOO SMALL (3 distinct states < floor 10)"; then
+              bad "'$re' also matches a BROKEN or TOO SMALL verdict -- pin the violation line (fail:Invariant <Name> is violated), or a control whose spec stopped parsing counts as a catch"
+            fi ;;
+        esac
+      fi
+    fi
   done < "$conf_file"
+  while IFS='|' read -r n l_name mc_spec; do
+    [ -n "$n" ] || continue
+    case "$mc_ctrl" in *" $mc_spec "*) ;; *)
+      bad "no negative control for $mc_spec: add a layer with expect fail:<the invariant-violation line> that runs modelcheck.sh on the same spec (a buggy config of it), so the model is shown able to fail" ;;
+    esac
+  done <<< "$mc_pass"
   [ "$layers" -gt 0 ] || { echo "ant gauntlet lint: FAILED (no layers in .ant/gauntlet.conf)"; return 1; }
   if [ "$problems" -eq 0 ]; then echo "ant gauntlet lint: OK ($layers layers)"; return 0; fi
   echo "ant gauntlet lint: FAILED ($problems problem(s) in $layers layers)"
@@ -181,7 +209,7 @@ suggest() {
         [ "$cond" = unsafe ] && note="   # unsafe code here: miri finds UB the tests cannot; nightly + slow, so tier 3"
         printf '%-20s | %s | pass | %s%s\n' "$eco$slug-$name" "$tier" "$cmd" "$note"
         local tool; tool="$(printf '%s' "$cmd" | sed 's/^cd [^&]*&& //' | awk '{print $1}')"
-        case "$tool" in npx) tool=node ;; ./*|vendor/bin/*|bin/*) tool="" ;; esac
+        case "$tool" in npx) tool=node ;; ./*|vendor/bin/*|bin/*|scripts/*) tool="" ;; esac
         if [ -n "$tool" ] && ! command -v "$tool" >/dev/null 2>&1; then
           case " $missing " in *" $tool "*) ;; *) missing="${missing:+$missing }$tool" ;; esac
         fi

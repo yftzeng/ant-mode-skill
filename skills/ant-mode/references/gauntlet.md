@@ -33,6 +33,7 @@ printed as such, never read as "not there".
 | Manual mutants are applied, run, undone, and proven run | `scripts/mutants.sh` |
 | A property layer says what it generated (`# property`: a `property: <name> examples=<n> [max_len=<m>] seed=<s>` line per property; none, `examples=0` or no seed fails) | `ant evidence` (Property runs) |
 | A scenario tagged `@property` maps to a property-based test, or carries `# no-property: <reason>` | `ant spec lint` |
+| A model-check layer states a state floor (`--min-states`) and has a negative control on the same spec; the spec states its abstraction | `ant gauntlet lint`; `scripts/modelcheck.sh` (TOO SMALL, BROKEN) |
 | Dev-tool versions are pinned | judgment: requirements-dev.txt, exact devDependencies, rust-toolchain.toml |
 | The assurance boundary is stated | judgment: coverage and mutation target the subject, not every script around it |
 
@@ -62,6 +63,9 @@ property-based library between its tag comment and the next, or a
 | Deps | pip-audit | `pip-audit` |
 | Unused deps | deptry | `deptry .` |
 | Fuzzing | atheris | coverage-guided, for parsers of untrusted bytes; see Fuzzing under Any ecosystem |
+| Model-based | hypothesis.stateful | a `RuleBasedStateMachine` drives the code and a dict model with the same commands, `@invariant()` compares them; see Formal verification |
+| API property testing | Schemathesis | `uvx schemathesis==4.26.2 run <base>/openapi.json --checks all --phases examples,coverage,fuzzing,stateful --max-examples 50 --seed <n> --exclude-method DELETE`, where a FastAPI app or an OpenAPI file exists; see API property testing under Any ecosystem |
+| Bounded verification | CrossHair | `crosshair check --analysis_kind=PEP316,icontract,deal <module>` on contracts; symbolic, bounded by `--per_condition_timeout`: a clean run is "no counterexample found in the time", not a proof |
 
 ## JavaScript
 
@@ -78,6 +82,9 @@ TypeScript included.
 | Property-based | fast-check | `fc.assert(fc.property(...))` |
 | Deps | npm audit | `npm audit --audit-level=high` |
 | Unused deps + exports | knip | `npx knip` |
+| Model-based | fast-check | `fc.assert(fc.property(fc.commands([...]), cmds => fc.modelRun(setup, cmds)))`; `fc.asyncModelRun` for async code |
+| UI properties | Bombadil | `npx @antithesishq/bombadil@0.7.10 browser test --headless --time-limit=5m --specification <spec.ts> <disposable url>`: autonomous exploration of the live UI against temporal properties; exit 2 = a property violated. Only where the project depends on it; see Bombadil under Formal verification |
+| Verification | none: no CI-grade verifier | exhaustiveness through a `never` check in a `switch` default is already enforced by the tsc layer; Zod is runtime validation, not verification. Not layers: Gillian-JS (academic) |
 
 ## Go
 
@@ -90,9 +97,12 @@ TypeScript included.
 | Coverage | built-in | `go test -coverprofile=c.out ./...`; no built-in threshold: gate `go tool cover -func=c.out` with a script that fails under `<n>` |
 | Mutation | none mature | `scripts/mutants.sh` |
 | Property-based | rapid / testing/quick | `rapid.Check(t, ...)` |
+| Model-based | rapid | a state machine: `t.Repeat(map[string]func(*rapid.T){...})` with one action per command and a `""` check against the model |
 | Deps | govulncheck | `govulncheck ./...` |
 | Unused deps | go mod tidy | `go mod tidy -diff` (Go 1.23+): non-zero when go.mod or go.sum would change |
-| Fuzzing | built-in | `go test -run=^$ -fuzz=FuzzX -fuzztime=60s ./pkg`; see Fuzzing under Any ecosystem |
+| Fuzzing | built-in | `go test -run=^$ -fuzz=FuzzX -fuzztime=60s -race ./pkg`; races are caught by `-race`, not by fuzzing, so pair them; see Fuzzing under Any ecosystem |
+| Bounded verification | none mature | no CBMC/Kani counterpart for Go; use model checking on the design and model-based tests on the code |
+| Proofs | Gobra | `gobra --recursive --projectRoot .`, only where the code already carries Gobra contracts (`//@ requires`); it needs hand-written contracts and does not cover all of Go (ETH Zurich, Viper; used for the verified SCION router) |
 
 ## Rust
 
@@ -108,6 +118,8 @@ TypeScript included.
 | Deps | cargo-deny | `cargo deny check advisories`: the RustSec database, as `cargo audit` reads |
 | Licenses, bans, sources | cargo-deny | `cargo deny check licenses bans sources`, only where `deny.toml` exists: it states the allowed licenses, banned or duplicate crates and allowed git sources |
 | Memory, FFI | AddressSanitizer | `RUSTFLAGS=-Zsanitizer=address cargo +nightly test --target <host>`, only where the crate has `extern "C"` |
+| Model-based | proptest-state-machine | `ReferenceStateMachine` (the model) + `StateMachineTest` (the code), `prop_state_machine!` |
+| Bounded verification | Kani | `cargo kani`, only where the crate has `#[kani::proof]` harnesses; bit-precise over all inputs up to the loop bound, and `#[kani::unwind(n)]` with its unwinding check keeps the bound honest |
 
 **miri** interprets the test suite and stops at undefined behaviour: out-of-bounds or dangling pointers, use after free, invalid values, data races, Stacked/Tree Borrows violations. Plain tests miss these because UB often "works". Use it on any crate with `unsafe`, including `unsafe` inside a dependency the change calls. `ant gauntlet suggest` proposes it only where the crate's own sources contain `unsafe`.
 
@@ -145,6 +157,7 @@ suite and is green by construction.
 | Mutation | Mull | `mull-runner` on a build compiled with its plugin; or `scripts/mutants.sh` |
 | Fuzzing | libFuzzer / AFL++ | `-fsanitize=fuzzer,address`; see Fuzzing under Any ecosystem |
 | Property-based | RapidCheck | C++ only |
+| Bounded verification | CBMC / ESBMC | `cbmc <harness.c> --function <harness> --unwind <n> --unwinding-assertions --bounds-check --pointer-check --signed-overflow-check`, where harnesses use `__CPROVER_assume`; without `--unwinding-assertions` a loop deeper than the bound is silently cut and the run is green |
 | API / ABI | libabigail | `abidiff old.so new.so` when the library is shipped |
 | Deps | OSV-Scanner | `osv-scanner scan source -r .` reads conan / vcpkg lockfiles; with no lockfile it has nothing to check, so take it only where one exists |
 
@@ -202,6 +215,8 @@ Laravel and Symfony included: their checks run only in their apps (`artisan`, `b
 | Coverage | JaCoCo | `jacoco:check` with a rule (`./mvnw verify`) / `jacocoTestCoverageVerification` |
 | Mutation | PIT | `./mvnw test-compile org.pitest:pitest-maven:mutationCoverage` / `./gradlew pitest` |
 | Property-based | jqwik | `@Property` |
+| Model-based | jqwik | stateful: `ActionChain` / `Action` per command against a model, `@Property` over `ActionChainArbitrary` |
+| Bounded verification | JBMC | `jbmc <Class.method> --classpath <classes> --unwind <n> --unwinding-assertions`, with `org.cprover.CProver` nondet inputs |
 | Static analysis | Error Prone / SpotBugs | compiler plugin / `spotbugs:check` |
 | Deps | OWASP dependency-check | `./mvnw org.owasp:dependency-check-maven:check -DfailBuildOnCVSS=7` |
 | Unused deps | maven-dependency-plugin | `./mvnw dependency:analyze -DfailOnWarning=true` |
@@ -244,6 +259,50 @@ Emacs Lisp.
 | Coverage | testcover / undercover.el | instrument changed files under ERT |
 | Mutation | manual | `scripts/mutants.sh` |
 
+## TLA+
+
+Model checking a design. Read Formal verification below first.
+
+| Layer | Tool | Command |
+|---|---|---|
+| Model check | TLC | `scripts/modelcheck.sh --min-states <n> [--config X.cfg] spec.tla`: TLC 2.19 (tla2tools 1.7.4, sha256-pinned) in a digest-pinned eclipse-temurin container, no host Java |
+| Negative control | TLC | the same spec under a buggy config: `expect fail:Invariant <Name> is violated` |
+| Bounded, symbolic | Apalache | `apalache-mc check --inv=<Inv> --length=<k> spec.tla` where state spaces are too big to enumerate; it needs type annotations |
+
+## Quint
+
+| Layer | Tool | Command |
+|---|---|---|
+| Simulation | quint | `npx @informalsystems/quint run --invariant=<Inv> --max-samples=10000 spec.qnt`: random traces, not exhaustive |
+| Model check | quint + Apalache | `quint verify --invariant=<Inv> spec.qnt`, bounded and exhaustive to its length; Apalache needs a JVM, so run it in a container |
+
+## Lean
+
+| Layer | Tool | Command |
+|---|---|---|
+| Proofs | Lean 4 + Lake | `lake build`; a `sorry` compiles with a warning, so fail on it: `! grep -rn sorry --include=*.lean .` as its own layer |
+
+## Dafny
+
+| Layer | Tool | Command |
+|---|---|---|
+| Proofs | Dafny | `dafny verify *.dfy`; an `assume` or `{:axiom}` is an unproved premise, so list each one |
+
+## OpenAPI
+
+| Layer | Tool | Command |
+|---|---|---|
+| API property testing | Schemathesis | `uvx schemathesis==4.26.2 run openapi.yaml --url <disposable stack> --checks all --phases examples,coverage,fuzzing,stateful --max-examples 50 --seed <n> --exclude-method DELETE`; report operations and examples run, and the seed |
+
+## History checking
+
+| Layer | Tool | Command |
+|---|---|---|
+| Isolation anomalies | Elle (elle-cli 0.1.11) | `java -jar elle-cli-0.1.11-standalone.jar --model rw-register --anomalies G0,G1c,G-single,G2 run.history.edn`, in the pinned JRE container |
+| Linearizability | Porcupine | `porcupine.CheckOperations(model, history)` in a Go test, run with `-race` |
+
+A history checker is only as good as its history: record operations from the real code against the real database, with concurrency high enough to overlap, and report the operation count and the overlap. Negative control: the history from a build without the lock must show the anomaly.
+
 ## Any ecosystem
 
 These are extended layers. Pick them per task from the Tier 3 failure model, or when the domain plainly calls for one.
@@ -257,14 +316,64 @@ These are extended layers. Pick them per task from the Tier 3 failure model, or 
 | Suite health | pytest-randomly / `vitest --sequence.shuffle` / `go test -shuffle=on` | random order; repeat suspected flakes |
 | API compatibility | griffe / api-extractor / apidiff / cargo-semver-checks | a public API is touched |
 | Concurrency | `go test -race` / ThreadSanitizer / loom / miri / stress + rerun | Tier 3, when the failure model names races |
+| History checking | Porcupine (Go, MIT) / Elle (Clojure, EPL-2.0) | Tier 3-4, concurrency through a database: record a concurrent history (call, return, result per operation) from the real code and DB, then check it. Porcupine: single-object linearizability. Elle: transactional anomalies (G0, G1, G2, lost update, read skew) against the isolation level claimed. Elle needs a JVM (elle-cli in a container) and grows with history length; offered only where a history file (`*.history.edn`) or the porcupine import exists. See History checking |
+| API property testing | Schemathesis / RESTler | Tier 3-4, an HTTP API with a schema: generated requests from OpenAPI find 5xx, schema non-conformance and broken stateful links. RESTler (microsoft/restler-fuzzer) is the alternative for deep request sequences. **Disposable stack and tenant only**; exclude destructive operations (`--exclude-method DELETE`) unless the DB is disposable |
+| Fault injection | Toxiproxy (Shopify, MIT) | when the failure model names network or dependency failure: a proxy in front of the DB, broker or upstream adds latency, resets, bandwidth limits and timeouts while the tests run. No suggest row: it has no artefact to gate on until the project wires one, and then the project's own target is the command |
 | Performance | pytest-benchmark / hyperfine / criterion | only when the spec states a budget |
-| UI | axe-core / Playwright screenshots / Lighthouse | user-facing UI changed |
+| UI | axe-core / Playwright screenshots / Lighthouse; Bombadil for properties over the live UI | user-facing UI changed; Bombadil when a UI rule is a property of every trace (see Bombadil) |
 | Version matrix | tox / nox / CI matrix | the project claims several versions |
 | Unused deps | deptry / knip / `go mod tidy -diff` / cargo-machete / `dependency:analyze` / composer-unused | the manifest changed. Each guesses from imports, so macros, plugins and renamed packages give false positives: allow-list them in the tool's config, never `\|\| true` |
 | Fuzzing | cargo-fuzz / `go test -fuzz` / atheris / Jazzer / libFuzzer / AFL++ | Tier 3, for code that parses untrusted input (protocols, file formats, pre-auth requests). A green run says only "nothing found in this time with this corpus": EVIDENCE states both, and a crash input becomes a regression test |
 | Observability | assert critical paths emit logs or metrics | the failure model includes "fails silently" |
+| Model checking | TLA+ (TLC, Apalache) / Quint / Alloy | Tier 3-4, when the failure model names a race, lock order, a state machine or a money/authz invariant: see Formal verification |
+| Model-based testing | hypothesis.stateful / fast-check / rapid / proptest-state-machine / jqwik | the code against an executable model, through random command sequences: see Formal verification |
+| Proofs | Lean 4 / Dafny / Verus / Coq | only where the repo already has proofs: they verify their own artefacts, not the Python/TS beside them |
 
 A new dependency is a SPEC matter first: give it a one-line reason in the setup plan. EVIDENCE shows the manifest diff.
+
+## Formal verification
+
+**When.** Tier 3-4, when the failure model names concurrency (a race, check-then-act, lock order), a state machine (illegal or unreachable states), or a money or authz invariant. Tests reach an interleaving by luck; a model checker enumerates them. Not for a pure function an example or property test already pins.
+
+| Kind | What it checks | Tools | Enforced by |
+|---|---|---|---|
+| Model checking | a **design**: every interleaving of a small model | TLA+/PlusCal with TLC or Apalache, Quint, Alloy | `scripts/modelcheck.sh` + `ant gauntlet lint` (TLC); judgment for the rest |
+| Model-based testing | the **code** against an executable model, through random command sequences | Python hypothesis `RuleBasedStateMachine`; JS/TS fast-check `fc.commands` + `fc.modelRun` / `fc.asyncModelRun`; Go rapid state machine (`t.Repeat`); Rust proptest-state-machine; Java jqwik actions | judgment: a mutant (below) |
+| Bounded code verification | the code, over all inputs up to a bound | Rust Kani, C CBMC / ESBMC, Java JBMC, Python CrossHair (contracts; symbolic, time-bounded) | the tool's exit status; judgment for the bound |
+| Proofs | their own artefacts, completely | Lean 4, Dafny, Verus, Coq, Go Gobra | the tool, **only where the repo already has them** |
+
+Model-based testing is the bridge: TLA+ says the design is right, the stateful test says the code behaves like the design's model. It is the cheapest of the four for a repo whose tests already run.
+
+**A green that never looked.** A model can abstract the bug away (atomic transactions hide a READ COMMITTED snapshot race), explore three states, or describe code that has since changed. Three rules, each enforced where it can be:
+
+1. **A state count with a floor.** The layer reports distinct states and fails under `--min-states <n>` (`TOO SMALL`); `ant gauntlet lint` refuses a model-check layer without one. A model-based test reports its number of command sequences and their maximum length.
+2. **A negative control.** A known-bad variant must fail for its reason: the same spec under a buggy config, `expect fail:Invariant <Name> is violated`. Keep the bug behind a CONSTANT in the one module: a mutant kept as a second copy drifts from the model it is meant to break. `ant gauntlet lint` refuses a passing model-check layer without a control on the same spec, and a control ERE that would also match `BROKEN`. For model-based tests: a mutant of the implementation (the language's mutation tool or `scripts/mutants.sh`) must be caught.
+3. **A stated abstraction.** The spec's header says what the model assumes: isolation level, what is one atomic step, fairness, what is not modelled. `scripts/modelcheck.sh` refuses a spec without an `Abstraction:` line (`BROKEN`). Whether the abstraction is faithful is judgment, and the reviewer's first question.
+
+`modelcheck.sh` tells five outcomes apart, last line first: `PASS` (0), `VIOLATION` / `DEADLOCK` / `TOO SMALL` (1), `BROKEN` (2: TLC did not finish, no state count, wrong jar, no docker, no abstraction). A broken check is never a violation, so a control whose spec stopped parsing fails "for another reason". `--config` defaults to the spec's name with `.cfg` beside it (TLC's own rule); `--log <file> --rc <n>` reads TLC output already captured, which is how the parser tests run without Java. TLC runs in a container, no Java on the host: the image is pinned by digest and `tla2tools.jar` by version and sha256, fetched once into `${ANT_TLA_CACHE:-~/.cache/ant-mode}`; `ANT_TLA_JAR` names a jar already here (still checked against the sha256) and `ANT_TLC_IMAGE` replaces the image.
+
+**Cost.** Writing the first model of a protocol: an hour to a day. TLC on a 2-3 process model: seconds; each added process or value multiplies the states. Kani / CBMC: minutes per harness, more as the bound grows. Proofs: days, and only where someone maintains them. Run them at tier 3-4, not on every commit.
+
+**Cannot.** A model checker checks the model, not the code; it says nothing beyond its constants (3 processes, not 4) or its stated isolation level. Bounded tools say nothing past the bound. A proof covers its artefact, not the Python or TypeScript that calls it. None of them replaces the tests; liveness needs fairness assumptions that are themselves premises.
+
+**Spec-code drift.** A model describes the code on the day it was written. Keep the link one of two ways:
+- **Shared names, checked by a guard**: the states, actions and constants of the spec are the names of the code's enum, functions and settings, and a guard greps both and fails on a name present in one only.
+- **Trace validation**: the test suite (or production) logs each step as a state of the spec, and TLC or Quint checks the log is a behaviour the spec allows (as done for CometBFT and etcd raft). A run the spec forbids is code that drifted, or a model that was wrong. Judgment until wired.
+
+**Property runs.** A property layer, model-based tests included, is marked `# property` and reports its examples, maximum sequence length and seed (see Property runs in EVIDENCE above).
+
+### Bombadil
+
+Property-based testing for web and terminal UIs (antithesishq/bombadil, MIT, Rust, 0.7.10): it explores the live UI by generating actions itself, and checks properties written in TypeScript as temporal formulas over the trace of states.
+
+- **Temporal properties over traces**: `always(...)` (an invariant of every state), `eventually(...)` within N steps ("the error eventually disappears"), sliding windows, state machines. This is the shape most UI rules have: they are about sequences, not one render.
+- **Default properties** come free: no uncaught exception, no 5xx, no console error. Re-export them before writing any of your own.
+- **Shrinking with a recorded seed**: a violation is reduced to a short action sequence and replayed with `--reproduce`; record the output path and seed in EVIDENCE.
+- **Exploration coverage is the anti-vacuity number**: report the states and actions explored, and the properties' activations. A property never activated (its antecedent never true) checked nothing.
+- **Negative control**: a build with a known UI defect must end with exit 2.
+- **It clicks destructive actions.** Run it against a disposable stack and tenant, never a shared dev DB, and restrict its action generators away from delete, purge and anything that mails or bills.
+
+**Concepts, not layers.** Quickstrom (LTL specifications of web apps, Bombadil's predecessor) is where these ideas come from. Deterministic simulation (FoundationDB's simulator, Antithesis, and in Rust/tokio madsim and turmoil) runs a whole distributed system under one seeded scheduler so every interleaving and fault is replayable; it is an architecture the code must be built for, not a layer to add. A verified core compiled to WebAssembly behind a TypeScript app (Rust + Kani) is an architecture choice, not a gauntlet layer.
 
 ## Manual mutation: `scripts/mutants.sh`
 

@@ -15,6 +15,8 @@ python	layer	types	2	cd {dir} && mypy .
 python	layer	coverage	2	cd {dir} && pytest -q --cov=. --cov-branch --cov-fail-under=90
 python	layer	deps	2	cd {dir} && pip-audit
 python	layer	mutants	3	cd {dir} && mutmut run
+python	layer	crosshair	3	cd {dir} && crosshair check --analysis_kind=PEP316,icontract,deal --per_condition_timeout=10 <module or file>	grep:*.py:^(import|from) (icontract|deal)([ .]|$)|crosshair
+python	layer	schemathesis	3	uvx schemathesis==4.26.2 run <base url>/openapi.json --checks all --phases examples,coverage,fuzzing,stateful --max-examples 50 --seed <n> --exclude-method DELETE	grep:*.py:^(from fastapi import|import fastapi)
 javascript	marker	package.json
 javascript	layer	tests	1	cd {dir} && npx vitest run
 javascript	layer	types	1	cd {dir} && npx tsc --noEmit
@@ -24,12 +26,15 @@ javascript	layer	format	1	cd {dir} && npx biome ci .	file:biome.json*
 javascript	layer	coverage	2	cd {dir} && npx vitest run --coverage --coverage.thresholds.lines=90
 javascript	layer	deps	2	cd {dir} && npm audit --audit-level=high
 javascript	layer	mutants	3	cd {dir} && npx stryker run
+javascript	layer	bombadil	3	cd {dir} && npx @antithesishq/bombadil@0.7.10 browser test --headless --time-limit=5m --specification <spec.ts> --output-path .ant-bombadil <url of a disposable stack>	grep:*:@antithesishq/bombadil
 go	marker	go.mod
 go	layer	tests	1	cd {dir} && go test ./... -race
 go	layer	types	1	cd {dir} && go build ./...
 go	layer	lint	1	cd {dir} && go vet ./... && staticcheck ./...
 go	layer	format	1	cd {dir} && out="$(gofmt -l .)" && { [ -z "$out" ] || { echo "not gofmt-ed: $out"; exit 1; }; }
 go	layer	deps	2	cd {dir} && govulncheck ./...
+go	layer	gobra	3	cd {dir} && gobra --recursive --projectRoot .	grep:*.go://[ ]?@ (requires|ensures|invariant|preserves|pure|trusted)
+go	layer	porcupine	3	cd {dir} && go test -race -run Linearizab ./...	grep:*.go:github.com/anishathalye/porcupine
 rust	marker	Cargo.toml
 rust	layer	tests	1	cargo test --manifest-path {manifest}
 rust	layer	types	1	cargo check --manifest-path {manifest} --all-targets
@@ -40,6 +45,7 @@ rust	layer	licenses	2	cd {dir} && cargo deny check licenses bans sources	file:de
 rust	layer	mutants	3	cargo mutants --dir {dir}
 rust	layer	miri	3	cargo +nightly miri test --manifest-path {manifest}	unsafe
 rust	layer	asan	3	RUSTFLAGS=-Zsanitizer=address cargo +nightly test --manifest-path {manifest} --target "$(rustc -vV | sed -n 's/^host: //p')"	grep:*.rs:extern "C"
+rust	layer	kani	3	cd {dir} && cargo kani	grep:*.rs:kani::proof
 java	marker	pom.xml build.gradle build.gradle.kts
 java	layer	tests	1	cd {dir} && ./mvnw test	pom.xml
 java	layer	lint	1	cd {dir} && ./mvnw checkstyle:check spotless:check	pom.xml
@@ -47,6 +53,7 @@ java	layer	mutants	3	cd {dir} && ./mvnw test-compile org.pitest:pitest-maven:mut
 java	layer	tests	1	cd {dir} && ./gradlew test	build.gradle*
 java	layer	lint	1	cd {dir} && ./gradlew check spotlessCheck	build.gradle*
 java	layer	mutants	3	cd {dir} && ./gradlew pitest	build.gradle*
+java	layer	jbmc	3	jbmc <Class.method> --classpath <classes> --unwind <n> --unwinding-assertions	grep:*.java:org\.cprover
 scala	marker	build.sbt
 scala	layer	tests	1	cd {dir} && sbt test
 scala	layer	lint	1	cd {dir} && sbt scalafmtCheckAll "scalafixAll --check"
@@ -65,6 +72,7 @@ c	layer	lint	1	cppcheck --enable=warning,performance,portability --error-exitcod
 c	layer	format	1	cd {dir} && git ls-files -z -- '*.c' '*.h' '*.cc' '*.cpp' '*.hpp' | xargs -0 -r clang-format --dry-run --Werror	file:.clang-format
 c	layer	sanitize	2	rm -rf {dir}/build-asan && cmake -S {dir} -B {dir}/build-asan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS='-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer' -DCMAKE_CXX_FLAGS='-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer' -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined && cmake --build {dir}/build-asan && ctest --test-dir {dir}/build-asan --output-on-failure	CMakeLists.txt
 c	layer	sanitize	2	rm -rf {dir}/build-asan && meson setup {dir}/build-asan {dir} -Db_sanitize=address,undefined -Dc_args=-fno-sanitize-recover=all -Dcpp_args=-fno-sanitize-recover=all && meson test -C {dir}/build-asan	meson.build
+c	layer	cbmc	3	cbmc <harness.c> --function <harness> --unwind <n> --unwinding-assertions --bounds-check --pointer-check --signed-overflow-check	grep:*.c:__CPROVER
 ruby	marker	Gemfile
 ruby	layer	tests	1	cd {dir} && bundle exec rspec	file:.rspec
 ruby	layer	minitest	1	cd {dir} && bundle exec rake test	file:test/test_helper.rb
@@ -88,4 +96,19 @@ php	layer	deps	2	cd {dir} && composer validate --strict && composer audit
 php	layer	container	1	cd {dir} && php bin/console lint:container && php bin/console lint:yaml config	file:bin/console
 php	layer	rector	2	cd {dir} && vendor/bin/rector process --dry-run	file:rector.php
 php	layer	mutants	3	cd {dir} && vendor/bin/infection --min-msi=80 --threads=max	file:infection.json*
+# Formal verification (references/gauntlet.md): a model-check layer needs --min-states and a
+# negative control on the same spec (`ant gauntlet lint`); the floor is a placeholder on purpose.
+tla	marker	*.tla
+tla	layer	tlc	3	scripts/modelcheck.sh --min-states <n> {manifest}	file:*.cfg
+quint	marker	*.qnt
+quint	layer	run	3	npx @informalsystems/quint run --invariant=<invariant> --max-samples=10000 {manifest}
+lean	marker	lakefile.lean lakefile.toml
+lean	layer	build	3	cd {dir} && lake build
+dafny	marker	*.dfy
+dafny	layer	verify	3	cd {dir} && dafny verify *.dfy
+openapi	marker	openapi.json openapi.yaml openapi.yml swagger.json swagger.yaml
+openapi	layer	schemathesis	3	uvx schemathesis==4.26.2 run {manifest} --url <base url of a disposable stack> --checks all --phases examples,coverage,fuzzing,stateful --max-examples 50 --seed <n> --exclude-method DELETE
+# elle-cli 0.1.11 (github.com/ligurio/elle-cli releases): put its standalone jar at <jar>; it runs in the same pinned JRE image as TLC.
+history	marker	*.history.edn
+history	layer	elle	3	docker run --rm --network none -v "$PWD:/w:ro" -w /w eclipse-temurin@sha256:18bb4a91a3dea3f03ee31d3755af34dfb40f904fc77ab56cdc2f092e32fff9c2 java -jar <jar>/elle-cli-0.1.11-standalone.jar --model rw-register --anomalies G0,G1c,G-single,G2 {manifest}
 any	layer	secrets	2	gitleaks detect --no-banner

@@ -1,0 +1,33 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 119 and seed 7603939110576762097 with 8 workers on 8 cores with 14059MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.0-1014-aws amd64, Eclipse Adoptium 21.0.13 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /spec/lease_rotation.tla
+Parsing file /tmp/Naturals.tla
+Parsing file /tmp/FiniteSets.tla
+Parsing file /tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module lease_rotation
+Starting... (2026-11-16 15:30:09)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-16 15:30:10.
+Error: Invariant AtMostOneHolder is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ expiring = {}
+/\ pendExp = (t1 :> {} @@ t2 :> {} @@ t3 :> {})
+/\ pc = (t1 :> "start" @@ t2 :> "start" @@ t3 :> "start")
+/\ lockHolder = "none"
+/\ created = {k0}
+
+State 2: <Insert line 60, col 14 to line 62, col 68 of module lease_rotation>
+/\ expiring = {}
+/\ pendExp = (t1 :> {} @@ t2 :> {} @@ t3 :> {})
+/\ pc = (t1 :> "start" @@ t2 :> "inserted" @@ t3 :> "start")
+/\ lockHolder = "none"
+/\ created = {k0}
+
+368 states generated, 131 distinct states found, 35 states left on queue.
+The depth of the complete state graph search is 8.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 6 and the 95th percentile is 4).
+Finished in 01s at (2026-11-16 15:30:10)

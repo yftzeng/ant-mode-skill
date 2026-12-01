@@ -1,0 +1,28 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 19 and seed -6589679996526513982 with 8 workers on 8 cores with 14059MB heap and 64MB offheap memory [pid: 1] (Linux 7.0.0-1014-aws amd64, Eclipse Adoptium 21.0.13 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /spec/lease_rotation.tla
+Parsing file /tmp/FiniteSets.tla
+Parsing file /tmp/Naturals.tla
+Parsing file /tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module lease_rotation
+Semantic errors:
+
+*** Errors: 2
+
+line 102, col 56 to line 102, col 57 of module lease_rotation
+
+Could not find declaration or definition of symbol '<='.
+
+
+line 102, col 24 to line 102, col 59 of module lease_rotation
+
+Couldn't resolve infix operator symbol `<='.
+
+
+
+Starting... (2026-11-16 15:29:56)
+Error: Parsing or semantic analysis failed.
+Finished in 00s at (2026-11-16 15:29:56)
