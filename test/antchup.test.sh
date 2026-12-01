@@ -200,7 +200,7 @@ check "a queue, an owner file or a ledger that is a link out of the repository i
   '! grep -q DUMMY "$T/out" && grep -q "^none   queue -- .ant/queue.md not read: a link" "$T/out" && grep -q "by: (owner file not read: a link" "$T/out" && grep -q "^none   hotfix -- the ledger .* not read: a link" "$T/out"'
 rm -f .ant/queue.md "$D/main-busy.d/owner" .ant/work/logs/hotfix.tsv; rmdir "$D/x.d"
 printf 'status_queue=%s\n' "$T/creds" > .ant/config
-check "a status_queue= outside the repository's checkouts is not read" '"$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^none   queue -- .* not read: a link, or outside" "$T/out"'
+check "a status_queue= outside the repository's checkouts is not read" '"$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^none   queue -- .* not read: a link, not a regular file, over its size cap, or outside" "$T/out"'
 rm .ant/config
 git worktree add -q "$T/wt" -b wtb 2>/dev/null
 printf 'status_claims=%s/*.d\n' "$R/$D" > "$T/wt/.ant-config.tmp"; mkdir -p "$T/wt/.ant" && mv "$T/wt/.ant-config.tmp" "$T/wt/.ant/config"
@@ -224,7 +224,7 @@ check "a status_queue= naming a file git tracks is read" '"$ANT" status > "$T/ou
 mkdir -p "$T/outdir" && printf 'abcdef1\t2026-11-30T09:00:00Z\tDUMMY-LEDGER\t\topen\n' > "$T/outdir/hotfix.tsv"
 ln -s "$T/outdir" .ant/lk; printf 'logs_dir=.ant/lk\n' > .ant/config
 check "a ledger reached through a linked parent directory out of the repository is not read" \
-  '"$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^none   hotfix -- the ledger .* not read: a link, or outside" "$T/out"'
+  '"$ANT" status > "$T/out" 2>&1 && ! grep -q DUMMY "$T/out" && grep -q "^none   hotfix -- the ledger .* not read: a link, not a regular file, over its size cap, or outside" "$T/out"'
 # A directory a key names, laid out as a bare repository with its own
 # core.fsmonitor: git is never started there (review B r4).
 mkdir -p tools/objects tools/refs/heads && printf 'ref: refs/heads/main\n' > tools/HEAD && : > tools/objects/.keep && : > tools/refs/heads/.keep

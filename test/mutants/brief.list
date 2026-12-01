@@ -9,14 +9,14 @@
 + :
 - [ -z "$(tail -c 1 "$own")" ] || echo
 + true || echo
-- if [ -f "$own" ] && [ ! -L "$own" ]; then echo "ant brief: OK
+- if [ "$own_ok" = 1 ]; then echo "ant brief: OK
 + if false; then echo "ant brief: OK
 - tier 3 = $(rv 3); tier 4 = $(rv 4)
 + tier 3 = $(rv 4); tier 4 = $(rv 3)
 - printf '%s' "${v:-defaults}"
 + printf '%s' "${v:-}"
 @@ libexec/ant-init.sh
-- if [ ! -e .ant/brief.md ] && [ ! -L .ant/brief.md ]; then
+- if [ ! -e .ant/brief.md ] && [ ! -L .ant/brief.md ] && repo_write_ok .ant/brief.md; then
 + if true; then
 - cat > .ant/brief.md <<'B'
 + cat > /dev/null <<'B'

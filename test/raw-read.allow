@@ -1,0 +1,41 @@
+# S-antchup-012: each read of a repository path in libexec/ and hooks/ that does not go through
+# lib.sh repo_file (or hotfix_ledger / logs_file on it), with its reason. test/raw-read.test.sh
+# fails on a read not listed here and on an entry that no longer matches one.
+# <file> TAB <the line, trimmed, or * for the whole file> TAB <reason>
+libexec/ant-change.sh	*	the change workflow on the working repository (.ant/work/<change>/base, approval it wrote); the next step, ant evidence, runs the repository's gate; residual raw reads -> P3 entry
+libexec/ant-evidence.sh	*	runs the repository's gauntlet layers and gate (its .ant/gauntlet.conf commands): in a clone those are its own programs, so a read here reaches nothing they could not; residual raw reads -> P3 entry
+libexec/ant-gauntlet.sh	*	"run" runs the repository's layers (its programs); "lint", the part ant doctor runs in any repository, reads .ant/gauntlet.conf through repo_file
+libexec/ant-metrics.sh	*	its own mktemp work files ($w) built from git; no repository file
+libexec/ant-nightly.sh	*	runs the repository's gate and fix agent from its config (its programs); the SessionStart hook reaches it only when .ant/config, read through repo_file, says nightly=on
+libexec/ant-post-deploy.sh	*	runs post_deploy= and deployed_sha_cmd= (the repository's commands); reads its own log
+libexec/ant-record.sh	*	the change workflow (lessons and glossary records the change edits) and its own mktemp files; residual raw reads -> P3 entry
+libexec/ant-review-budget.py	*	python: its own read() is the same rule (O_NOFOLLOW, S_ISREG, a byte cap, real directories inside the repository) -- the bash helper cannot be called from python
+libexec/ant-review.sh	*	awk program text and the change's own review files; part of the change workflow behind ant evidence; residual raw reads -> P3 entry
+libexec/ant-setup.sh	*	its own mktemp files ($TMP) and the user's answers; writes .ant/config with the user present
+libexec/ant-spec.sh	*	the change workflow (spec lint/find over the feature files under change); feeds ant evidence, which runs the repository's gate; residual raw reads -> P3 entry
+libexec/ant-upstream.sh	*	the ant-mode source tree's own UPSTREAM.tsv ($ANT_HOME, or ANT_UPSTREAM_ROOT in tests): never a user repository
+libexec/ant-usage.py	*	python: reads the user's own ~/.claude transcripts and its own state, opened O_NOFOLLOW
+libexec/ant-verdict.sh	*	the change workflow's own run records under .ant/work; residual raw reads -> P3 entry
+libexec/render_table.py	*	python: renders a JSON file ant backlog (trusted repositories only, S-backlog-012) wrote
+libexec/render_timeline.py	*	python: renders JSON files ant backlog (trusted repositories only, S-backlog-012) wrote
+libexec/ant-brief.sh	head -c 65536 "$own"   # a repo file, printed into every sub-agent: capped, never via a symlink	after repo_file_ok "$own" (own_ok): a regular file in this checkout, no link; head -c keeps the 64 KiB cap, cutting rather than refusing a long brief
+libexec/ant-brief.sh	[ -z "$(tail -c 1 "$own")" ] || echo	the same checked file (own_ok above); one byte
+libexec/ant-brief.sh	cat "$out"	$out is mktemp output this command wrote
+libexec/ant-brief.sh	lines="$(wc -l < "$out" | tr -d ' ')"	$out is mktemp output this command wrote
+libexec/ant-doctor.sh	elif ! cmp -s "$src" "scripts/$base"; then say_bad "drift: scripts/$base differs from the kit"	after repo_file_ok "scripts/$base" (krc 0): a regular file in this checkout, no link; cmp ends at its size
+libexec/ant-init.sh	elif cmp -s "$src" "$dst"; then	after repo_file_ok "$dst" (drc 0): a regular file in this checkout, no link
+libexec/ant-init.sh	elif ! grep -qE 'Part of the ant-mode kit|ant-mode:install-hook' "$dst"; then	after repo_file_ok "$dst" (drc 0): a regular file in this checkout, no link
+libexec/lib.sh	head -c "$max" "$f" 2>/dev/null | LC_ALL=C tr -d '\000'	repo_file itself: the read after its checks
+libexec/lib.sh	{ [ -f "$ROOT/$f" ] && grep -qE -- "$e" "$ROOT/$f" 2>/dev/null; } ||	floor_holds on the working copy: ant evidence and the commit gate decide a change's tier floor there, beside running its gate; push-scope passes revisions (git objects) and never reaches this line
+libexec/lib.sh	f="$(printf '%s\0' "${_ff[@]}" | grep -zE -m 1 -- "$ere" | tr -d '\0')"	reads a list on stdin; "$ere" is the pattern, not a file (the scanner's false alarm)
+libexec/lib.sh	is_feature() { [ -f "$1" ] && grep -q '^```gherkin' "$1"; }	spec lint / ant change over the feature files of the change workflow (behind ant evidence); residual -> P3 entry
+libexec/lib.sh	awk '/^## / { r = ($0 ~ /^## Revisions/); next } r && /^- / { print }' "$1"	feature_revisions: spec lint over the change's feature files (change workflow); residual -> P3 entry
+libexec/lib.sh	grep -q 'Part of the ant-mode kit' "$ROOT/$f" 2>/dev/null || echo "$f"	test_files, for ant evidence and spec lint (change workflow): one bit per tracked test file; residual -> P3 entry
+libexec/lib.sh	grep -E '^[[:space:]]*(#|//|--|;|\*|/\*)[[:space:]]*@[SN]-' "$1" 2>/dev/null |	test_tags, for ant evidence and spec lint (change workflow); residual -> P3 entry
+libexec/lib.sh	rec="$(cat "$1/base" 2>/dev/null)"	change_base: the base record ant change new wrote under .ant/work/<change> (change workflow, ant evidence); residual -> P3 entry
+libexec/lib.sh	dd bs=1 count=8192 < "$d/p" >&8 2>/dev/null 9<&- & hp=$!	bounded_first: "$d/p" is the FIFO it made in its own mktemp directory, read at most 8 KiB
+libexec/ant-doctor.sh	elif ! grep -qF "ant-mode:install-hook" "$hook"; then say_bad "$hook was not written by the kit"	after repo_file_ok "$hook" with the hooks directory git names as its root (hrc 0): a regular file, no link
+libexec/ant-hotfix.sh	tail -15 "$log" >&2	the gate log this command just wrote; ant hotfix clear runs the repository's full gate (its program) anyway
+libexec/ant-hotfix.sh	awk -F'\t' -v OFS='\t' -v s="$full" -v c="closed $head $(now)" \	reads the ledger text hotfix_ledger returned (<<<"$lt"), writes a mktemp file beside it (the scanner's false alarm on -v c=)
+libexec/lib.sh	awk 'function flush() { if (cur != "") { printf "%s\t%s\t%d\t%s\t%s\n", kind, cur, at, title, text } cur = ""; text = "" }	feature_scan: spec lint and ant evidence over the change's feature files (change workflow); residual -> P3 entry
+libexec/lib.sh	ANT_CONF_K="$1" ANT_CONF_V="$2" awk 'BEGIN { k = ENVIRON["ANT_CONF_K"]; v = ENVIRON["ANT_CONF_V"]; done = 0 }	conf_set: awk reads the config text repo_file returned; cat copies its own mktemp file ($t) into a .ant/config repo_write_ok allowed

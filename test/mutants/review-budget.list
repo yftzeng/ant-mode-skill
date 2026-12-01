@@ -70,8 +70,8 @@
 -   [ -z "$bst" ] || note=
 +   true || note=
 @@ hooks/stop-pending.sh
-- grep -qx 'review_stop_hook=on' "$top/.ant/config" 2>/dev/null || exit 0
-+ true || exit 0
+- repo_file .ant/config | grep -qx 'review_stop_hook=on' ) 2>/dev/null || exit 0
++ true ) 2>/dev/null || exit 0
 # Review C+D round 1 (N-review-budget-003, S-review-budget-001/002): a base that names no commit,
 # links and long files under .ant/work, the raise form, two "- rounds:" lines.
 @@ libexec/ant-review-budget.py

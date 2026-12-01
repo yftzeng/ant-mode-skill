@@ -16,15 +16,20 @@ _day() {  # <days from today, may be negative> -> YYYY-MM-DD (UTC)
 _epoch() {  # <YYYY-MM-DDTHH:MM:SSZ> -> seconds, or nothing
   date -u -d "$1" +%s 2>/dev/null || date -u -j -f "%Y-%m-%dT%H:%M:%SZ" "$1" +%s 2>/dev/null
 }
-_json() {  # <file> <field> -> the scalar, "null", or nothing when absent
-  sed -n "s/.*\"$2\": *\"\{0,1\}\([^\",}]*\)\"\{0,1\}[,}].*/\1/p" "$1" | head -1
+_json() {  # <text> <field> -> the scalar, "null", or nothing when absent
+  sed -n "s/.*\"$2\": *\"\{0,1\}\([^\",}]*\)\"\{0,1\}[,}].*/\1/p" <<<"$1" | head -1 | strip_unsafe
 }
 
 doctor_checks() {
   local f=.ant/checks.tsv n=0 bad_rows=0 kind trig anchor pat route line
-  local rows="" days=""
-  if [ ! -f "$f" ]; then
+  local rows="" days="" ct crc=0 at arc
+  # S-antchup-012: the declarations and each anchor through lib.sh repo_file --
+  # an anchor of /dev/zero, or a link to one, made doctor read forever.
+  ct="$(repo_file "$f")" || crc=$?
+  if [ "$crc" -eq 1 ]; then
     echo "  - no .ant/checks.tsv: no check declares when it runs or who hears it"
+  elif [ "$crc" -eq 2 ]; then
+    say_bad "$f $REPO_FILE_NOTREAD"
   else
     while IFS= read -r line || [ -n "$line" ]; do
       n=$((n + 1))
@@ -36,20 +41,25 @@ doctor_checks() {
       IFS="$US" read -r kind trig anchor pat route <<<"$(printf '%s' "$line" | tr '\t' "$US")"
       case "$trig" in
         commit|push|deploy) ;;
-        periodic:[0-9]*) days="${trig#periodic:}" ;;
+        # Digits only: the days reach shell arithmetic, where bash runs a
+        # command inside an array subscript (S-antchup-009, review E r1).
+        periodic:*) [[ "$trig" =~ ^periodic:[0-9]{1,5}$ ]] || { say_bad "$f:$n: trigger \"$trig\" is not commit, push, deploy or periodic:<days>"; bad_rows=1; continue; }
+          days="${trig#periodic:}" ;;
         *) say_bad "$f:$n: trigger \"$trig\" is not commit, push, deploy or periodic:<days>"; bad_rows=1; continue ;;
       esac
       case "$route" in
         gate|notify:?*) ;;
         *) say_bad "$kind on $trig: route \"$route\" reaches no gate and no person"; continue ;;
       esac
-      if [ ! -e "$anchor" ]; then say_bad "$kind on $trig: $anchor does not exist"; continue; fi
-      if ! grep -qF -- "$pat" "$anchor"; then say_bad "$kind on $trig: $anchor does not contain \"$pat\""; continue; fi
+      arc=0; at="$(repo_file "$anchor")" || arc=$?
+      if [ "$arc" -eq 1 ]; then say_bad "$kind on $trig: $anchor does not exist"; continue; fi
+      if [ "$arc" -eq 2 ]; then say_bad "$(strip_unsafe <<<"$kind on $trig: $anchor $REPO_FILE_NOTREAD")"; continue; fi
+      if ! grep -qF -- "$pat" <<<"$at"; then say_bad "$kind on $trig: $anchor does not contain \"$pat\""; continue; fi
       echo "  ✓ $kind on $trig -> $route ($anchor)"
       rows="$rows$kind $trig
 "
-    done < "$f"
-    if ! grep -qv '^\(#.*\)\{0,1\}$' "$f"; then
+    done <<<"$ct"
+    if ! grep -qv '^\(#.*\)\{0,1\}$' <<<"$ct"; then
       say_bad "$f has no rows -- an empty declaration is not \"nothing required\""
     elif [ "$bad_rows" -eq 0 ]; then
       _need() {  # <kind> <message> <trigger ERE>
@@ -72,7 +82,7 @@ doctor_checks() {
 }
 
 # Open hotfixes: a warning while young, a problem past hotfix_max_days. The
-# ledger is read as ant status reads it (lib.sh hotfix_ledger, S-antchup-011):
+# ledger is read through lib.sh hotfix_ledger (S-antchup-011, S-antchup-012):
 # one not read is a problem, since an open hotfix in it cannot be seen.
 _hotfixes() {
   local t hrc=0 sha started reason state ep age max
@@ -81,13 +91,17 @@ _hotfixes() {
     say_bad "$(strip_unsafe <<<"hotfix ledger $(logs_dir)/hotfix.tsv $HOTFIX_LEDGER_NOTREAD")"; return 0
   fi
   [ "$hrc" -eq 0 ] || return 0
-  max="$(conf hotfix_max_days)"; max="${max:-2}"
+  # Digits only (S-antchup-009): a repository's key reaches shell arithmetic,
+  # where bash runs a command inside an array subscript (review E r1).
+  max="$(conf hotfix_max_days)"
+  if [ -z "$max" ]; then max=2
+  elif ! [[ "$max" =~ ^[0-9]{1,4}$ ]]; then say_warn "hotfix_max_days= is not a whole number of days -- 2 is used"; max=2; fi
   while IFS="$US" read -r sha started reason _ state; do
     [ "$state" = open ] || continue
     sha="$(strip_unsafe <<<"$sha")" reason="$(strip_unsafe <<<"$reason")"  # repository text (review CD r2)
     ep="$(_epoch "$started")"
     age=$(( ( $(date +%s) - ${ep:-0} ) / 3600 ))
-    if [ "$age" -gt $(( max * 24 )) ]; then
+    if [ "$age" -gt $(( 10#$max * 24 )) ]; then
       say_bad "hotfix ${sha:0:7} open ${age}h: $reason -- older than $max days; pay it back: ant hotfix clear ${sha:0:7}"
     else
       say_warn "hotfix ${sha:0:7} open ${age}h: $reason -- ant hotfix clear ${sha:0:7} once the full gate can run"
@@ -97,31 +111,36 @@ _hotfixes() {
 
 # The lane an emergency deploy runs must still scan for secrets and check the deploy.
 _hotfix_lane() {
-  local lane scan ok=1
+  local lane scan ok=1 lt lrc=0
   lane="$(conf hotfix_lane)"
   if [ -z "$lane" ]; then echo "  - no hotfix_lane -- an emergency deploy has no declared lane"; return; fi
-  if [ ! -f "$lane" ]; then say_bad "hotfix_lane $lane does not exist"; return; fi
+  lt="$(repo_file "$lane")" || lrc=$?
+  if [ "$lrc" -eq 1 ]; then say_bad "hotfix_lane $lane does not exist"; return; fi
+  if [ "$lrc" -eq 2 ]; then say_bad "$(strip_unsafe <<<"hotfix_lane $lane $REPO_FILE_NOTREAD")"; return; fi
   scan="$(conf secret_scan)"
   if [ -z "$scan" ]; then say_bad "hotfix_lane $lane: no secret_scan= is set, so the lane cannot run one"; ok=0
-  elif ! grep -qF -- "$scan" "$lane"; then say_bad "hotfix_lane $lane does not run the secret scan ($scan)"; ok=0; fi
-  grep -qF "ant post-deploy" "$lane" || { say_bad "hotfix_lane $lane does not run ant post-deploy"; ok=0; }
+  elif ! grep -qF -- "$scan" <<<"$lt"; then say_bad "hotfix_lane $lane does not run the secret scan ($scan)"; ok=0; fi
+  grep -qF "ant post-deploy" <<<"$lt" || { say_bad "hotfix_lane $lane does not run ant post-deploy"; ok=0; }
   [ "$ok" -eq 1 ] && echo "  ✓ hotfix_lane $lane runs the secret scan and ant post-deploy"
 }
 
 _deps_proof() {  # <period in days>
-  local p d ran age blocking delivered mid channel
+  local p d ran age blocking delivered mid channel pt prc=0
   p="$(logs_dir)/deps-periodic.json"
-  if [ ! -f "$p" ]; then say_warn "no deps audit proof at $p -- the periodic audit has not run, or wrote elsewhere"; return; fi
+  # S-antchup-012: under logs_dir, read as the hotfix ledger is (lib.sh logs_file).
+  pt="$(logs_file deps-periodic.json 65536)" || prc=$?
+  if [ "$prc" -eq 1 ]; then say_warn "no deps audit proof at $p -- the periodic audit has not run, or wrote elsewhere"; return; fi
+  if [ "$prc" -eq 2 ]; then say_warn "$(strip_unsafe <<<"deps audit proof $p $REPO_FILE_NOTREAD")"; return; fi
   for d in ran_at blocking delivered_at message_id channel; do
-    [ -n "$(_json "$p" "$d")" ] || { say_warn "$p: no $d"; return; }
+    [ -n "$(_json "$pt" "$d")" ] || { say_warn "$p: no $d"; return; }
   done
-  ran="$(_epoch "$(_json "$p" ran_at)")"
+  ran="$(_epoch "$(_json "$pt" ran_at)")"
   [ -n "$ran" ] || { say_warn "$p: ran_at is not a UTC time (YYYY-MM-DDTHH:MM:SSZ)"; return; }
   age=$(( ($(date +%s) - ran) / 86400 ))
-  blocking="$(_json "$p" blocking)"; delivered="$(_json "$p" delivered_at)"
-  mid="$(_json "$p" message_id)"; channel="$(_json "$p" channel)"
+  blocking="$(_json "$pt" blocking)"; delivered="$(_json "$pt" delivered_at)"
+  mid="$(_json "$pt" message_id)"; channel="$(_json "$pt" channel)"
   local warned=0
-  if [ "$age" -gt $(( $1 * 2 )) ]; then say_warn "deps audit ${age}d ago: older than $(( $1 * 2 ))d (twice its period)"; warned=1; fi
+  if [ "$age" -gt $(( 10#$1 * 2 )) ]; then say_warn "deps audit ${age}d ago: older than $(( 10#$1 * 2 ))d (twice its period)"; warned=1; fi
   if [ "$delivered" = null ] || [ "$mid" = null ]; then say_warn "deps audit ${age}d ago: not delivered -- silence must mean it did not run"; warned=1; fi
   if [ "$blocking" != 0 ]; then say_warn "deps audit ${age}d ago: $blocking blocking"; warned=1; fi
   [ "$warned" -eq 0 ] && echo "  ✓ deps audit ${age}d ago, $blocking blocking, delivered via $channel"

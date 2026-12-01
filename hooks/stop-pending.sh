@@ -5,6 +5,8 @@
 # repository's .ant/config says review_stop_hook=on; without python3, outside
 # a repository, or with stop_hook_active it lets the stop through.
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-grep -qx 'review_stop_hook=on' "$top/.ant/config" 2>/dev/null || exit 0
+# Through lib.sh repo_file (S-antchup-012): a committed .ant/config linked to
+# /dev/zero made this hook read forever at every stop, in any repository.
+( cd "$top" && . "$(dirname "${BASH_SOURCE[0]}")/../libexec/lib.sh" 2>/dev/null && repo_file .ant/config | grep -qx 'review_stop_hook=on' ) 2>/dev/null || exit 0
 command -v python3 >/dev/null 2>&1 || exit 0
 exec python3 "$(dirname "${BASH_SOURCE[0]}")/../libexec/ant-review-budget.py" pending --hook

@@ -135,7 +135,7 @@ kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼
 - `ant usage report --attribute`：用量花在哪裡——依角色、依步驟、依呼叫時的 context 大小——重複載入的記憶檔、等待／輪詢的比例與壓縮次數；US$ 只來自你連同來源一起寫下的價格。
 - 外掛附帶 `ant-worker` 與 `ant-reviewer` 兩個 agent，在 300k 時壓縮（`autoCompactWindow`），以及 `references/orchestration.md`：每個階段一個全新的 agent 並留下狀態檔，絕不接續一個跑了好幾天的 agent；等待鎖或佇列就結束這次執行。
 - `ant doctor` 會指出內容只有 `@import` 的 `.claude/rules` 檔（路徑範圍的規則不會展開它們）。`lessons_loaded=index`：`ant record new lesson` 把全文寫進封存檔，載入的檔案只加一列索引。
-- 0.11.0 審查後的強化：審查預算、`ant pending` 與 Stop hook 只把 `.ant/work` 底下的檔案當成本儲存庫的一般檔案讀取（絕不經由連結、最多 1 MiB），並拒絕連結形式的 `.ant` 或 `.ant/work`；記錄的 base 只以 commit id 交給 git；預算追加只認 ant 寫出的格式，並在報告、commit（`Evidence-budget-raise`）與 `ant push-scope` 中列出；`modelcheck.sh` 拒絕 shell 無法比較的下限或狀態數；過了交接點後，唯一的一次等待必須是只由等待與檢查組成的呼叫；VERIFIED 的旅程必須引用自己旅程的 walk；`ant metrics` 只在你信任的儲存庫讀取 hotfix 紀錄；`ant doctor` 與 `ant init` 執行 kit 自己的 `probe.sh` 與 `install-hook.sh`，絕不執行儲存庫內的副本，doctor 只在你信任的儲存庫執行 `allow_list_cmd=`，`ant doctor` 與 `ant push-scope` 以 `ant status` 的方式讀取 hotfix 紀錄（一般檔案、絕不經由連結、最多 1 MiB）。
+- 0.11.0 審查後的強化：審查預算、`ant pending` 與 Stop hook 只把 `.ant/work` 底下的檔案當成本儲存庫的一般檔案讀取（絕不經由連結、最多 1 MiB），並拒絕連結形式的 `.ant` 或 `.ant/work`；記錄的 base 只以 commit id 交給 git；預算追加只認 ant 寫出的格式，並在報告、commit（`Evidence-budget-raise`）與 `ant push-scope` 中列出；`modelcheck.sh` 拒絕 shell 無法比較的下限或狀態數；過了交接點後，唯一的一次等待必須是只由等待與檢查組成的呼叫；VERIFIED 的旅程必須引用自己旅程的 walk；`ant metrics` 只在你信任的儲存庫讀取 hotfix 紀錄；`ant doctor` 與 `ant init` 執行 kit 自己的 `probe.sh` 與 `install-hook.sh`，絕不執行儲存庫內的副本，doctor 只在你信任的儲存庫執行 `allow_list_cmd=`，`ant doctor`、`init`、`status`、`push-scope`、`hotfix`、`brief` 與 session hook 讀取 clone 帶來的每個檔案都經由同一個讀取器（一般檔案、絕不經由連結、有大小上限、位於儲存庫內）；`ant init` 與 `ant hotfix start` 絕不經由連結寫入，git 追蹤的 hotfix 紀錄或 last-gate 紀錄不被當作本機的紀錄。
 
 ## 0.10.0 的變更
 

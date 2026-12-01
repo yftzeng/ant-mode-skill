@@ -32,8 +32,12 @@ if ! git rev-parse -q --verify "$up" >/dev/null; then
   else echo "ant push-scope: no upstream for this branch -- name one" >&2; exit 2; fi
 fi
 
-gate="" lg="$(logs_abs)/ant/last-gate"
-[ -f "$lg" ] && gate="$(sed -n 's/^commit //p' "$lg")"
+gate="" lg="$(logs_abs)/ant/last-gate" grc=0 lgt=""
+# S-antchup-011: a local record, read through lib.sh logs_file; one git tracks
+# came with history and names no gate of this machine's.
+if { [ -e "$lg" ] || [ -L "$lg" ]; } && git_tracks "$lg"; then grc=2; else lgt="$(logs_file ant/last-gate 4096)" || grc=$?; fi
+[ "$grc" -ne 0 ] || gate="$(sed -n 's/^commit //p' <<<"$lgt")"
+[ "$grc" -ne 2 ] || printf '  ! last-gate record %s %s\n' "${lg#"$ROOT"/}" "$REPO_FILE_NOTREAD (or tracked by git)" | strip_unsafe
 if [ -n "$gate" ] && ! git cat-file -e "$gate^{commit}" 2>/dev/null; then gate=""; fi
 [ -n "$gate" ] || echo "  (no record of a green gate in ${lg#"$ROOT"/} -- every commit is unchecked)"
 
@@ -98,7 +102,7 @@ while IFS= read -r c; do
 done < <(git rev-list --reverse "$up..HEAD")
 
 # Open hotfixes ride along with a push until a full gate pays them back. The
-# ledger is read as ant status reads it (lib.sh hotfix_ledger, S-antchup-011).
+# ledger is read through lib.sh hotfix_ledger (S-antchup-011, S-antchup-012).
 hl="$(logs_abs)/hotfix.tsv" hrc=0
 ht="$(hotfix_ledger)" || hrc=$?
 if [ "$hrc" -eq 2 ]; then

@@ -1,11 +1,11 @@
-# S-antchup-009..011 (ant011e-clone-exec): ant doctor and ant init run nothing a clone supplies; ant doctor and
-# ant push-scope read the hotfix ledger as ant status does. Each must make the suite red:
+# S-antchup-009..012 (ant011e-clone-exec): ant doctor and ant init run nothing a clone supplies; a file a clone
+# delivers is read through lib.sh repo_file (no link, a regular file, capped, inside the repository). Each must make the suite red:
 #   kit/scripts/mutants.sh -f test/mutants/clone-exec.list -- bash test/clone-exec.test.sh
 @@ libexec/ant-doctor.sh
 -   if probe_out="$(bash "$ANT_HOME/kit/scripts/probe.sh" 2>&1)"; then echo "  ✓ detach.sh works on this machine (the kit's own probe)"
 +   if probe_out="$(bash scripts/probe.sh 2>&1)"; then echo "  ✓ detach.sh works on this machine (the kit's own probe)"
 @@ libexec/ant-doctor.sh
--     { [ -e "scripts/$base" ] || [ -L "scripts/$base" ]; } && ! cmp -s "$ANT_HOME/kit/scripts/$base" "scripts/$base" &&
+-     repo_file_ok "scripts/$base" && ! cmp -s "$ANT_HOME/kit/scripts/$base" "scripts/$base" &&
 +     false && ! cmp -s "$ANT_HOME/kit/scripts/$base" "scripts/$base" &&
 @@ libexec/ant-checks.sh
 -   if ! repo_trusted; then
@@ -29,13 +29,16 @@
 -   [ -f "$f" ] && [ ! -L "$f" ] || return 2
 +   [ ! -L "$f" ] || return 2
 @@ libexec/lib.sh
--   case "$d/" in "$top"/*) ;; *) repo_trusted || return 2 ;; esac
-+   :
+-     case "$d/" in "${r%/}"/*) return 0 ;; esac
++     return 0
 @@ libexec/lib.sh
--   case "$d/" in "$top"/*) ;; *) repo_trusted || return 2 ;; esac
-+   case "$d/" in "$top"/*) ;; *) return 2 ;; esac
+-     *) repo_trusted || return 2; repo_file "$f" "${2:-}" "$d" ;;
++     *) repo_file "$f" "${2:-}" "$d" ;;
 @@ libexec/lib.sh
--   [ "$((n))" -le "$HOTFIX_LEDGER_MAX" ] || return 2
+-     *) repo_trusted || return 2; repo_file "$f" "${2:-}" "$d" ;;
++     *) return 2 ;;
+@@ libexec/lib.sh
+-   [ "$((n))" -le "$max" ] || return 2
 +   :
 @@ libexec/lib.sh
 -   t="$(hotfix_ledger)" || return 1
@@ -46,3 +49,84 @@
 @@ libexec/ant-push-scope.sh
 - ht="$(hotfix_ledger)" || hrc=$?
 + ht="$(cat "$hl" 2>/dev/null)" || hrc=$?
+# review E r1 (SE1-H1): a number doctor reads from the repository reaches arithmetic only as digits
+@@ libexec/ant-checks.sh
+-   elif ! [[ "$max" =~ ^[0-9]{1,4}$ ]]; then
++   elif false; then
+@@ libexec/ant-checks.sh
+- [[ "$trig" =~ ^periodic:[0-9]{1,5}$ ]] ||
++ true ||
+# review E r1 (OE1-M1) and coordinator 2026-12-01: a local record git tracks came with history
+@@ libexec/lib.sh
+-   { [ -e "$f" ] || [ -L "$f" ]; } && git_tracks "$f" && return 2
++   :
+@@ libexec/lib.sh
+-     git -C "$REPO_TOP" cat-file -e "HEAD:$rel" 2>/dev/null
++     false
+@@ libexec/ant-push-scope.sh
+- if { [ -e "$lg" ] || [ -L "$lg" ]; } && git_tracks "$lg"; then grc=2;
++ if false; then grc=2;
+# S-antchup-012 (coordinator 2026-12-01): every read of a repository path goes through lib.sh repo_file
+@@ libexec/lib.sh
+-   [ -r "$f" ] || return 2
++   :
+@@ libexec/ant-doctor.sh
+- vrc=0; have="$(repo_file .ant/kit-version 64)" || vrc=$?
++ vrc=0; have="$(cat .ant/kit-version)" || vrc=$?
+@@ libexec/ant-doctor.sh
+-   krc=0; repo_file_ok "scripts/$base" || krc=$?
++   krc=0
+@@ libexec/ant-doctor.sh
+- crc=0; repo_file_ok .ant/config || crc=$?
++ crc=0
+@@ libexec/lib.sh
+-   t="$(repo_file "$ROOT/.ant/config")" || return 0
++   t="$(cat "$ROOT/.ant/config" 2>/dev/null)" || return 0
+@@ libexec/ant-checks.sh
+-       arc=0; at="$(repo_file "$anchor")" || arc=$?
++       arc=0; at="$(cat -- "$anchor" 2>/dev/null)" || arc=$?
+@@ libexec/ant-checks.sh
+-   pt="$(logs_file deps-periodic.json 65536)" || prc=$?
++   pt="$(cat "$p" 2>/dev/null)" || prc=$?
+@@ libexec/ant-checks.sh
+-   lt="$(repo_file "$lane")" || lrc=$?
++   lt="$(cat -- "$lane" 2>/dev/null)" || lrc=$?
+@@ libexec/ant-checks.sh
+-   ct="$(repo_file "$f")" || crc=$?
++   ct="$(cat "$f" 2>/dev/null)" || crc=$?
+@@ libexec/ant-init.sh
+-   repo_file_ok "$dst" || drc=$?
++   [ -e "$dst" ] || drc=1
+@@ libexec/ant-init.sh
+- if repo_write_ok .ant/kit-version; then
++ if true; then
+@@ libexec/lib.sh
+-   [ ! -L "$f" ] || return 1
++   :
+@@ libexec/ant-hotfix.sh
+-     [ "$lrc" -ne 2 ] && ledger_writable || die "$(notread) -- nothing recorded"
++     true || die "$(notread) -- nothing recorded"
+@@ libexec/ant-hotfix.sh
+-     lt="$(hotfix_ledger)" || lrc=$?
++     lt="$(cat "$L")" || lrc=$?
+@@ libexec/ant-gauntlet.sh
+-   ctext="$(repo_file "$conf_file")" || crc=$?
++   ctext="$(cat "$conf_file")" || crc=$?
+@@ libexec/ant-status.sh
+- rfile() { repo_file "$1" "${2:-}" "${roots[@]}"; }
++ rfile() { cat "$1"; }
+@@ libexec/ant-brief.sh
+- own_ok=0; repo_file_ok "$own" && own_ok=1
++ own_ok=0; [ -f "$own" ] && own_ok=1
+@@ hooks/session-start.sh
+- repo_file .ant/kit-version 64 | head -1 )
++ cat .ant/kit-version | head -1 )
+@@ hooks/session-start.sh
+- [[ "$have" =~ ^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$ ]] || exit 0
++ true || exit 0
+@@ hooks/stop-pending.sh
+- repo_file .ant/config | grep -qx 'review_stop_hook=on' ) 2>/dev/null || exit 0
++ cat .ant/config | grep -qx 'review_stop_hook=on' ) 2>/dev/null || exit 0
+@@ libexec/lib.sh
+-   repo_write_ok "$f" && { c="$(repo_file "$f")" || crc=$?; } || crc=2
++   { c="$(cat "$f")" || crc=$?; }

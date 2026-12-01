@@ -4,8 +4,8 @@
 @@ libexec/ant-doctor.sh
 -     grep -qv '^[[:space:]]*@' <<<"$body" || echo
 +     true || echo
--     body="$(awk 'NR == 1 && /^---[[:space:]]*$/ { fm = 1; next } fm == 1 && /^---[[:space:]]*$/ { fm = 2; next } fm == 2' "$rf"
-+     body="$(awk 'NR == 1 && /^---[[:space:]]*$/ { fm = 1; next } fm == 1 && /^---[[:space:]]*$/ { fm = 2; next } fm != 1' "$rf"
+-     body="$(repo_file "$rf" | awk 'NR == 1 && /^---[[:space:]]*$/ { fm = 1; next } fm == 1 && /^---[[:space:]]*$/ { fm = 2; next } fm == 2'
++     body="$(repo_file "$rf" | awk 'NR == 1 && /^---[[:space:]]*$/ { fm = 1; next } fm == 1 && /^---[[:space:]]*$/ { fm = 2; next } fm != 1'
 @@ agents/ant-worker.md
 - autoCompactWindow: 300000
 + autoCompactWindow: 967000

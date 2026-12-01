@@ -12,7 +12,12 @@ cd "$ROOT" || exit 2
 problems=0
 say_bad() { echo "  ✗ $*"; problems=$((problems + 1)); }
 
-[ -f .ant/config ] && echo "  ✓ .ant/config" || say_bad ".ant/config is missing -- run: ant init"
+# S-antchup-012: every repository file doctor reads goes through lib.sh
+# repo_file -- doctor is run in any repository, a clone included.
+crc=0; repo_file_ok .ant/config || crc=$?
+if [ "$crc" -eq 0 ]; then echo "  ✓ .ant/config"
+elif [ "$crc" -eq 2 ]; then say_bad ".ant/config $REPO_FILE_NOTREAD -- its keys are not used"
+else say_bad ".ant/config is missing -- run: ant init"; fi
 
 gate="$(conf gate)"
 for src in "$ANT_HOME"/kit/scripts/*; do
@@ -22,18 +27,28 @@ for src in "$ANT_HOME"/kit/scripts/*; do
     precommit.sh|precommit.test.sh)
       [ -n "$gate" ] && [ "$gate" != "scripts/precommit.sh" ] && continue ;;
   esac
-  if [ ! -e "scripts/$base" ]; then say_bad "missing: scripts/$base"
+  krc=0; repo_file_ok "scripts/$base" || krc=$?
+  if [ "$krc" -eq 1 ]; then say_bad "missing: scripts/$base"
+  elif [ "$krc" -eq 2 ]; then say_bad "scripts/$base $REPO_FILE_NOTREAD -- not compared"
   elif ! cmp -s "$src" "scripts/$base"; then say_bad "drift: scripts/$base differs from the kit"
   fi
 done
 [ "$problems" -eq 0 ] && echo "  ✓ kit files match the plugin's"
 
-have="$(cat .ant/kit-version 2>/dev/null || echo none)"
 want="$(cat "$ANT_HOME/VERSION")"
-[ "$have" = "$want" ] && echo "  ✓ kit version $have" || say_bad "kit version $have, plugin $want -- run: ant init"
+vrc=0; have="$(repo_file .ant/kit-version 64)" || vrc=$?
+have="$(head -1 <<<"$have" | strip_unsafe)"
+if [ "$vrc" -eq 2 ]; then say_bad ".ant/kit-version $REPO_FILE_NOTREAD -- run: ant init"
+elif [ "$vrc" -eq 1 ]; then say_bad "kit version none, plugin $want -- run: ant init"
+elif [ "$have" = "$want" ]; then echo "  ✓ kit version $have"
+else say_bad "kit version $have, plugin $want -- run: ant init"; fi
 
-hook="$(git rev-parse --git-path hooks)/pre-commit"
-if [ ! -e "$hook" ]; then say_bad "no pre-commit hook -- run: scripts/install-hook.sh"
+hooks="$(git rev-parse --git-path hooks)"; hook="$hooks/pre-commit"
+# The hooks directory is git's (or the user's core.hooksPath); the hook in it
+# is read only as a regular file, never through a link.
+hrc=0; repo_file_ok "$hook" "$(real_dir "$hooks")" || hrc=$?
+if [ "$hrc" -eq 1 ]; then say_bad "no pre-commit hook -- run: ant init"
+elif [ "$hrc" -eq 2 ]; then say_bad "$(strip_unsafe <<<"$hook") $REPO_FILE_NOTREAD"
 elif ! grep -qF "ant-mode:install-hook" "$hook"; then say_bad "$hook was not written by the kit"
 elif [ ! -x "$hook" ]; then say_bad "$hook is not executable -- git skips it"
 else echo "  ✓ pre-commit hook"
@@ -83,7 +98,7 @@ if [ -f scripts/probe.sh ]; then
   else say_bad "detach.sh will not work here: $(sed -n 2p <<<"$probe_out")"
   fi
   for base in probe.sh detach.sh; do
-    { [ -e "scripts/$base" ] || [ -L "scripts/$base" ]; } && ! cmp -s "$ANT_HOME/kit/scripts/$base" "scripts/$base" &&
+    repo_file_ok "scripts/$base" && ! cmp -s "$ANT_HOME/kit/scripts/$base" "scripts/$base" &&
       echo "  - scripts/$base differs from the kit's and was not run: the kit's own probe answered for this machine"
   done
 fi
@@ -93,7 +108,7 @@ fi
 # lines. A notice, never a problem.
 if [ -d .claude/rules ]; then
   while IFS= read -r rf; do
-    body="$(awk 'NR == 1 && /^---[[:space:]]*$/ { fm = 1; next } fm == 1 && /^---[[:space:]]*$/ { fm = 2; next } fm == 2' "$rf" | grep -v '^[[:space:]]*$')"
+    body="$(repo_file "$rf" | awk 'NR == 1 && /^---[[:space:]]*$/ { fm = 1; next } fm == 1 && /^---[[:space:]]*$/ { fm = 2; next } fm == 2' | grep -v '^[[:space:]]*$')"
     # An empty body reaches grep as one empty line, which is not an @import: not named.
     grep -qv '^[[:space:]]*@' <<<"$body" || echo "  - $rf: its body is only @imports, which a path-scoped rule does not expand -- put the rules in the file itself" | strip_unsafe
   done < <(find .claude/rules -type f -name '*.md' 2>/dev/null | LC_ALL=C sort)

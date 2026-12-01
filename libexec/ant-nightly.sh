@@ -54,7 +54,7 @@ conf() {
 }
 conf_has() {
   if [ -n "$NSNAP_SET" ]; then grep -q "^$1=" <<<"$NSNAP"; return; fi
-  [ -f "$ROOT/.ant/config" ] && grep -q "^$1=" "$ROOT/.ant/config"
+  repo_file "$ROOT/.ant/config" | grep -q "^$1="
 }
 KEYS="nightly nightly_time nightly_layers nightly_notify nightly_notify_on nightly_fix nightly_fix_cap_tokens nightly_fix_cap_usd nightly_fix_timeout_min nightly_merge nightly_walk_max nightly_layer_timeout_min"
 CHANNELS="none session-start push slack telegram discord email other"

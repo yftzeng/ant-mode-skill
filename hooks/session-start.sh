@@ -21,11 +21,16 @@ if [ -f "$root/.ant/config" ]; then
 fi
 # S-nightly-004: the session-start channel of the optional nightly run -- one
 # line, only when nightly=on chose it and the latest night is not green.
-if [ -f "$root/.ant/config" ] && grep -q '^nightly=on' "$root/.ant/config" 2>/dev/null; then
+# S-antchup-012: the repository's files are read through lib.sh repo_file
+# (conf included) -- no link, a regular file, capped: this text goes into the
+# session's context in any repository, a clone included.
+if [ -f "$root/.ant/config" ] && ( cd "$root" && . "$HERE/libexec/lib.sh" 2>/dev/null && repo_file .ant/config | grep -q '^nightly=on' ) 2>/dev/null; then
   ( cd "$root" && bash "$HERE/libexec/ant-nightly.sh" line 2>/dev/null | head -1 | LC_ALL=C tr -d '[:cntrl:]' | cut -c1-300; echo ) 2>/dev/null | grep .
 fi
-have="$(cat "$root/.ant/kit-version" 2>/dev/null)" || exit 0
+# The vendored kit's version, only as a version: anything else says nothing.
+have="$( cd "$root" && . "$HERE/libexec/lib.sh" 2>/dev/null && repo_file .ant/kit-version 64 | head -1 )" 2>/dev/null || exit 0
+[[ "$have" =~ ^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$ ]] || exit 0
 want="$(cat "$HERE/VERSION" 2>/dev/null)"
-[ -n "$have" ] && [ "$have" != "$want" ] \
+[ "$have" != "$want" ] \
   && echo "This repo vendors ant kit $have; the plugin is $want -- run \`$HERE/bin/ant doctor\`, then \`ant init --force\` if you mean to upgrade."
 exit 0

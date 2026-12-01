@@ -121,8 +121,10 @@ set_roots() {
 }
 under() { local r; for r in "${roots[@]}"; do case "$1/" in "$r"/*) return 0 ;; esac; done; return 1; }
 safe_dir() { local d; d="$(real_dir "$1")" && under "$d"; }
-safe_file() { [ -f "$1" ] && [ ! -L "$1" ] && safe_dir "$(dirname "$1")"; }
-NOTREAD="not read: a link, or outside this repository's checkouts"
+# A file goes through lib.sh repo_file (S-antchup-012) with these roots: the
+# one reader, capped (a committed link to a special file read forever).
+rfile() { repo_file "$1" "${2:-}" "${roots[@]}"; }
+NOTREAD="not read: a link, not a regular file, over its size cap, or outside this repository's checkouts"
 
 # What git itself reports, and nothing of the repository's own: the one fact
 # printed where the repository is not trusted. rev-parse and symbolic-ref run
@@ -169,9 +171,9 @@ for pat in ${pats[@]+"${pats[@]}"}; do
     if ! safe_dir "$c"; then echo "none   claim $(printf '%s' "${c#"$ROOT"/}" | clean) -- $NOTREAD"; continue; fi
     nclaim=$((nclaim + 1))
     owner="(no owner file)"
-    if [ -e "$c/owner" ] || [ -L "$c/owner" ]; then
-      if safe_file "$c/owner"; then owner="$(head -1 "$c/owner" | clean)"; else owner="(owner file $NOTREAD)"; fi
-    fi
+    orc=0; ot="$(rfile "$c/owner" 4096)" || orc=$?
+    if [ "$orc" -eq 0 ]; then owner="$(head -1 <<<"$ot" | clean)"
+    elif [ "$orc" -eq 2 ]; then owner="(owner file $NOTREAD)"; fi
     echo "claim  $(printf '%s' "${c#"$ROOT"/}" | clean) held $(age $((now - $(mtime "$c")))) by: $owner"
   done < <(compgen -G "$pat" 2>/dev/null | sort)
 done
@@ -192,13 +194,13 @@ elif [ -d "$dd" ]; then
     if [ -f "$r" ]; then
       a=$((now - $(mtime "$r")))
       [ "$a" -le $((since * 3600)) ] || continue
-      echo "job    exited $(head -1 "$r" | clean 12) $n $(age "$a") ago"; nfin=$((nfin + 1)); njob=1
+      echo "job    exited $(rfile "$r" 4096 | head -1 | clean 12) $n $(age "$a") ago"; nfin=$((nfin + 1)); njob=1
     elif [ -f "$p" ]; then
-      pid="$(head -1 "$p" | tr -cd '0-9')"
+      pid="$(rfile "$p" 4096 | head -1 | tr -cd '0-9')"
       # 0 and 1 are no job's: kill -0 0 signals our own process group (review B r4).
       if [[ "$pid" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$pid" -gt 1 ] && kill -0 "$pid" 2>/dev/null; then
         last=""
-        [ -s "$l" ] && last="$(tail -c 4096 "$l" | tr '\r' '\n' | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^[[:space:]]*$' | tail -n 1 | clean 160)"
+        [ -s "$l" ] && repo_file_ok "$l" "${roots[@]}" && last="$(tail -c 4096 "$l" | tr '\r' '\n' | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^[[:space:]]*$' | tail -n 1 | clean 160)"
         echo "job    running $n $(age $((now - $(mtime "$p"))))${last:+ -- now: $last}"; nrun=$((nrun + 1)); njob=1
       else
         echo "job    died $n -- no exit status (killed?), log ${l#"$ROOT"/}"; ndied=$((ndied + 1)); njob=1
@@ -216,9 +218,10 @@ fi
 
 # ---- the queue
 q="$(conf status_queue)"; q="${q:-.ant/queue.md}"
-if { [ -e "$(abs "$q")" ] || [ -L "$(abs "$q")" ]; } && ! safe_file "$(abs "$q")"; then
+qrc=0; qt="$(rfile "$(abs "$q")")" || qrc=$?
+if [ "$qrc" -eq 2 ]; then
   echo "none   queue -- $(printf '%s' "$q" | clean) $NOTREAD"
-elif [ -f "$(abs "$q")" ]; then
+elif [ "$qrc" -eq 0 ]; then
   while IFS= read -r line; do
     line="$(printf '%s' "$line" | clean 300)"
     t="$(sed -E 's/^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+//' <<<"$line")"
@@ -228,7 +231,7 @@ elif [ -f "$(abs "$q")" ]; then
     if [ "$st" = open ] && grep -qiE 'waits?:[[:space:]]*[^[:space:]]' <<<"$t"; then st=waits; fi
     nq=$((nq + 1))
     echo "queue  $nq $st $t"
-  done < "$(abs "$q")"
+  done <<<"$qt"
   [ "$nq" -gt 0 ] || echo "none   queue -- $q is empty"
 else
   echo "none   queue -- no queue file ($q; status_queue= sets it)"
@@ -251,16 +254,17 @@ else
 fi
 
 # ---- what a person owes: an open hotfix, an approval
-hl="$(logs_abs)/hotfix.tsv"
-if { [ -e "$hl" ] || [ -L "$hl" ]; } && ! safe_file "$hl"; then
-  echo "none   hotfix -- the ledger $(printf '%s' "${hl#"$ROOT"/}" | clean) $NOTREAD"
-elif [ -f "$hl" ]; then
+hl="$(logs_abs)/hotfix.tsv" hrc=0
+if { [ -e "$hl" ] || [ -L "$hl" ]; } && git_tracks "$hl"; then hrc=2; else ht="$(rfile "$hl")" || hrc=$?; fi
+if [ "$hrc" -eq 2 ]; then
+  echo "none   hotfix -- the ledger $(printf '%s' "${hl#"$ROOT"/}" | clean) $NOTREAD (or tracked by git)"
+elif [ "$hrc" -eq 0 ]; then
   # awk splits on each tab: read with IFS=tab would merge the empty "skipped"
   # field of a row started with no --skipped, and lose its status. The unit
   # separator is not IFS whitespace, so read keeps empty fields.
   while IFS=$'\037' read -r sha t reason; do
     echo "hotfix $(printf '%s' "${sha:0:7}" | clean 7) open since $(printf '%s' "$t" | clean 25): $(printf '%s' "$reason" | clean)"
-  done < <(awk -F'\t' -v OFS='\037' '$5 == "open" { print $1, $2, $3 }' "$hl")
+  done < <(awk -F'\t' -v OFS='\037' '$5 == "open" { print $1, $2, $3 }' <<<"$ht")
 fi
 if [ "$(approval_mode)" = human ] && [ -d .ant/work ]; then
   for d in .ant/work/*/; do

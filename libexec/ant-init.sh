@@ -17,6 +17,9 @@ cd "$ROOT" || exit 2
 mkdir -p scripts .ant
 
 problems=0 copied=0 same=0
+# S-antchup-012: a path a clone commits is read through lib.sh repo_file and
+# written only where repo_write_ok holds -- never through a link.
+notw() { echo "  ✗ $(strip_unsafe <<<"$1") is a link, not a regular file, or outside this repository -- not written"; problems=$((problems + 1)); }
 # The repo's gate decides whether the kit's minimal gate is installed.
 gate="$(conf gate)"
 for src in "$ANT_HOME"/kit/scripts/*; do
@@ -27,9 +30,12 @@ for src in "$ANT_HOME"/kit/scripts/*; do
     precommit.sh|precommit.test.sh)
       [ -n "$gate" ] && [ "$gate" != "scripts/precommit.sh" ] && continue ;;
   esac
-  dst="scripts/$base"
-  if [ ! -e "$dst" ]; then
-    cp -p "$src" "$dst"; copied=$((copied + 1))
+  dst="scripts/$base" drc=0
+  repo_file_ok "$dst" || drc=$?
+  if [ "$drc" -eq 1 ]; then
+    if repo_write_ok "$dst"; then cp -p "$src" "$dst"; copied=$((copied + 1)); else notw "$dst"; fi
+  elif [ "$drc" -eq 2 ]; then
+    echo "  ✗ $dst $REPO_FILE_NOTREAD -- left as it is"; problems=$((problems + 1))
   elif cmp -s "$src" "$dst"; then
     same=$((same + 1))
   elif ! grep -qE 'Part of the ant-mode kit|ant-mode:install-hook' "$dst"; then
@@ -44,7 +50,10 @@ for src in "$ANT_HOME"/kit/scripts/*; do
   fi
 done
 
-if [ ! -f .ant/config ]; then
+crc=0; repo_file_ok .ant/config || crc=$?
+if [ "$crc" -eq 2 ]; then echo "  ✗ .ant/config $REPO_FILE_NOTREAD -- left as it is"; problems=$((problems + 1))
+elif [ "$crc" -eq 1 ] && ! repo_write_ok .ant/config; then notw .ant/config
+elif [ "$crc" -eq 1 ]; then
   cat > .ant/config <<'C'
 # ant-mode settings for this repo (key=value, first match wins).
 # gate: the one command whose last line is the verdict; scripts/commit.sh runs it.
@@ -90,7 +99,7 @@ glossary_row_max=400
 C
   echo "  + .ant/config"
 fi
-if [ ! -e .ant/brief.md ] && [ ! -L .ant/brief.md ]; then
+if [ ! -e .ant/brief.md ] && [ ! -L .ant/brief.md ] && repo_write_ok .ant/brief.md; then
   cat > .ant/brief.md <<'B'
 # What a fresh sub-agent must know about this repo
 # `ant brief` prints its generic part and then this file, verbatim.
@@ -101,11 +110,14 @@ if [ ! -e .ant/brief.md ] && [ ! -L .ant/brief.md ]; then
 B
   echo "  + .ant/brief.md -- what a fresh sub-agent must know here (ant brief)"
 fi
-if [ ! -f .ant/gauntlet.conf ]; then
+grc=0; repo_file_ok .ant/gauntlet.conf || grc=$?
+if [ "$grc" -eq 2 ]; then echo "  ✗ .ant/gauntlet.conf $REPO_FILE_NOTREAD -- left as it is"; problems=$((problems + 1))
+elif [ "$grc" -eq 1 ] && ! repo_write_ok .ant/gauntlet.conf; then notw .ant/gauntlet.conf
+elif [ "$grc" -eq 1 ]; then
   cp "$ANT_HOME/skills/ant-mode/templates/gauntlet.conf" .ant/gauntlet.conf
   echo "  + .ant/gauntlet.conf -- name this repo's layers in it"
 fi
-cp "$ANT_HOME/VERSION" .ant/kit-version
+if repo_write_ok .ant/kit-version; then cp "$ANT_HOME/VERSION" .ant/kit-version; else notw .ant/kit-version; fi
 # S-lessons-007: the lessons written before a lesson had to name its check,
 # listed once; the list only shrinks.
 unenf="$(conf lessons_unenforced)"; unenf="${unenf:-.ant/lessons-unenforced}"
@@ -117,7 +129,9 @@ fi
 # kit writes. It ignores itself, the way .pytest_cache does: the repo's own
 # .gitignore is never edited, and a repo's own logs/ is never hidden.
 mkdir -p .ant/work
-[ "$(cat .ant/work/.gitignore 2>/dev/null)" = "*" ] || { echo '*' > .ant/work/.gitignore; echo "  + .ant/work/ ignores itself"; }
+if [ "$(repo_file .ant/work/.gitignore 64)" != "*" ]; then
+  if repo_write_ok .ant/work/.gitignore; then echo '*' > .ant/work/.gitignore; echo "  + .ant/work/ ignores itself"; else notw .ant/work/.gitignore; fi
+fi
 
 # S-antchup-010: the kit's own installer, from the ant install this runs from,
 # installs the kit's own pre-commit.hook -- never the repository's

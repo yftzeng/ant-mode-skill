@@ -80,7 +80,10 @@ One line per change: its verdict, each layer's numbers, and any red with its exa
 ## Hand over
 When the usage guard says the context is past the hand-over point: \`$ANT_HOME/bin/ant brief --status > <scratchpad>/status-<task>.md\`, fill it in (goal, decisions, files touched, open items, the exact next step), then end your run and report its path. A wait or a lock that would keep you polling ends the run the same way.
 EOF
-if [ -f "$own" ] && [ ! -L "$own" ]; then
+# S-antchup-012: through lib.sh repo_file_ok -- no link, a regular file in
+# this checkout (a linked .ant put a file of the user's into every sub-agent).
+own_ok=0; repo_file_ok "$own" && own_ok=1
+if [ "$own_ok" = 1 ]; then
   echo
   echo "## This repo (.ant/brief.md)"
   head -c 65536 "$own"   # a repo file, printed into every sub-agent: capped, never via a symlink
@@ -90,5 +93,5 @@ fi
 } > "$out"
 cat "$out"
 lines="$(wc -l < "$out" | tr -d ' ')"
-if [ -f "$own" ] && [ ! -L "$own" ]; then echo "ant brief: OK ($lines lines, .ant/brief.md appended)"
+if [ "$own_ok" = 1 ]; then echo "ant brief: OK ($lines lines, .ant/brief.md appended)"
 else echo "ant brief: OK ($lines lines, no .ant/brief.md)"; fi

@@ -13,8 +13,8 @@
 - "${v:-.ant/work/logs}"
 + "${v:-logs}"
 @@ libexec/ant-init.sh
-- [ "$(cat .ant/work/.gitignore 2>/dev/null)" = "*" ] || {
-+ true || {
+- if [ "$(repo_file .ant/work/.gitignore 64)" != "*" ]; then
++ if false; then
 @@ libexec/ant-doctor.sh
 - if git check-ignore -q "$ld/x"; then
 + if true; then

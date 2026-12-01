@@ -8,9 +8,12 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   echo "ant: not inside a git repository" >&2; exit 2; }
 
 # One value from .ant/config (`key=value`, first match wins). Empty if absent.
+# Read through repo_file (S-antchup-012): a committed link to a file of the
+# user's, or to a special file, is no config.
 conf() {
-  [ -f "$ROOT/.ant/config" ] || return 0
-  sed -n "s/^$1=//p" "$ROOT/.ant/config" | head -1
+  local t
+  t="$(repo_file "$ROOT/.ant/config")" || return 0
+  sed -n "s/^$1=//p" <<<"$t" | head -1
 }
 # S-antchup-008 / S-backlog-012: whether the user trusts this repository, as
 # git's safe.directory does it. ant status, ant backlog and ant stale read a
@@ -152,7 +155,7 @@ skill_dir_ok() {  # <dir> <root>
   awk 'NR == 1 && $0 != "---" { exit 1 }
        NR > 1 && $0 == "---" { exit }
        NR > 1 && /^name:[[:space:]]*security-audit[[:space:]]*$/ { f = 1 }
-       END { exit !f }' "$1/SKILL.md"
+       END { exit !f }' <<<"$(repo_file "$1/SKILL.md" "" "$rr")"
 }
 security_skill_path() {
   local home="${HOME:-}" d f
@@ -291,27 +294,93 @@ red_covered() {  # <sha>
   done
   return 1
 }
-# S-antchup-011: the hotfix ledger, read as ant status reads it -- a regular
-# file (no link, FIFO, device or directory), at most 1 MiB, in a directory
-# that resolves inside this repository; in a repository the user trusted, also
-# wherever its logs_dir= puts it (the user's config). A clone's committed link
-# printed a file of the user's, and a link to a special file grew awk's buffer
-# without bound (review C+D). One reader for ant doctor, ant push-scope and
-# hotfix_open. Its text on stdout, NUL bytes dropped; rc 1 when there is none,
-# 2 when there is one and it is not read (HOTFIX_LEDGER_NOTREAD says why).
-HOTFIX_LEDGER_MAX=1048576
-# shellcheck disable=SC2034  # read by ant-push-scope.sh and ant-checks.sh
-HOTFIX_LEDGER_NOTREAD="not read: a link, not a regular file, over 1 MiB, or outside this repository in one you have not trusted"
-hotfix_ledger() {
-  local f d top n
-  f="$(logs_abs)/hotfix.tsv"
+# S-antchup-012: the one reader of a file a repository can deliver. Every read
+# of a repository path by a command that runs no program of the repository's
+# (ant doctor, init, status, push-scope, hotfix start|status, brief, the
+# session hooks) goes through it; test/raw-read.test.sh fails on a new raw read
+# and lists each exception with its reason. A regular file (no link, FIFO,
+# device or directory), at most REPO_FILE_MAX bytes (or the cap given), in a
+# directory that resolves inside this checkout or under one of the real
+# directories a caller adds (ant status: its other checkouts and DETACH_DIR;
+# a trusted repository: its own logs_dir=). A committed link printed a file of
+# the user's, put it into the session's context, or (to /dev/zero, a FIFO,
+# /dev/stdin) made a read endless (review C+D, E r1).
+REPO_FILE_MAX=1048576
+REPO_TOP="$(real_dir "$ROOT")"
+# shellcheck disable=SC2034  # read by the commands that name a file not read
+REPO_FILE_NOTREAD="not read: a link, not a regular file, over its size cap, or outside this repository"
+repo_file_ok() {  # <path> [<real dir>...] -> rc 0 may be read, 1 absent, 2 there and refused
+  local f="$1" d r
+  shift
   [ -e "$f" ] || [ -L "$f" ] || return 1
   [ -f "$f" ] && [ ! -L "$f" ] || return 2
-  d="$(real_dir "${f%/*}")" && top="$(real_dir "$ROOT")" || return 2
-  case "$d/" in "$top"/*) ;; *) repo_trusted || return 2 ;; esac
-  n="$(head -c $((HOTFIX_LEDGER_MAX + 1)) "$f" 2>/dev/null | wc -c)" || return 2
-  [ "$((n))" -le "$HOTFIX_LEDGER_MAX" ] || return 2
-  head -c "$HOTFIX_LEDGER_MAX" "$f" 2>/dev/null | LC_ALL=C tr -d '\000'
+  case "$f" in */*) d="${f%/*}"; d="${d:-/}" ;; *) d=. ;; esac
+  d="$(real_dir "$d")" || return 2
+  for r in "$REPO_TOP" "$@"; do
+    [ -n "$r" ] || continue
+    case "$d/" in "${r%/}"/*) return 0 ;; esac
+  done
+  return 2
+}
+repo_file() {  # <path> [<max bytes>] [<real dir>...] -> its text, NUL bytes dropped; rc 1 absent, 2 not read
+  local f="$1" max="${2:-$REPO_FILE_MAX}" n
+  shift; [ "$#" -eq 0 ] || shift
+  case "$f" in /*) ;; *) f="./$f" ;; esac  # a path that starts with "-" is no option
+  repo_file_ok "$f" "$@" || return $?
+  # Unreadable (mode 000) is "not read" here, never an empty file: [ -r ].
+  [ -r "$f" ] || return 2
+  n="$(head -c $((max + 1)) "$f" 2>/dev/null | wc -c)" || return 2
+  [ "$((n))" -le "$max" ] || return 2
+  head -c "$max" "$f" 2>/dev/null | LC_ALL=C tr -d '\000'
+}
+# Where ant init writes: never through a link (a committed .ant/kit-version
+# linked to a file of the user's was overwritten), never a special file, and
+# in a directory that resolves inside this checkout.
+repo_write_ok() {  # <path> -> rc 0 a write lands in this checkout
+  local f="$1" d
+  [ ! -L "$f" ] || return 1
+  [ ! -e "$f" ] || [ -f "$f" ] || return 1
+  case "$f" in */*) d="${f%/*}" ;; *) d=. ;; esac
+  d="$(real_dir "$d")" && [ -n "$REPO_TOP" ] || return 1
+  case "$d/" in "$REPO_TOP"/*) return 0 ;; esac
+  return 1
+}
+# A file under logs_dir: inside this checkout, or -- in a repository the user
+# trusted -- wherever its logs_dir= puts it (the user's config then).
+logs_file() {  # <name> [<max bytes>]
+  local f d
+  f="$(logs_abs)/$1"
+  [ -e "$f" ] || [ -L "$f" ] || return 1
+  d="$(real_dir "${f%/*}")" || return 2
+  case "$d/" in
+    "$REPO_TOP"/*) repo_file "$f" "${2:-}" ;;
+    *) repo_trusted || return 2; repo_file "$f" "${2:-}" "$d" ;;
+  esac
+}
+# S-antchup-011: the hotfix ledger and the last-gate record are local records
+# ant writes under an ignored directory. One git tracks came with history -- a
+# contributor's branch can name its own unreviewed commit an open hotfix, or
+# its own head the last green gate, and so pass push-scope (review E r1) -- and
+# is not read.
+git_tracks() {  # <path> -> rc 0 when git tracks it (index or HEAD)
+  local d rel
+  d="$(real_dir "${1%/*}")" || return 1
+  case "$d/" in "$REPO_TOP"/*) ;; *) return 1 ;; esac
+  rel="${d#"$REPO_TOP"}"; rel="${rel#/}"; rel="${rel:+$rel/}${1##*/}"
+  [ -n "$(git -C "$REPO_TOP" --literal-pathspecs ls-files -- "$rel" 2>/dev/null)" ] ||
+    git -C "$REPO_TOP" cat-file -e "HEAD:$rel" 2>/dev/null
+}
+# One reader for ant doctor, ant push-scope, ant hotfix and hotfix_open. Its
+# text on stdout; rc 1 when there is none, 2 when there is one and it is not
+# read (HOTFIX_LEDGER_NOTREAD says why).
+HOTFIX_LEDGER_MAX=1048576
+# shellcheck disable=SC2034  # read by ant-push-scope.sh, ant-checks.sh, ant-hotfix.sh
+HOTFIX_LEDGER_NOTREAD="not read: a link, not a regular file, over 1 MiB, tracked by git, or outside this repository in one you have not trusted"
+hotfix_ledger() {
+  local f
+  f="$(logs_abs)/hotfix.tsv"
+  { [ -e "$f" ] || [ -L "$f" ]; } && git_tracks "$f" && return 2
+  logs_file hotfix.tsv "$HOTFIX_LEDGER_MAX"
 }
 # Whether the hotfix ledger has an open, well-formed row for a commit. A
 # ledger not read (hotfix_ledger) exempts nothing.
@@ -391,7 +460,7 @@ tier_floor() {  # [rev...] -- files on stdin; revs: read content from those, not
   local w h b="" rw=0 rh=0 rb=0 fw=0 fh=0 fb=0 f
   _ff=()
   while IFS= read -r -d '' f; do _ff+=("$f"); done
-  w="$(floor_under "$(cat "$ROOT/.ant/config" 2>/dev/null)" "$@")" || rw=$?
+  w="$(floor_under "$(repo_file "$ROOT/.ant/config")" "$@")" || rw=$?
   h="$(floor_under "$(git -C "$ROOT" show HEAD:.ant/config 2>/dev/null)" "$@")" || rh=$?
   # On a branch (FLOOR_BASE_REV, S-evidence-030) the base's policy too: a WIP
   # commit that drops a key does not lift its floor (review A r1, opus L2).
@@ -426,17 +495,21 @@ gate_env_run() {  # <command...>
   done
   env -i "${a[@]}" "$@"
 }
-conf_has() { [ -f "$ROOT/.ant/config" ] && grep -q "^$1=" "$ROOT/.ant/config"; }
+conf_has() { repo_file "$ROOT/.ant/config" | grep -q "^$1="; }
 # Set a key, replacing its first line or appending one.
 conf_set() {  # <key> <value>
-  local f="$ROOT/.ant/config" t
-  mkdir -p "$ROOT/.ant"; [ -f "$f" ] || : > "$f"
+  local f="$ROOT/.ant/config" t c="" crc=0
+  mkdir -p "$ROOT/.ant"
+  # S-antchup-012: never written through a link, never read past repo_file.
+  repo_write_ok "$f" && { c="$(repo_file "$f")" || crc=$?; } || crc=2
+  [ "$crc" -ne 2 ] ||
+    { echo "ant: .ant/config is a link, not a regular file, over its size cap, or outside this repository -- not written" >&2; return 1; }
   t="$(mktemp)"
   # Through the environment, not -v: awk expands escapes in -v values, so a
   # literal "\n" read back from .ant/config became a new line (a new key).
   ANT_CONF_K="$1" ANT_CONF_V="$2" awk 'BEGIN { k = ENVIRON["ANT_CONF_K"]; v = ENVIRON["ANT_CONF_V"]; done = 0 }
     index($0, k "=") == 1 { if (!done) { print k "=" v; done = 1 }; next }
-    { print } END { if (!done) print k "=" v }' "$f" > "$t" && cat "$t" > "$f"
+    { print } END { if (!done) print k "=" v }' < <(printf '%s' "$c") > "$t" && cat "$t" > "$f"
   rm -f "$t"
 }
 

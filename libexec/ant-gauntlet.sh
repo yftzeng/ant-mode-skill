@@ -31,7 +31,11 @@ bad() { echo "  ✗ line $n, $l_name: $*"; problems=$((problems + 1)); }
 
 lint() {
   local conf_file="$ROOT/.ant/gauntlet.conf"
-  [ -f "$conf_file" ] || { echo "ant gauntlet lint: FAILED (no .ant/gauntlet.conf -- ant init writes one)"; return 1; }
+  local ctext crc=0
+  # S-antchup-012: ant doctor runs lint in any repository -- read through lib.sh repo_file.
+  ctext="$(repo_file "$conf_file")" || crc=$?
+  [ "$crc" -ne 1 ] || { echo "ant gauntlet lint: FAILED (no .ant/gauntlet.conf -- ant init writes one)"; return 1; }
+  [ "$crc" -ne 2 ] || { echo "ant gauntlet lint: FAILED (.ant/gauntlet.conf $REPO_FILE_NOTREAD)"; return 1; }
   local layers=0 seen=" " line l_tier l_expect l_cmd hit re err rc
   local mc_spec mc_pass="" mc_ctrl=" "
   while IFS= read -r line || [ -n "$line" ]; do
@@ -93,7 +97,7 @@ modelcheck: TOO SMALL (3 distinct states < floor 10)"; then
         esac
       fi
     fi
-  done < "$conf_file"
+  done <<<"$ctext"
   while IFS='|' read -r n l_name mc_spec; do
     [ -n "$n" ] || continue
     case "$mc_ctrl" in *" $mc_spec "*) ;; *)
