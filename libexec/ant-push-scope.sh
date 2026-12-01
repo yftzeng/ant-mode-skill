@@ -97,10 +97,14 @@ while IFS= read -r c; do
   fi
 done < <(git rev-list --reverse "$up..HEAD")
 
-# Open hotfixes ride along with a push until a full gate pays them back.
-hl="$(logs_abs)/hotfix.tsv"
-if [ -f "$hl" ]; then
-  awk -F'\t' '$5 == "open" { printf "  ! hotfix %s open since %s: %s\n", substr($1, 1, 7), $2, $3 }' "$hl" | strip_unsafe
+# Open hotfixes ride along with a push until a full gate pays them back. The
+# ledger is read as ant status reads it (lib.sh hotfix_ledger, S-antchup-011).
+hl="$(logs_abs)/hotfix.tsv" hrc=0
+ht="$(hotfix_ledger)" || hrc=$?
+if [ "$hrc" -eq 2 ]; then
+  printf '  ! hotfix ledger %s %s\n' "${hl#"$ROOT"/}" "$HOTFIX_LEDGER_NOTREAD" | strip_unsafe
+elif [ "$hrc" -eq 0 ]; then
+  awk -F'\t' '$5 == "open" { printf "  ! hotfix %s open since %s: %s\n", substr($1, 1, 7), $2, $3 }' <<<"$ht" | strip_unsafe
 fi
 [ "$unreviewed" -eq 0 ] || echo "  $unreviewed commit(s) carry a spec approved by no one -- read their spec diffs before pushing"
 [ "$overridden" -eq 0 ] || echo "  $overridden commit(s) carry a floor or tier override -- read each reason before pushing"

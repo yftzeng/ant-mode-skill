@@ -74,10 +74,18 @@ done
 . "$ANT_HOME/libexec/ant-checks.sh"
 doctor_checks
 
+# S-antchup-009: the machine question is answered by the kit's own probe, from
+# the ant install this runs from -- never by the repository's scripts/probe.sh,
+# which in a clone is the clone's program. A repository copy that differs is
+# named (the drift line above says so too), never run.
 if [ -f scripts/probe.sh ]; then
-  if bash scripts/probe.sh > /dev/null 2>&1; then echo "  ✓ detach.sh works on this machine"
-  else say_bad "detach.sh will not work here: $(bash scripts/probe.sh 2>&1 | sed -n 2p)"
+  if probe_out="$(bash "$ANT_HOME/kit/scripts/probe.sh" 2>&1)"; then echo "  ✓ detach.sh works on this machine (the kit's own probe)"
+  else say_bad "detach.sh will not work here: $(sed -n 2p <<<"$probe_out")"
   fi
+  for base in probe.sh detach.sh; do
+    { [ -e "scripts/$base" ] || [ -L "scripts/$base" ]; } && ! cmp -s "$ANT_HOME/kit/scripts/$base" "scripts/$base" &&
+      echo "  - scripts/$base differs from the kit's and was not run: the kit's own probe answered for this machine"
+  done
 fi
 
 # S-usage-guard-045: a path-scoped rules file loads its own text; an @import

@@ -291,11 +291,35 @@ red_covered() {  # <sha>
   done
   return 1
 }
-# Whether the hotfix ledger has an open, well-formed row for a commit.
+# S-antchup-011: the hotfix ledger, read as ant status reads it -- a regular
+# file (no link, FIFO, device or directory), at most 1 MiB, in a directory
+# that resolves inside this repository; in a repository the user trusted, also
+# wherever its logs_dir= puts it (the user's config). A clone's committed link
+# printed a file of the user's, and a link to a special file grew awk's buffer
+# without bound (review C+D). One reader for ant doctor, ant push-scope and
+# hotfix_open. Its text on stdout, NUL bytes dropped; rc 1 when there is none,
+# 2 when there is one and it is not read (HOTFIX_LEDGER_NOTREAD says why).
+HOTFIX_LEDGER_MAX=1048576
+# shellcheck disable=SC2034  # read by ant-push-scope.sh and ant-checks.sh
+HOTFIX_LEDGER_NOTREAD="not read: a link, not a regular file, over 1 MiB, or outside this repository in one you have not trusted"
+hotfix_ledger() {
+  local f d top n
+  f="$(logs_abs)/hotfix.tsv"
+  [ -e "$f" ] || [ -L "$f" ] || return 1
+  [ -f "$f" ] && [ ! -L "$f" ] || return 2
+  d="$(real_dir "${f%/*}")" && top="$(real_dir "$ROOT")" || return 2
+  case "$d/" in "$top"/*) ;; *) repo_trusted || return 2 ;; esac
+  n="$(head -c $((HOTFIX_LEDGER_MAX + 1)) "$f" 2>/dev/null | wc -c)" || return 2
+  [ "$((n))" -le "$HOTFIX_LEDGER_MAX" ] || return 2
+  head -c "$HOTFIX_LEDGER_MAX" "$f" 2>/dev/null | LC_ALL=C tr -d '\000'
+}
+# Whether the hotfix ledger has an open, well-formed row for a commit. A
+# ledger not read (hotfix_ledger) exempts nothing.
 hotfix_open() {  # <full sha>
-  local hl; hl="$(logs_abs)/hotfix.tsv"
+  local t
+  t="$(hotfix_ledger)" || return 1
   # Five fields, a UTC timestamp, a reason, "open": anything else exempts nothing.
-  [ -f "$hl" ] && awk -F'\t' -v s="$1" 'NF == 5 && $1 == s && $2 ~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z$/ && $3 ~ /[^[:space:]]/ && $5 == "open" { f = 1 } END { exit !f }' "$hl"
+  awk -F'\t' -v s="$1" 'NF == 5 && $1 == s && $2 ~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z$/ && $3 ~ /[^[:space:]]/ && $5 == "open" { f = 1 } END { exit !f }' <<<"$t"
 }
 
 # The tier floor (S-evidence-011). scripts/commit.sh holds the same two

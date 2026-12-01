@@ -1,0 +1,48 @@
+# S-antchup-009..011 (ant011e-clone-exec): ant doctor and ant init run nothing a clone supplies; ant doctor and
+# ant push-scope read the hotfix ledger as ant status does. Each must make the suite red:
+#   kit/scripts/mutants.sh -f test/mutants/clone-exec.list -- bash test/clone-exec.test.sh
+@@ libexec/ant-doctor.sh
+-   if probe_out="$(bash "$ANT_HOME/kit/scripts/probe.sh" 2>&1)"; then echo "  ✓ detach.sh works on this machine (the kit's own probe)"
++   if probe_out="$(bash scripts/probe.sh 2>&1)"; then echo "  ✓ detach.sh works on this machine (the kit's own probe)"
+@@ libexec/ant-doctor.sh
+-     { [ -e "scripts/$base" ] || [ -L "scripts/$base" ]; } && ! cmp -s "$ANT_HOME/kit/scripts/$base" "scripts/$base" &&
++     false && ! cmp -s "$ANT_HOME/kit/scripts/$base" "scripts/$base" &&
+@@ libexec/ant-checks.sh
+-   if ! repo_trusted; then
++   if false; then
+@@ libexec/ant-checks.sh
+-   if ! repo_trusted; then
++   if true; then
+@@ libexec/ant-checks.sh
+-   t="$(hotfix_ledger)" || hrc=$?
++   t="$(cat "$(logs_dir)/hotfix.tsv" 2>/dev/null)" || hrc=$?
+@@ libexec/ant-checks.sh
+-     say_bad "$(strip_unsafe <<<"hotfix ledger $(logs_dir)/hotfix.tsv $HOTFIX_LEDGER_NOTREAD")"; return 0
++     return 0
+@@ libexec/ant-init.sh
+- if ! hook_out="$(bash "$ANT_HOME/kit/scripts/install-hook.sh" 2>&1)"; then
++ if ! hook_out="$(bash scripts/install-hook.sh 2>&1)"; then
+@@ libexec/lib.sh
+-   [ -f "$f" ] && [ ! -L "$f" ] || return 2
++   [ -f "$f" ] || return 2
+@@ libexec/lib.sh
+-   [ -f "$f" ] && [ ! -L "$f" ] || return 2
++   [ ! -L "$f" ] || return 2
+@@ libexec/lib.sh
+-   case "$d/" in "$top"/*) ;; *) repo_trusted || return 2 ;; esac
++   :
+@@ libexec/lib.sh
+-   case "$d/" in "$top"/*) ;; *) repo_trusted || return 2 ;; esac
++   case "$d/" in "$top"/*) ;; *) return 2 ;; esac
+@@ libexec/lib.sh
+-   [ "$((n))" -le "$HOTFIX_LEDGER_MAX" ] || return 2
++   :
+@@ libexec/lib.sh
+-   t="$(hotfix_ledger)" || return 1
++   t="$(cat "$(logs_abs)/hotfix.tsv" 2>/dev/null)" || return 1
+@@ libexec/ant-push-scope.sh
+- if [ "$hrc" -eq 2 ]; then
++ if false; then
+@@ libexec/ant-push-scope.sh
+- ht="$(hotfix_ledger)" || hrc=$?
++ ht="$(cat "$hl" 2>/dev/null)" || hrc=$?

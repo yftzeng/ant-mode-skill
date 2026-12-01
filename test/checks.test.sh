@@ -32,6 +32,10 @@ day() { date -u -d "@$(( $(date +%s) + $1 * 86400 ))" +%Y-%m-%d 2>/dev/null \
 # ================================================================ check-governance
 R=$(mkrepo gov)
 cd "$R" || exit 2
+# allow_list_cmd= runs only in a repository the user trusted (S-antchup-009):
+# a private global git config here that trusts this one.
+export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1
+git config --global --add ant.trustedRepo "$(cd -P "$R" && pwd -P)"
 # @S-check-governance-005
 check "governance: no checks.tsv is a notice, and doctor stays green" \
   '"$ANT" doctor > "$T/g0" 2>&1 && grep -q "^  - no .ant/checks.tsv" "$T/g0"'
@@ -151,6 +155,8 @@ check "deps-periodic: an unreadable proof is a warning naming the field" \
 rm -f "$P"
 
 # ================================================================ secret-scan
+# scripts/commit.sh refuses a GIT_CONFIG_GLOBAL: the private one ends here.
+unset GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM
 S=$(mkrepo secret)
 cd "$S" || exit 2
 printf 'secret_scan=if grep "^+.*AKIA"; then exit 1; fi\n' >> .ant/config

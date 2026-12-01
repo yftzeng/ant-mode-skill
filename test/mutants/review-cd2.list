@@ -2,8 +2,8 @@
 # that names no commit refused. Each must make the suites red:
 #   kit/scripts/mutants.sh -f test/mutants/review-cd2.list -- bash -c 'bash test/hotfix.test.sh && bash kit/scripts/commit.test.sh'
 @@ libexec/ant-push-scope.sh
--  substr($1, 1, 7), $2, $3 }' "$hl" | strip_unsafe
-+  substr($1, 1, 7), $2, $3 }' "$hl"
+-  substr($1, 1, 7), $2, $3 }' <<<"$ht" | strip_unsafe
++  substr($1, 1, 7), $2, $3 }' <<<"$ht"
 @@ libexec/ant-checks.sh
 -     sha="$(strip_unsafe <<<"$sha")" reason="$(strip_unsafe <<<"$reason")"
 +     :

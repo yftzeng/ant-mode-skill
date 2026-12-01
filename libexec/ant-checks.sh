@@ -71,11 +71,16 @@ doctor_checks() {
   _hotfix_lane
 }
 
-# Open hotfixes: a warning while young, a problem past hotfix_max_days.
+# Open hotfixes: a warning while young, a problem past hotfix_max_days. The
+# ledger is read as ant status reads it (lib.sh hotfix_ledger, S-antchup-011):
+# one not read is a problem, since an open hotfix in it cannot be seen.
 _hotfixes() {
-  local l sha started reason state ep age max
-  l="$(logs_dir)/hotfix.tsv"
-  [ -f "$l" ] || return 0
+  local t hrc=0 sha started reason state ep age max
+  t="$(hotfix_ledger)" || hrc=$?
+  if [ "$hrc" -eq 2 ]; then
+    say_bad "$(strip_unsafe <<<"hotfix ledger $(logs_dir)/hotfix.tsv $HOTFIX_LEDGER_NOTREAD")"; return 0
+  fi
+  [ "$hrc" -eq 0 ] || return 0
   max="$(conf hotfix_max_days)"; max="${max:-2}"
   while IFS="$US" read -r sha started reason _ state; do
     [ "$state" = open ] || continue
@@ -87,7 +92,7 @@ _hotfixes() {
     else
       say_warn "hotfix ${sha:0:7} open ${age}h: $reason -- ant hotfix clear ${sha:0:7} once the full gate can run"
     fi
-  done <<<"$(tr '\t' "$US" < "$l")"
+  done <<<"$(tr '\t' "$US" <<<"$t")"
 }
 
 # The lane an emergency deploy runs must still scan for secrets and check the deploy.
@@ -126,6 +131,12 @@ _accepted() {
   local cmd out id scope reason until n=0 bad=0 today soon
   cmd="$(conf allow_list_cmd)"
   if [ -z "$cmd" ]; then echo "  - no allow_list_cmd -- accepted findings (allowlists) are not listed"; return; fi
+  # S-antchup-009: a command a repository's .ant/config names runs only in one
+  # the user trusted -- ant doctor is run in any repository, a clone included.
+  if ! repo_trusted; then
+    say_bad "allow_list_cmd= is not run: this repository is not trusted, and doctor runs a command its .ant/config names only in one you trusted -- to trust it (your call, never the repo's): $(trust_hint)"
+    return
+  fi
   if ! out="$(bash -c "$cmd" 2>&1)"; then say_bad "allow_list_cmd failed: $(printf '%s' "$out" | tail -1)"; return; fi
   today="$(_day 0)"; soon="$(_day 14)"
   while IFS="$US" read -r id scope reason until; do

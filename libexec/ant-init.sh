@@ -119,11 +119,14 @@ fi
 mkdir -p .ant/work
 [ "$(cat .ant/work/.gitignore 2>/dev/null)" = "*" ] || { echo '*' > .ant/work/.gitignore; echo "  + .ant/work/ ignores itself"; }
 
-if ! bash scripts/install-hook.sh > /dev/null 2>"$ROOT/.ant/install-hook.err"; then
-  echo "  ✗ the hook was not installed: $(bash scripts/install-hook.sh 2>&1 | tail -1)"
+# S-antchup-010: the kit's own installer, from the ant install this runs from,
+# installs the kit's own pre-commit.hook -- never the repository's
+# scripts/install-hook.sh, which in a clone is the clone's program (a copy
+# that differs is named above and left as it is; running it is the user's call).
+if ! hook_out="$(bash "$ANT_HOME/kit/scripts/install-hook.sh" 2>&1)"; then
+  echo "  ✗ the hook was not installed: $(tail -1 <<<"$hook_out")"
   problems=$((problems + 1))
 fi
-rm -f "$ROOT/.ant/install-hook.err"
 
 # S-review-setup-014: a suggestion, never a problem.
 security_skill_path >/dev/null || echo "  optional: $SECURITY_SKILL_INSTALL -- the security lens for tier 3-4 reviews (references/review.md)"
