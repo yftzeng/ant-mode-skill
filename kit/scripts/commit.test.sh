@@ -60,6 +60,23 @@ printf 'gate=true\n' > .ant/config
 check "and a green one from there commits" 'scripts/commit.sh -q -m "feat: b" -- b >/dev/null 2>&1 && [ "$(n)" = 2 ]'
 check "a green gate leaves a record of what it cleared" \
   '[ -f .ant/work/logs/ant/last-gate ] && grep -q "^tree $(git rev-parse "HEAD^{tree}")$" .ant/work/logs/ant/last-gate && [ ! -e logs ]'
+# @S-antchup-013
+# A .ant/config that is there and not read is never "no config" (review E r2,
+# OE2-M2): commit.sh followed a link the plugin no longer reads. Nothing is
+# committed; why and the fix are named.
+echo x > cfgc; mkdir -p cfgdir; printf 'gate=true\n' > cfgdir/ant.conf
+mv .ant/config "$T/cfgk"; ln -s ../cfgdir/ant.conf .ant/config
+nr() { ! scripts/commit.sh --gate true -q -m "feat: cfgc" -- cfgc >/dev/null 2>"$T/$1" && [ "$(n)" = 2 ] && grep -q "^commit.sh: .ant/config is not read: $2" "$T/$1" || { cat "$T/$1"; false; }; }
+check "a .ant/config that is a link (to a file of the same repository) commits nothing, naming the fix" 'nr cn1 "it is a link -- replace the link with the file"'
+rm .ant/config; mkdir .ant/config
+check "one that is not a regular file commits nothing" 'nr cn2 "it is not a regular file"'
+rmdir .ant/config; cp "$T/cfgk" .ant/config; chmod 000 .ant/config
+check "one that cannot be read commits nothing" 'nr cn3 "it cannot be read"'
+chmod 644 .ant/config; { cat "$T/cfgk"; head -c 1100000 /dev/zero | tr '\0' '#'; echo; } > .ant/config
+check "one over 1 MiB commits nothing" 'nr cn4 "it is over 1 MiB"'
+cp "$T/cfgk" .ant/config; mv .ant "$T/antout"; ln -s "$T/antout" .ant
+check "one in a .ant directory outside the repository commits nothing" 'nr cn5 "its directory is outside this repository"'
+rm .ant; mv "$T/antout" .ant; rm -rf cfgdir cfgc
 rm -rf .ant
 
 echo c > c; git add c

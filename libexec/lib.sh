@@ -9,11 +9,38 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
 
 # One value from .ant/config (`key=value`, first match wins). Empty if absent.
 # Read through repo_file (S-antchup-012): a committed link to a file of the
-# user's, or to a special file, is no config.
+# user's, or to a special file, is never read. And a .ant/config that is there
+# and not read is never "no keys" (S-antchup-013): approval=human, gate=, the
+# tier floor, unskippable= and the layers fell to the defaults unseen (review
+# E r2). Every command stops on it as lib.sh is sourced (conf_guard, at the
+# end of this file); conf stops too, should the file change during a run.
+# ant doctor and ant init name it in their report and go on (CONF_NAMED=1);
+# ant status, ant backlog and ant stale stop once they find the repository
+# trusted (an untrusted one's config they do not read).
 conf() {
-  local t
-  t="$(repo_file "$ROOT/.ant/config")" || return 0
+  local t rc=0
+  t="$(repo_file "$ROOT/.ant/config")" || rc=$?
+  [ "$rc" -eq 0 ] || { [ "$rc" -eq 1 ] || [ "$CONF_NAMED" = 1 ] || conf_refuse; return 0; }
   sed -n "s/^$1=//p" <<<"$t" | head -1
+}
+# Why .ant/config is not read, and the fix: "<why> -- <fix>".
+conf_notread() {
+  local f="$ROOT/.ant/config"
+  if [ -L "$f" ]; then echo "it is a link -- replace the link with the file"
+  elif [ ! -f "$f" ]; then echo "it is not a regular file -- replace it with one"
+  elif ! repo_file_ok "$f"; then echo "its directory is outside this repository -- make .ant a directory of this repository"
+  elif [ ! -r "$f" ]; then echo "it cannot be read -- make it readable"
+  else echo "it is over 1 MiB -- cut it to 1 MiB or less"; fi
+}
+conf_refuse() {
+  echo "ant: .ant/config is not read: $(conf_notread); no ant command takes the defaults in place of its policy (approval, gate=, the tier floor, unskippable=, the layers)" >&2
+  exit 2
+}
+conf_guard() {
+  local rc=0
+  repo_file "$ROOT/.ant/config" > /dev/null || rc=$?
+  [ "$rc" -ne 2 ] || conf_refuse
+  CONF_NAMED=0
 }
 # S-antchup-008 / S-backlog-012: whether the user trusts this repository, as
 # git's safe.directory does it. ant status, ant backlog and ant stale read a
@@ -361,14 +388,26 @@ logs_file() {  # <name> [<max bytes>]
 # ant writes under an ignored directory. One git tracks came with history -- a
 # contributor's branch can name its own unreviewed commit an open hotfix, or
 # its own head the last green gate, and so pass push-scope (review E r1) -- and
-# is not read.
-git_tracks() {  # <path> -> rc 0 when git tracks it (index or HEAD)
-  local d rel
-  d="$(real_dir "${1%/*}")" || return 1
+# is not read. The check fails closed (review E r2, OE2-M1): rc 1 -- a local
+# record -- only when git, asked in this work tree, shows that neither the
+# index nor HEAD holds the path in any letter case (a case-insensitive file
+# system opens a committed HOTFIX.TSV as hotfix.tsv), and its directory is
+# this work tree's own: a submodule's or a nested repository's checkout holds
+# files the superproject's index does not list. Literal otherwise: no glob,
+# no magic from the name, and an exported GIT_LITERAL_PATHSPECS=1 (which
+# would read the magic as part of the name) is dropped. A directory out of the
+# checkout is logs_file's call (a trusted repository's logs_dir=).
+git_tracks() {  # <path> -> rc 0 tracked, or not shown untracked; rc 1 a local record
+  local d rel top tree=HEAD out
+  d="$(real_dir "${1%/*}")" || return 0
   case "$d/" in "$REPO_TOP"/*) ;; *) return 1 ;; esac
+  top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" && top="$(real_dir "$top")" || return 0
+  [ "$top" = "$REPO_TOP" ] || return 0
   rel="${d#"$REPO_TOP"}"; rel="${rel#/}"; rel="${rel:+$rel/}${1##*/}"
-  [ -n "$(git -C "$REPO_TOP" --literal-pathspecs ls-files -- "$rel" 2>/dev/null)" ] ||
-    git -C "$REPO_TOP" cat-file -e "HEAD:$rel" 2>/dev/null
+  git -C "$REPO_TOP" rev-parse -q --verify 'HEAD^{tree}' > /dev/null 2>&1 || tree=""
+  out="$(env -u GIT_LITERAL_PATHSPECS GIT_NO_LAZY_FETCH=1 \
+    git -C "$REPO_TOP" ls-files ${tree:+"--with-tree=$tree"} -- ":(literal,icase)$rel" 2>/dev/null)" || return 0
+  [ -n "$out" ]
 }
 # One reader for ant doctor, ant push-scope, ant hotfix and hotfix_open. Its
 # text on stdout; rc 1 when there is none, 2 when there is one and it is not
@@ -457,10 +496,14 @@ floor_under() {  # <config text> [rev...]
 # waits for the commit that does it.
 # shellcheck disable=SC2120  # scripts/commit.sh passes no revisions; lib.sh's commit_floor does
 tier_floor() {  # [rev...] -- files on stdin; revs: read content from those, not the tree
-  local w h b="" rw=0 rh=0 rb=0 fw=0 fh=0 fb=0 f
+  local w h b="" rw=0 rh=0 rb=0 fw=0 fh=0 fb=0 f cw crc=0
   _ff=()
   while IFS= read -r -d '' f; do _ff+=("$f"); done
-  w="$(floor_under "$(repo_file "$ROOT/.ant/config")" "$@")" || rw=$?
+  # S-antchup-013: a working .ant/config that is there and not read is no
+  # floor of 0 -- rc 2, as a key that does not compile.
+  cw="$(repo_file "$ROOT/.ant/config")" || crc=$?
+  [ "$crc" -ne 2 ] || { echo "! .ant/config $REPO_FILE_NOTREAD"; return 2; }
+  w="$(floor_under "$cw" "$@")" || rw=$?
   h="$(floor_under "$(git -C "$ROOT" show HEAD:.ant/config 2>/dev/null)" "$@")" || rh=$?
   # On a branch (FLOOR_BASE_REV, S-evidence-030) the base's policy too: a WIP
   # commit that drops a key does not lift its floor (review A r1, opus L2).
@@ -868,3 +911,13 @@ strip_unsafe() {
       -e $'s/\xf3\xa0[\x80\x81][\x80-\xbf]//g' \
       -e $'s/\xf4[\x90-\xbf][\x80-\xbf]*//g' -e $'s/[\xf5-\xff][\x80-\xbf]*//g' -e 'ta'
 }
+# S-antchup-013: a .ant/config that is there and not read stops the command
+# here, before it takes any policy. ant doctor and ant init name it in their
+# own report; ant status, ant backlog and ant stale read nothing of an
+# untrusted repository's and run conf_guard once they have found this one
+# trusted. Set here, never inherited.
+CONF_NAMED=0 _conf_by="${BASH_SOURCE[1]:-}"
+case "${_conf_by##*/}" in
+  ant-doctor.sh|ant-init.sh|ant-status.sh|ant-backlog.sh|ant-stale.sh) CONF_NAMED=1 ;;
+  *) conf_guard ;;
+esac

@@ -81,11 +81,11 @@ def real_dirs(path: str, make: bool = False) -> None:
             raise OSError(f"{d}: not a directory of this repository (a link?)")
 
 
-def read(path: str, cap: int = READ_MAX, follow: bool = False) -> str:
-    """A regular file's text, at most cap bytes, never through a link (follow: the last part may
-    be one, as the bash side reads .ant/config); a FIFO, a device or a longer file raises OSError."""
+def read(path: str, cap: int = READ_MAX) -> str:
+    """A regular file's text, at most cap bytes, never through a link; a FIFO, a device or a
+    longer file raises OSError."""
     real_dirs(path)
-    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | (0 if follow else os.O_NOFOLLOW))
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError(f"{path}: not a regular file")
@@ -164,12 +164,14 @@ def root() -> str:
 
 
 def conf(key: str) -> str:
-    try:
-        for line in read(".ant/config", follow=True).split("\n"):
-            if line.startswith(key + "="):
-                return line[len(key) + 1:].rstrip("\r")
-    except OSError:
-        pass
+    """One key of .ant/config, read as lib.sh conf reads it: never through a link. One that is
+    there and not read is never "no keys" (S-antchup-013): OSError, which every entry turns into
+    FAILED (the Stop hook lets the stop through)."""
+    if not os.path.lexists(".ant/config"):
+        return ""
+    for line in read(".ant/config").split("\n"):
+        if line.startswith(key + "="):
+            return line[len(key) + 1:].rstrip("\r")
     return ""
 
 

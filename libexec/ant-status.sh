@@ -148,6 +148,8 @@ if ! repo_trusted; then
   echo "ant status: not trusted -- only what git reports"
   return 0
 fi
+# S-antchup-013: a trusted repository's .ant/config is its policy here too.
+conf_guard
 set_roots
 
 # ---- detach dir, the same one detach.sh writes

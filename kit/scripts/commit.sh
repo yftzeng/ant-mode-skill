@@ -139,6 +139,24 @@ remind(){
   echo 'Reply "continue 1" or "continue all"; if not needed, reply "skip".'
 }
 remind >&2
+# A .ant/config that is there and not read -- a link, not a regular file, in a
+# .ant directory outside this repository, unreadable, or over 1 MiB -- is never
+# "no config" (review E r2): gate=, the floors and the rest fell to the
+# defaults unseen. Nothing is committed; the plugin's lib.sh stops on the same
+# file (S-antchup-013). A missing one is no config, as before.
+cfg="$ROOT/.ant/config" why=""
+if [[ -e "$cfg" || -L "$cfg" ]]; then
+  if [[ -L "$cfg" ]]; then why="it is a link -- replace the link with the file"
+  elif [[ ! -f "$cfg" ]]; then why="it is not a regular file -- replace it with one"
+  elif [[ "$(cd -P "$ROOT/.ant" 2>/dev/null && pwd -P)/" != "$(cd -P "$ROOT" && pwd -P)/"* ]]; then
+    why="its directory is outside this repository -- make .ant a directory of this repository"
+  elif [[ ! -r "$cfg" ]]; then why="it cannot be read -- make it readable"
+  elif (( $(head -c 1048577 "$cfg" | wc -c) > 1048576 )); then why="it is over 1 MiB -- cut it to 1 MiB or less"; fi
+fi
+if [[ -n "$why" ]]; then
+  echo "commit.sh: .ant/config is not read: $why; nothing is committed on the defaults in place of its policy" >&2
+  exit 1
+fi
 conf_gate=""
 if [[ -f "$ROOT/.ant/config" ]]; then
   conf_gate="$(sed -n 's/^gate=//p' "$ROOT/.ant/config" | head -1)"

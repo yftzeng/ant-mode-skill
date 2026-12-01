@@ -27,7 +27,8 @@ deployed=""
 [ "${2:-}" = "--deployed" ] && deployed="${3:-}"
 cd "$ROOT" || exit 2
 
-trusted=""; repo_trusted && trusted=1
+# S-antchup-013: a trusted repository's .ant/config is its policy; one not read stops here.
+trusted=""; if repo_trusted; then conf_guard; trusted=1; fi
 # In a repository you have not trusted git fetches nothing: a fetch runs what
 # the repository's git config (a tarball's) names, such as core.sshCommand
 # (review B r8). In yours, a partial clone fetches what the search needs.

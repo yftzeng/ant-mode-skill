@@ -78,7 +78,8 @@ export PYTHONDONTWRITEBYTECODE=1
 # ant doctor says when the two differ.
 RANK="$ANT_HOME/kit/scripts/_backlog_ranking.py"
 # S-backlog-012: a repository you have not trusted gets the defaults only.
-trusted="" nc=--no-config; repo_trusted && trusted=1 nc=""
+# S-antchup-013: a trusted repository's .ant/config is its policy; one not read stops here.
+trusted="" nc=--no-config; if repo_trusted; then conf_guard; trusted=1 nc=""; fi
 untrusted_line() {
   [ -n "$trusted" ] || echo "  - not trusted: .ant/config is not read here (backlog keys, deployed_sha_cmd=), the defaults apply -- to trust this repository (your call, never the repo's): $(trust_hint)"
 }

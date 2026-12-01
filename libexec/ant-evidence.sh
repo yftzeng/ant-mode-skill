@@ -281,6 +281,7 @@ fi
 floor_out="$({ git -c core.quotePath=false diff -z --name-only --no-renames "$floor_rev" -- 2>/dev/null
   [ "$floor_rev" = HEAD ] || git -c core.quotePath=false diff -z --name-only --no-renames HEAD -- 2>/dev/null
   git -c core.quotePath=false ls-files -z --others --exclude-standard; } | sort -zu | tier_floor)" || {
+  case "$floor_out" in "! .ant/config "*) conf_refuse ;; esac  # changed during the run (S-antchup-013)
   echo "  ✗ ${floor_out#! } does not compile (.ant/config) -- fix it; a floor that matches nothing is no floor"
   echo "ant evidence: FAILED (${floor_out#! } does not compile)"; exit 1; }
 floor=0 floor_file="" floor_key="" tier_override=""

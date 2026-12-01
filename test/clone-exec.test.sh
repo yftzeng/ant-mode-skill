@@ -164,6 +164,55 @@ git add -f .ant/work/logs/ant/last-gate && git commit -q --no-verify -m "a gate 
 check "a last-gate record git tracks names no gate of this machine's: named, not used" \
   'grep -q "^  ! last-gate record .*last-gate not read" "$T/lg-p" && ! grep -q "^  ✓ " "$T/lg-p" || { cat "$T/lg-p"; false; }'
 git rm -q --cached .ant/work/logs/ant/last-gate && git commit -q --no-verify -m "untrack the gate record"; rm -rf .ant/work/logs/ant
+# The tracked check fails closed (review E r2, OE2-M1 / SE2-M3): the index
+# alone, any letter case, a literal name, this work tree only.
+cp "$OUT/hotfix.tsv" "$L"; git add -f "$L"
+both idx
+check "a ledger only the index holds (staged, not committed) is not read" \
+  '! grep -q OUTSIDE-SECRET "$T/idx-d" "$T/idx-p" && grep -q "$notread" "$T/idx-p" && tail -1 "$T/idx-p" | grep -q "^ant push-scope: FAILED"'
+GIT_LITERAL_PATHSPECS=1 "$ANT" push-scope > "$T/idx-lit" 2>&1
+check "an exported GIT_LITERAL_PATHSPECS=1 does not hide a tracked ledger" \
+  '! grep -q OUTSIDE-SECRET "$T/idx-lit" && grep -q "$notread" "$T/idx-lit" || { grep -h "hotfix\|push-scope" "$T/idx-lit"; false; }'
+git rm -q --cached "$L"; rm -f "$L"
+cp "$OUT/hotfix.tsv" .ant/work/logs/HOTFIX.TSV; git add -f .ant/work/logs/HOTFIX.TSV && git commit -q --no-verify -m "a case variant rides along"
+cp "$OUT/hotfix.tsv" "$L"
+both case
+check "a ledger whose name git tracks in another letter case is not read (a case-insensitive file system opens one for the other)" \
+  '! grep -q OUTSIDE-SECRET "$T/case-d" "$T/case-p" && grep -q "$notread" "$T/case-p" && tail -1 "$T/case-p" | grep -q "^ant push-scope: FAILED" || { grep -h "hotfix\|push-scope" "$T/case-p"; false; }'
+git rm -q .ant/work/logs/HOTFIX.TSV && git commit -q --no-verify -m "drop the case variant"; rm -f "$L"
+# A literal match: a logs_dir whose name is a glob is not "tracked" because the
+# glob matches a tracked path.
+cp "$OUT/hotfix.tsv" "$L"; git add -f "$L" && git commit -q --no-verify -m "a ledger at the default path rides along"
+mkdir -p '.ant/work/l[o]gs'; cp "$OUT/hotfix.tsv" '.ant/work/l[o]gs/hotfix.tsv'
+cp .ant/config "$T/config.keep5"; printf 'logs_dir=.ant/work/l[o]gs\n' >> .ant/config
+both glob
+check "the tracked check is literal: a logs_dir named like a glob of a tracked ledger is its own, read" \
+  'grep -q "hotfix ${HF:0:7} open .*OUTSIDE-SECRET" "$T/glob-d" && grep -q "security review owed at ant hotfix clear" "$T/glob-p" || { grep -h "hotfix" "$T/glob-d" "$T/glob-p"; false; }'
+cp "$T/config.keep5" .ant/config; rm -rf '.ant/work/l[o]gs'
+git rm -q "$L" && git commit -q --no-verify -m "drop the default-path ledger"; mkdir -p .ant/work/logs
+# A submodule's checkout: its files are its own repository's, which the
+# superproject's index does not list (git ls-files dies on them).
+SUBR="$T/subrec"; mkdir -p "$SUBR" && git -C "$SUBR" init -q . && cp "$OUT/hotfix.tsv" "$SUBR/hotfix.tsv"
+git -C "$SUBR" add hotfix.tsv && git -C "$SUBR" -c user.email=t@example.invalid -c user.name=t commit -q --no-verify -m rec
+git -c protocol.file.allow=always submodule add -q "$SUBR" vendor/rec > /dev/null 2>&1 && git commit -q --no-verify -m "a submodule brings a ledger"
+printf 'logs_dir=vendor/rec\n' >> .ant/config
+both sub
+check "a ledger a submodule's checkout holds is not read: push-scope exempts nothing" \
+  '[ -f vendor/rec/hotfix.tsv ] && ! grep -q OUTSIDE-SECRET "$T/sub-d" "$T/sub-p" && grep -q "$notread" "$T/sub-p" && tail -1 "$T/sub-p" | grep -q "^ant push-scope: FAILED" || { grep -h "hotfix\|push-scope" "$T/sub-p"; false; }'
+cp "$T/config.keep5" .ant/config
+# A nested repository: git ls-files lists nothing there and does not fail.
+mkdir -p vendor/nest && git -C vendor/nest init -q . && cp "$OUT/hotfix.tsv" vendor/nest/hotfix.tsv
+printf 'logs_dir=vendor/nest\n' >> .ant/config
+both nest
+check "a ledger in a nested repository's work tree is not read" \
+  '! grep -q OUTSIDE-SECRET "$T/nest-d" "$T/nest-p" && grep -q "$notread" "$T/nest-p" || { grep -h "hotfix\|push-scope" "$T/nest-p"; false; }'
+cp "$T/config.keep5" .ant/config; rm -rf vendor/nest
+# A git that cannot answer (an index it cannot read) reads nothing.
+cp "$OUT/hotfix.tsv" "$L"; printf 'not an index\n' > "$T/bad-index"
+GIT_INDEX_FILE="$T/bad-index" "$ANT" push-scope > "$T/gerr-p" 2>&1
+check "a git that cannot say whether the ledger is tracked: not read" \
+  '! grep -q OUTSIDE-SECRET "$T/gerr-p" && grep -q "$notread" "$T/gerr-p" || { grep -h "hotfix\|push-scope" "$T/gerr-p"; false; }'
+rm -f "$L"
 
 # @S-antchup-012
 # @N-antchup-005
@@ -251,8 +300,11 @@ check "the Stop hook reads .ant/config through repo_file: a linked one is no rev
 cp "$T/config.keep3" .ant/config; rm -f "$M/stop-py-ran"
 printf 'approval=auto\n' > "$OUT/cfg3"; cp "$OUT/cfg3" "$T/cfg3.keep"; rm -f .ant/config; ln -s "$OUT/cfg3" .ant/config
 "$ANT" approval human > "$T/sw-o" 2>&1
-check "a setting is never written through a committed .ant/config link (conf_set)" \
-  'cmp -s "$OUT/cfg3" "$T/cfg3.keep" && grep -q ".ant/config is a link, not a regular file" "$T/sw-o" || { cat "$T/sw-o"; false; }'
+rm -f .ant/config; cp "$T/config.keep3" .ant/config
+# conf_set's own check, should the file become a link during a run.
+swo2="$(bash -c '. "$1/libexec/lib.sh"; rm -f .ant/config; ln -s "$2" .ant/config; conf_set approval human; echo "set-rc=$?"' _ "$HOME_DIR" "$OUT/cfg3" 2>&1)"
+check "a setting is never written through a committed .ant/config link (conf_set), nor through one made during a run" \
+  'cmp -s "$OUT/cfg3" "$T/cfg3.keep" && grep -q "^ant: .ant/config is not read: it is a link" "$T/sw-o" && grep -q ".ant/config is a link, not a regular file" <<<"$swo2" && grep -q "^set-rc=1" <<<"$swo2" || { cat "$T/sw-o"; echo "$swo2"; false; }'
 rm -f .ant/config; cp "$T/config.keep3" .ant/config
 
 trust "$C2"
@@ -261,6 +313,46 @@ printf -- '- [ ] Q-SECRET\n' > "$OUT/q.md"; ln -s "$OUT/q.md" .ant/queue.md
 check "ant status, trusted: a queue through a link is named, never read" \
   '! grep -q Q-SECRET "$T/st-o" && grep -q "^none   queue -- .ant/queue.md not read: a link" "$T/st-o"'
 untrust; rm -f .ant/queue.md
+
+# @S-antchup-013
+# A .ant/config that is there and not read is never "no keys" (review E r2,
+# OE2-M2 / SE2-M1): a legitimate repository's config linked to a file inside
+# the same repository kept approval=human, the floor, gate= and unskippable=
+# before repo_file, then they fell to the defaults unseen.
+cp .ant/config "$T/config.keep6"; mkdir -p cfgdir
+{ cat "$T/config.keep6"; printf 'approval=human\ntier3_paths=^docs/\nunskippable=security\nreview_budget_tier3=5\n'; } > cfgdir/ant.conf
+rm -f .ant/config; ln -s ../cfgdir/ant.conf .ant/config
+nmsg='^ant: .ant/config is not read: it is a link -- replace the link with the file; no ant command takes the defaults in place of its policy'
+"$ANT" approval > "$T/n1" 2>&1; n1=$?
+"$ANT" push-scope > "$T/n2" 2>&1; n2=$?
+"$ANT" evidence x --tier 1 > "$T/n3" 2>&1; n3=$?
+check "a .ant/config linked to a file of the same repository stops every command that takes policy from it, naming the fix" \
+  '[ "$n1" = 2 ] && [ "$n2" = 2 ] && [ "$n3" = 2 ] && grep -q "$nmsg" "$T/n1" && grep -q "$nmsg" "$T/n2" && grep -q "$nmsg" "$T/n3" && ! grep -q "approval: auto" "$T/n1" || { cat "$T/n1" "$T/n2" "$T/n3"; false; }'
+"$ANT" doctor > "$T/n4" 2>&1; "$ANT" init > "$T/n5" 2>&1
+check "doctor and init name it with the same fix and go on" \
+  'grep -q "^  ✗ .ant/config not read: .* every ant command but doctor and init stops on it: it is a link -- replace the link with the file" "$T/n4" && tail -1 "$T/n4" | grep -q problem && grep -q "✗ .ant/config not read: .*it is a link -- replace the link with the file" "$T/n5" || { grep -h "config" "$T/n4" "$T/n5"; false; }'
+bash "$HOME_DIR/hooks/session-start.sh" < /dev/null > "$T/n6" 2>&1
+check "the SessionStart hook puts the one fixed line into the session in place of the reviewers" \
+  'grep -q "$nmsg" "$T/n6" && ! grep -q "^reviewers" "$T/n6" || { cat "$T/n6"; false; }'
+"$ANT" status > "$T/n7" 2>&1; n7=$?; "$ANT" backlog check > "$T/n7b" 2>&1; "$ANT" stale zz-none > "$T/n7s" 2>&1
+trust "$C2"; "$ANT" status > "$T/n8" 2>&1; n8=$?; "$ANT" backlog check > "$T/n8b" 2>&1; n8b=$?; "$ANT" stale zz-none > "$T/n8s" 2>&1; n8s=$?; untrust
+check "ant status, ant backlog, ant stale: an untrusted repository's config is not read, so they go on; a trusted one's stops them" \
+  '[ "$n7" = 0 ] && grep -q "^ant status: not trusted" "$T/n7" && ! grep -q "$nmsg" "$T/n7b" "$T/n7s" && grep -q "not trusted: .ant/config is not read here" "$T/n7b" && [ "$n8" = 2 ] && grep -q "$nmsg" "$T/n8" && [ "$n8b" = 2 ] && grep -q "$nmsg" "$T/n8b" && [ "$n8s" = 2 ] && grep -q "$nmsg" "$T/n8s" || { cat "$T/n7" "$T/n7b" "$T/n7s" "$T/n8" "$T/n8b" "$T/n8s"; false; }'
+python3 -I "$HOME_DIR/libexec/ant-review-budget.py" plan x 3 > "$T/n9" 2>&1; n9=$?
+check "ant review budget's python never reads .ant/config through a link: FAILED, never \"budget: none\"" \
+  '[ "$n9" -ne 0 ] && grep -q "FAILED" "$T/n9" && ! grep -q "budget: none" "$T/n9" || { cat "$T/n9"; false; }'
+rm -f .ant/config; { cat "$T/config.keep6"; head -c 1100000 /dev/zero | tr '\0' '#'; echo; } > .ant/config
+"$ANT" approval > "$T/n10" 2>&1; n10=$?; "$ANT" doctor > "$T/n10d" 2>&1
+cp "$T/config.keep6" .ant/config; chmod 000 .ant/config
+"$ANT" approval > "$T/n11" 2>&1; n11=$?; chmod 644 .ant/config
+check "a .ant/config over 1 MiB, or one that cannot be read, stops it too, naming which" \
+  '[ "$n10" = 2 ] && grep -q "^ant: .ant/config is not read: it is over 1 MiB -- cut it to 1 MiB or less" "$T/n10" && [ "$n11" = 2 ] && grep -q "^ant: .ant/config is not read: it cannot be read -- make it readable" "$T/n11" && grep -q "^  ✗ .ant/config not read: .*it is over 1 MiB" "$T/n10d" || { cat "$T/n10" "$T/n11"; grep config "$T/n10d"; false; }'
+# Should the file become one of these during a run: conf stops the command,
+# the tier floor is rc 2 (never a floor of 0).
+nout="$(bash -c '. "$1/libexec/lib.sh"; rm -f .ant/config; ln -s ../cfgdir/ant.conf .ant/config; printf "docs/x\0" | tier_floor; echo "floor-rc=$?"; conf approval; echo after' _ "$HOME_DIR" 2>&1)"
+check "during a run: the tier floor of a config not read is rc 2, and conf stops the command" \
+  'grep -q "^! .ant/config not read" <<<"$nout" && grep -q "^floor-rc=2" <<<"$nout" && grep -q "$nmsg" <<<"$nout" && ! grep -q "^after" <<<"$nout" || { echo "$nout"; false; }'
+rm -f .ant/config; cp "$T/config.keep6" .ant/config; rm -rf cfgdir
 
 # repo_file itself, in a shell without pipefail (the hooks run without it):
 # a file it cannot read is "not read", never an empty one.

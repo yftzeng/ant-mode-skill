@@ -37,3 +37,15 @@
 + :
 - git merge-base --is-ancestor "$base" "$ebase" 2>/dev/null && git merge-base --is-ancestor "$ebase" HEAD 2>/dev/null; then
 + true; then
+# Review E r2 (S-antchup-013): a .ant/config that is there and not read commits nothing.
+@@ kit/scripts/commit.sh
+-   if [[ -L "$cfg" ]]; then why="it is a link -- replace the link with the file"
++   if false; then why="it is a link -- replace the link with the file"
+-   elif [[ ! -f "$cfg" ]]; then why="it is not a regular file -- replace it with one"
++   elif false; then why="it is not a regular file -- replace it with one"
+-   elif [[ "$(cd -P "$ROOT/.ant" 2>/dev/null && pwd -P)/" != "$(cd -P "$ROOT" && pwd -P)/"* ]]; then
++   elif false; then
+-   elif [[ ! -r "$cfg" ]]; then why="it cannot be read -- make it readable"
++   elif false; then why="it cannot be read -- make it readable"
+-   elif (( $(head -c 1048577 "$cfg" | wc -c) > 1048576 )); then why="it is over 1 MiB -- cut it to 1 MiB or less"; fi
++   elif false; then why="it is over 1 MiB -- cut it to 1 MiB or less"; fi

@@ -77,7 +77,7 @@
 @@ libexec/ant-review-budget.py
 - if re.fullmatch(r"[0-9a-fA-F]{4,64}", rec) else ""
 + if rec else ""
-- fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | (0 if follow else os.O_NOFOLLOW))
+- fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
 + fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
 -         if n > cap:
 +         if False:

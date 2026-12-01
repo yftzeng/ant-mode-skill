@@ -61,8 +61,8 @@
 -   { [ -e "$f" ] || [ -L "$f" ]; } && git_tracks "$f" && return 2
 +   :
 @@ libexec/lib.sh
--     git -C "$REPO_TOP" cat-file -e "HEAD:$rel" 2>/dev/null
-+     false
+-     git -C "$REPO_TOP" ls-files ${tree:+"--with-tree=$tree"} -- ":(literal,icase)$rel" 2>/dev/null)" || return 0
++     git -C "$REPO_TOP" ls-files -- ":(literal,icase)$rel" 2>/dev/null)" || return 0
 @@ libexec/ant-push-scope.sh
 - if { [ -e "$lg" ] || [ -L "$lg" ]; } && git_tracks "$lg"; then grc=2;
 + if false; then grc=2;
@@ -77,11 +77,11 @@
 -   krc=0; repo_file_ok "scripts/$base" || krc=$?
 +   krc=0
 @@ libexec/ant-doctor.sh
-- crc=0; repo_file_ok .ant/config || crc=$?
+- crc=0; repo_file .ant/config > /dev/null || crc=$?  # its cap and readability too, as conf_guard
 + crc=0
 @@ libexec/lib.sh
--   t="$(repo_file "$ROOT/.ant/config")" || return 0
-+   t="$(cat "$ROOT/.ant/config" 2>/dev/null)" || return 0
+-   t="$(repo_file "$ROOT/.ant/config")" || rc=$?
++   t="$(cat "$ROOT/.ant/config" 2>/dev/null)" || rc=$?
 @@ libexec/ant-checks.sh
 -       arc=0; at="$(repo_file "$anchor")" || arc=$?
 +       arc=0; at="$(cat -- "$anchor" 2>/dev/null)" || arc=$?
@@ -130,3 +130,42 @@
 @@ libexec/lib.sh
 -   repo_write_ok "$f" && { c="$(repo_file "$f")" || crc=$?; } || crc=2
 +   { c="$(cat "$f")" || crc=$?; }
+# Review E r2 (S-antchup-011 fails closed, S-antchup-013): a .ant/config that is there and not read stops the
+# command; the tracked check is this work tree's, the index and HEAD, any letter case, literal.
+@@ libexec/lib.sh
+-   *) conf_guard ;;
++   *) : ;;
+-   [ "$rc" -eq 0 ] || { [ "$rc" -eq 1 ] || [ "$CONF_NAMED" = 1 ] || conf_refuse; return 0; }
++   [ "$rc" -eq 0 ] || return 0
+-   [ "$crc" -ne 2 ] || { echo "! .ant/config $REPO_FILE_NOTREAD"; return 2; }
++   :
+-   [ "$top" = "$REPO_TOP" ] || return 0
++   :
+-     git -C "$REPO_TOP" ls-files ${tree:+"--with-tree=$tree"} -- ":(literal,icase)$rel" 2>/dev/null)" || return 0
++     git -C "$REPO_TOP" ls-files ${tree:+"--with-tree=$tree"} -- ":(literal,icase)$rel" 2>/dev/null)" || return 1
+-     git -C "$REPO_TOP" ls-files ${tree:+"--with-tree=$tree"} -- ":(literal,icase)$rel" 2>/dev/null)" || return 0
++     git -C "$REPO_TOP" ls-files ${tree:+"--with-tree=$tree"} -- ":(literal)$rel" 2>/dev/null)" || return 0
+-     git -C "$REPO_TOP" ls-files ${tree:+"--with-tree=$tree"} -- ":(literal,icase)$rel" 2>/dev/null)" || return 0
++     git -C "$REPO_TOP" ls-files ${tree:+"--with-tree=$tree"} -- ":(icase)$rel" 2>/dev/null)" || return 0
+-     git -C "$REPO_TOP" ls-files ${tree:+"--with-tree=$tree"} -- ":(literal,icase)$rel" 2>/dev/null)" || return 0
++     git -C "$REPO_TOP" ls-tree -r --name-only HEAD | { grep -ixF -- "$rel" || :; })" || return 0
+-   out="$(env -u GIT_LITERAL_PATHSPECS GIT_NO_LAZY_FETCH=1 \
++   out="$(env GIT_NO_LAZY_FETCH=1 \
+@@ libexec/ant-status.sh
+- conf_guard
++ :
+@@ libexec/ant-doctor.sh
+- crc=0; repo_file .ant/config > /dev/null || crc=$?  # its cap and readability too, as conf_guard
++ crc=0; repo_file_ok .ant/config || crc=$?
+@@ hooks/session-start.sh
+-   ( cd "$root" && . "$HERE/libexec/lib.sh" 2>&1 || exit 0
++   ( cd "$root" && . "$HERE/libexec/lib.sh" 2>/dev/null || exit 0
+@@ libexec/ant-review-budget.py
+-     for line in read(".ant/config").split("\n"):
++     for line in ("" if os.path.islink(".ant/config") else read(".ant/config")).split("\n"):
+@@ libexec/ant-backlog.sh
+- trusted="" nc=--no-config; if repo_trusted; then conf_guard; trusted=1 nc=""; fi
++ trusted="" nc=--no-config; if repo_trusted; then trusted=1 nc=""; fi
+@@ libexec/ant-stale.sh
+- trusted=""; if repo_trusted; then conf_guard; trusted=1; fi
++ trusted=""; if repo_trusted; then trusted=1; fi

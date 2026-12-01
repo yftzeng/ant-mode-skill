@@ -50,8 +50,8 @@ for src in "$ANT_HOME"/kit/scripts/*; do
   fi
 done
 
-crc=0; repo_file_ok .ant/config || crc=$?
-if [ "$crc" -eq 2 ]; then echo "  ✗ .ant/config $REPO_FILE_NOTREAD -- left as it is"; problems=$((problems + 1))
+crc=0; repo_file .ant/config > /dev/null || crc=$?  # its cap and readability too, as conf_guard
+if [ "$crc" -eq 2 ]; then echo "  ✗ .ant/config $REPO_FILE_NOTREAD -- left as it is; every ant command but doctor and init stops on it: $(conf_notread)"; problems=$((problems + 1))
 elif [ "$crc" -eq 1 ] && ! repo_write_ok .ant/config; then notw .ant/config
 elif [ "$crc" -eq 1 ]; then
   cat > .ant/config <<'C'

@@ -14,9 +14,9 @@ say_bad() { echo "  ✗ $*"; problems=$((problems + 1)); }
 
 # S-antchup-012: every repository file doctor reads goes through lib.sh
 # repo_file -- doctor is run in any repository, a clone included.
-crc=0; repo_file_ok .ant/config || crc=$?
+crc=0; repo_file .ant/config > /dev/null || crc=$?  # its cap and readability too, as conf_guard
 if [ "$crc" -eq 0 ]; then echo "  ✓ .ant/config"
-elif [ "$crc" -eq 2 ]; then say_bad ".ant/config $REPO_FILE_NOTREAD -- its keys are not used"
+elif [ "$crc" -eq 2 ]; then say_bad ".ant/config $REPO_FILE_NOTREAD -- its keys are not used here, and every ant command but doctor and init stops on it: $(conf_notread)"
 else say_bad ".ant/config is missing -- run: ant init"; fi
 
 gate="$(conf gate)"

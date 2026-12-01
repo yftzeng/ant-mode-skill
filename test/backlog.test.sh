@@ -810,11 +810,11 @@ printf 'backlog_lang=\377\n' > "$UB/.ant/config"
 check "a trusted repository's .ant/config that is not UTF-8 fails naming it, not with a traceback" \
   '[ $rc -eq 2 ] && ! grep -q Traceback "$T/u10" && grep -q "not UTF-8" "$T/u10"'
 (cd "$UB" && git checkout -q -- .ant/config)
-# ... and where it is read, a link to /dev/zero is no config, never read.
+# ... and where it is read, a link to /dev/zero is never read: it stops the command (S-antchup-013).
 ln -sf /dev/zero "$UB/.ant/config"
 (cd "$UB" && ulimit -v 1000000 && timeout 30 "$ANT" backlog check) > "$T/u12" 2>&1; rc=$?
-check "a trusted .ant/config that is a link to /dev/zero is no config: read nothing, the defaults apply" \
-  '[ $rc -eq 0 ] && last "$T/u12" | grep -qxF "ant backlog check: OK (1 open)"'
+check "a trusted .ant/config that is a link to /dev/zero stops check, naming the fix (S-antchup-013); never read" \
+  '[ $rc -eq 2 ] && grep -q "^ant: .ant/config is not read: it is a link -- replace the link with the file" "$T/u12"'
 rm -f "$UB/.ant/config"; (cd "$UB" && git checkout -q -- .ant/config)
 # A config is read whole up to 1 MiB; a longer one is refused as such, never
 # as "not UTF-8" because the cut split a character (review B r8).

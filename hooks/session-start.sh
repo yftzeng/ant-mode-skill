@@ -13,8 +13,11 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 # first key, lower-cased, models ant review knows), so the line can neither name
 # a reviewer plan will not run nor carry the repo's free text into the context.
 # A subshell: lib.sh exits on its own errors, and the session must not.
-if [ -f "$root/.ant/config" ]; then
-  ( cd "$root" && . "$HERE/libexec/lib.sh" 2>/dev/null || exit 0
+# S-antchup-013: a .ant/config that is there and not read stops lib.sh; its
+# one fixed line (no text of the repository's) is put into the session in
+# place of the reviewers, never "defaults".
+if [ -e "$root/.ant/config" ] || [ -L "$root/.ant/config" ]; then
+  ( cd "$root" && . "$HERE/libexec/lib.sh" 2>&1 || exit 0
     rv() { local v; v="$(review_tier_models "$1" 2>/dev/null)"; printf '%s' "${v:-defaults}" | sed 's/,/, /g'; }
     printf 'reviewers (.ant/config): tier 3 = %s; tier 4 = %s -- run exactly these (ant review plan); a skill text remembered from earlier in this session may be older\n' "$(rv 3)" "$(rv 4)"
   ) 2>/dev/null
