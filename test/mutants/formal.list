@@ -2,7 +2,7 @@
 # Each must make test/modelcheck.test.sh or test/formal.test.sh red:
 #   kit/scripts/mutants.sh -f test/mutants/formal.list -- bash -c 'bash test/modelcheck.test.sh && bash test/formal.test.sh'
 @@ kit/scripts/modelcheck.sh
-- [[ "$min" =~ ^[1-9][0-9]*$ ]] || broken
+- [[ "$min" =~ ^[1-9][0-9]{0,14}$ ]] || broken
 + [[ "$min" =~ ^[0-9]*$ ]] || broken
 - grep -qE '^[[:space:]]*(\(\*|\\\*)?[[:space:]]*Abstraction:' "$spec" ||
 + true ||
@@ -23,7 +23,7 @@
 - distinct="$(sed -n 's/^[0-9,]* states\{0,1\} generated, \([0-9,]*\) distinct states\{0,1\} found.*/\1/p' "$out" | tail -1 | tr -d ,)"
 + distinct="$(sed -n 's/^[0-9,]* states\{0,1\} generated, \([0-9,]*\) distinct states\{0,1\} found.*/\1/p' "$out" | tail -1 | cut -d, -f1)"
 @@ libexec/ant-gauntlet.sh
--       grep -qE -- '--min-states[[:space:]=]+[1-9][0-9]*([[:space:]]|$)' <<< "$l_cmd" ||
+-       grep -qE -- '--min-states[[:space:]=]+[1-9][0-9]{0,14}([[:space:]]|$)' <<< "$l_cmd" ||
 +       grep -qE -- '--min-states[[:space:]=]+[0-9]+([[:space:]]|$)' <<< "$l_cmd" ||
 -       if [ -z "$mc_spec" ]; then bad "a model-check layer names its .tla spec"
 +       if false; then bad "a model-check layer names its .tla spec"
@@ -46,3 +46,12 @@
 + grep:*.py:.
 - grep:*.c:__CPROVER
 + grep:*.c:.
+# Review C+D round 1 (S-gauntlet-021/022): a floor or a count past what the shell compares.
+@@ kit/scripts/modelcheck.sh
+- [[ "$min" =~ ^[1-9][0-9]{0,14}$ ]]
++ [[ "$min" =~ ^[1-9][0-9]*$ ]]
+- [[ "$distinct" =~ ^[0-9]{1,18}$ ]]
++ [[ "$distinct" =~ ^[0-9]+$ ]]
+@@ libexec/ant-gauntlet.sh
+- '--min-states[[:space:]=]+[1-9][0-9]{0,14}([[:space:]]|$)'
++ '--min-states[[:space:]=]+[1-9][0-9]*([[:space:]]|$)'

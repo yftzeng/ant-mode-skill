@@ -301,7 +301,7 @@ Feature: usage guard
     When  the PreToolUse hook runs ant usage check
     Then  in warn mode an alert, repeated as S-usage-guard-025 says: write the status file (`ant brief --status > <scratchpad>/status-<task>.md`: goal, decisions, files touched, open items, the exact next step), end the run and report its path -- the orchestrator resumes with a fresh agent from it, never with this one; the context rule says nothing more past this point
     And   between usage_ctx_warn (default 250000) and usage_ctx_handoff the context rule warns first: finish the current item, then hand over -- so the hand-over comes at a clean stopping point, not mid-item
-    And   in block mode every other call is denied, naming what is allowed: writing or reading a status*.md file, `ant brief --status` alone, SubagentHandback or SendMessage, and one wait or check for a running job -- the same one again is denied; the user (not the agent) may `ant usage ack --rule handoff` (a bare ack does not cover it)
+    And   in block mode every other call is denied, naming what is allowed: writing or reading a status*.md file, `ant brief --status` alone, SubagentHandback or SendMessage, and one wait or check for a running job: a call made only of waits and checks (a wait inside another command is not one), once per hand-over -- a second is denied; the user (not the agent) may `ant usage ack --rule handoff` (a bare ack does not cover it)
     And   ant brief --status prints the template with the verdict on stderr, and ant brief says how to hand over
 
   @S-usage-guard-044
@@ -313,7 +313,7 @@ Feature: usage guard
   Scenario: ant doctor names a rules file that is only @imports
     Given a .claude/rules/<name>.md (any depth) whose body after its frontmatter is only @<path> lines
     When  ant doctor runs
-    Then  it prints a notice naming the file: a path-scoped rule loads its own text and does not expand an @import -- put the rules in the file; it is not a problem (the exit status does not change)
+    Then  it prints a notice naming the file (printed cleaned: no control, C1, bidi or zero-width character from the name reaches the terminal): a path-scoped rule loads its own text and does not expand an @import -- put the rules in the file; it is not a problem (the exit status does not change)
     And   a rules file with text of its own, or with no frontmatter and only text, is not named
 ```
 
@@ -334,3 +334,4 @@ Feature: usage guard
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
 - 2026-12-01 · +S-usage-guard-040 +S-usage-guard-041 +S-usage-guard-042 +S-usage-guard-043 ~S-usage-guard-003 · decision: none -- measured over one week of a heavy multi-agent session: calls at more than 500k context were about half the cost, waiting and polling about a quarter, a memory file loaded from two checkouts a few percent; the context rule only warned and agents carried on, so the hand-over point is now a rule, polling and second loads are named, and the report attributes the cost; coordinator 2026-12-01: usage_ctx_warn 250000 below usage_ctx_handoff 300000, because agents told to hand over at about 300k overshot to 333-375k while mid-item, and a warning at 250k ("finish the current item, then hand over") gives a clean stopping point; one wait is never polling, and past the hand-over point the first wait for a job already running is still allowed (the same one again is not)
 - 2026-12-01 · +S-usage-guard-044 +S-usage-guard-045 · decision: none -- long agents ran to the 1M window's auto-compact (about 967K) and were resumed for days; the plugin's agents now compact at the hand-over point, the orchestration reference says one fresh agent per phase, and a rules file that is only @imports (which a path-scoped rule does not expand) is named; coordinator 2026-12-01: the agent definitions keep autoCompactWindow 300000 fixed (usage_ctx_handoff's default), a lower usage_ctx_handoff is matched with CLAUDE_CODE_AUTO_COMPACT_WINDOW, and no agent file is generated per repository
+- 2026-12-01 · ~S-usage-guard-043 ~S-usage-guard-045 · review C+D round 1 (sonnet, opus security lens) · decision: none -- OCD1-M4 (any call that held a wait, or a new wait each time, passed the hand-over block), OCD1-M6 (the rules-file name reached the terminal uncleaned)

@@ -91,13 +91,14 @@ Feature: the gauntlet cannot read green by accident
   @S-gauntlet-021
   Scenario: a model-check layer states a state floor and carries a negative control
     Given a layer that calls modelcheck.sh
-    Then  ant gauntlet lint refuses it without --min-states <n> (n >= 1)
+    Then  ant gauntlet lint refuses it without --min-states <n> (n >= 1, at most 15 digits: a longer floor is past what the shell compares)
     And   refuses a passing model-check layer unless a layer with expect fail:<ERE> runs modelcheck.sh on the same spec
   @S-gauntlet-022
   Scenario: the model-check runner tells a violation, a model too small to have looked, and a broken check apart
     Given TLC output for a pass, an invariant violation, a deadlock, a parse error, a run with no state count, and a pass under the floor
     When  scripts/modelcheck.sh reads it
     Then  its last line is the verdict: PASS with the distinct-state count and the floor (exit 0); VIOLATION or DEADLOCK quoting TLC's error line (exit 1); TOO SMALL naming count and floor (exit 1); BROKEN for a TLC that did not finish (exit 2)
+    And   a floor past 15 digits is refused (BROKEN) and a state count past 18 digits, one the shell cannot compare, is BROKEN -- never PASS
     And   a spec whose header does not state its abstraction ("Abstraction:") is BROKEN before TLC runs
   @S-gauntlet-023
   Scenario: TLC runs in a pinned container, and a host that cannot run it says so
@@ -145,3 +146,4 @@ Feature: the gauntlet cannot read green by accident
 - 2026-12-01 · +S-gauntlet-020 +S-gauntlet-021 +S-gauntlet-022 +S-gauntlet-023 +S-gauntlet-024 +S-gauntlet-025 · decision: none -- check-then-act races and lock order are reached by tests only by luck; a model checker enumerates interleavings, and the failure mode ant-mode guards against (a green that never looked) gets the same three answers as every other layer: a count with a floor, a negative control, a stated premise. TLC's container case runs only when asked (ANT_TEST_LIVE_TLC=1): it pulls an image (salvaged from an earlier in-repo branch)
 - 2026-12-01 · +S-gauntlet-026 · decision: none -- Bombadil (antithesishq, MIT) brings property-based testing to live UIs with temporal properties over traces; its concepts (default properties, shrinking with a seed, exploration coverage) apply beyond UIs (salvaged from an earlier in-repo branch)
 - 2026-12-01 · +S-gauntlet-027 · decision: none -- defects cluster at API boundaries, isolation anomalies and dependency failures; Schemathesis, Porcupine/Elle and Toxiproxy each check one of those against the running code, under the same anti-vacuity rules (salvaged from an earlier in-repo branch)
+- 2026-12-01 · ~S-gauntlet-021 ~S-gauntlet-022 · review C+D round 1 (sonnet, opus security lens) · decision: none -- SCD1-M2 (a floor or count past what the shell compares made the floor test error and read as a pass)

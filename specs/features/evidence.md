@@ -173,8 +173,8 @@ Feature: evidence per old-coder's report
   @S-evidence-033
   Scenario: a VERIFIED journey that cites a ui-walk directory is checked against it
     Given a VERIFIED line in .ant/work/<name>/walk that names .ant/work/<name>/ui/<dir>/
-    Then  the directory must hold walk.md whose last "- result:" line is "pass" and at least one screenshot (.png .jpg .jpeg .webp) or video (.webm .mp4); under ui_paths= no changed UI file may be newer than that walk.md
-    And   a missing directory, a failed walk, a walk with nothing seen, or a walk older than the UI it claims fails the run before any layer runs, naming the journey
+    Then  the directory must hold walk.md whose first "- journey:" line is the VERIFIED line's journey and whose last "- result:" line is "pass" and at least one screenshot (.png .jpg .jpeg .webp) or video (.webm .mp4); under ui_paths= no changed UI file may be newer than that walk.md
+    And   a missing directory, another journey's walk, a failed walk, a walk with nothing seen, or a walk older than the UI it claims fails the run before any layer runs, naming the journey
   @S-evidence-034
   Scenario: the kit runs a UI walk and records what it saw
     When  scripts/ui-walk.sh --change <name> --journey <journey> --base-url <url> --role <role> -- <command> runs
@@ -231,3 +231,4 @@ Feature: evidence per old-coder's report
 - 2026-12-01 · +S-evidence-031 · decision: none -- a property test that ran zero examples is green and checked nothing; the seed makes a failure reproducible, and the max sequence length says how deep a stateful test went (salvaged from an earlier in-repo branch)
 - 2026-12-01 · +S-evidence-032 +S-evidence-033 +S-evidence-034 · decision: none -- "done" for a UI change meant the gate was green, never that anyone used the page; the walk outcomes of S-evidence-027 had no runner and nothing asked for them. Under ui_paths= a change is walked by a script that keeps screenshots or a video, or the walk file says why not (NOT VERIFIED / INCONCLUSIVE: the recorded waiver, carried as walk debt); a failed walk verifies nothing and is recorded INCONCLUSIVE (salvaged from an earlier in-repo branch)
 - 2026-12-01 · ~S-evidence-027 ~S-evidence-034 +S-evidence-035 · decision: none -- operator (2026-12-01, "two cases"): a UI walk that ran and failed a step was recorded INCONCLUSIVE and the change passed with debt, so a broken journey could ship; a walk that ran and failed now fails ant evidence, and only a walk that could not run (no browser, the app not up, a runner error before the first step) stays debt -- the runner tells the two apart from the exit status and the step lines, not from log text
+- 2026-12-01 · ~S-evidence-033 · review C+D round 1 (sonnet, opus security lens) · decision: none -- OCD1-M5 (a VERIFIED journey could cite another journey's passing walk)

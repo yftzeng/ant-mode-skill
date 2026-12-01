@@ -59,3 +59,7 @@
 +         if false; then why=
 - if [ -z "$review_bad" ] && [ -n "$ui_files" ] && [ ! -f "$dir/walk" ]; then
 + if false; then
+# Review C+D round 1 (S-evidence-033): the cited walk is this journey's.
+@@ libexec/ant-evidence.sh
+- elif wjm="$(sed -n 's/^- journey: //p' "$wm" | head -1)"; [ "$wjm" != "$wj" ]; then
++ elif wjm="$(sed -n 's/^- journey: //p' "$wm" | head -1)"; false; then

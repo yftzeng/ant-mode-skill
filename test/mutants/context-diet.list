@@ -12,3 +12,7 @@
 @@ agents/ant-reviewer.md
 - autoCompactWindow: 300000
 + autoCompactWindow: 967000
+# Review C+D round 1 (S-usage-guard-045): the rules-file notice printed cleaned.
+@@ libexec/ant-doctor.sh
+- put the rules in the file itself" | strip_unsafe
++ put the rules in the file itself"

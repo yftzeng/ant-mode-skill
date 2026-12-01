@@ -23,3 +23,9 @@
 + [[ "$days" =~ ^[0-9a-z]+$ ]] ||
 - git rev-parse -q --verify "$branch^{commit}" >/dev/null ||
 + true ||
+# Review C+D round 1 (S-metrics-003): the ledger only in a trusted repository, the line cleaned.
+@@ libexec/ant-metrics.sh
+- if ! repo_trusted; then
++ if false; then
+- echo "  hotfixes: $hot_line" | strip_unsafe
++ echo "  hotfixes: $hot_line"

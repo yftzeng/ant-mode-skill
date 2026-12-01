@@ -9,12 +9,14 @@ Feature: review-budget
     Given .ant/config sets review_budget_tier<N>_base= (and review_budget_per_kloc=, default 100000), or review_budget_tier<N>= (1-9999999999), which wins
     When  ant review plan --tier N --author <model> --change <name> runs at tier 3 or 4
     Then  it prints "budget: <total> tok = <base> base + <k> kloc x <per> (<lines> changed lines)", the lines changed since the change's base with untracked files counted and k rounded up, or "budget: <n> tok (review_budget_tier<N>=)"; then the usage so far, what remains and the next round's estimate (the average of the recorded rounds, else review_round_tokens=, default 300000)
+    And   the change's base is .ant/work/<name>/base when it holds a commit id (4-64 hex digits naming a commit); any other text is never handed to git -- HEAD is the base
     And   without --change a set budget is printed as before, with a line saying --change <name> computes it and checks it before a round
   @S-review-budget-002
   Scenario: each round's usage is recorded, and evidence holds the review to the budget
     Given a budget is set and review.md's header says "- rounds: <n>"
     Then  each round 1..n has at least one "- round <i>: <who> <tokens> tok" line, or ant evidence fails naming the round
-    And   the usage summed over those lines above the budget (plus every "- budget raise: +<n> tok" and "- autocontinue: +<n> tok" line) fails without "- budget override: <the operator's words> (<date>)" or a budget stop; with one it passes, the report's header keeps the override, the layer table has "| review budget | <tier> | review.md | used <u> of <b> tok |", scripts/commit.sh --change carries it as Evidence-budget-override and ant push-scope names it
+    And   a raise counts only in the form ant writes it -- "- budget raise: +<n> tok by "<words>" (<date>)" or "- autocontinue: +<n> tok (review_autocontinue_tier<N>=...) (<date>)" -- and each counted raise is named: the report's header "- budget raise: ...", Evidence-budget-raise from scripts/commit.sh --change, "review budget raise:" in ant push-scope; a header with more than one "- rounds:" line fails
+    And   the usage summed over those lines above the budget (plus every counted raise) fails without "- budget override: <the operator's words> (<date>)" or a budget stop; with one it passes, the report's header keeps the override, the layer table has "| review budget | <tier> | review.md | used <u> of <b> tok |", scripts/commit.sh --change carries it as Evidence-budget-override and ant push-scope names it
   @S-review-budget-003
   Scenario: a round that would cross the budget parks before it starts
     Given a budget is set and the usage so far plus the next round's estimate is above it
@@ -67,7 +69,9 @@ Feature: review-budget
 ## Must NOT
 - @N-review-budget-001 with neither review_budget_tier<N>= nor review_budget_tier<N>_base= set (or set to none), there is no ceiling: plan never parks, ant evidence requires no usage line and adds no budget row, and neither needs python3 (the operator, 2026-11-20)
 - @N-review-budget-002 no finding text or operator word reaches a terminal, a hook reason, a backlog line, a commit message or review.md's header with a control, C1, bidi or zero-width character or a line break; the Stop hook never blocks twice for one decision state
+- @N-review-budget-003 no file under .ant/work is read or written through a link, and none is read past 1 MiB (the backlog a STOP appends to: 8 MiB, and never through a link either); .ant/config is read only under a .ant that is a directory of this repository; a linked .ant or .ant/work is refused (ant pending FAILED, the Stop hook silent); a file that cannot be read so is named "unreadable (<why>)", never shown
 
 ## Revisions
 - 2026-12-01 · created · decision: none -- salvaged from an earlier in-repo branch; reworded for the operator's 2026-11-20 decision (no token ceiling by default): the budget machinery exists only where a repository sets a budget, the Stop hook ships off, the stop's backlog lines go to backlog= and no configured command runs
 - 2026-12-01 · +S-review-budget-001 +S-review-budget-002 +S-review-budget-003 +S-review-budget-004 +S-review-budget-005 +S-review-budget-006 +S-review-budget-007 +S-review-budget-008 +S-review-budget-009 +S-review-budget-010 +S-review-budget-011 +S-review-budget-012 +N-review-budget-001 +N-review-budget-002 · decision: none -- coordinator 2026-12-01 on the phase C question: active only where review_budget_tier<N>= or review_budget_tier<N>_base= is set; unset means no budget and no parking
+- 2026-12-01 · ~S-review-budget-001 ~S-review-budget-002 +N-review-budget-003 · review C+D round 1 (sonnet, opus security lens) · decision: none -- SCD1-H1 (a recorded base reached git as an option), OCD1-H1 OCD1-M1 SCD1-M1 (links and unbounded reads under .ant/work), OCD1-M2 OCD1-M3 (any "- budget raise:" text counted, two "- rounds:" lines)

@@ -2,7 +2,7 @@
 # The review budget, ant pending and the Stop hook, in a throwaway repo.
 # @S-review-budget-001 @S-review-budget-002 @S-review-budget-003 @S-review-budget-004 @S-review-budget-005 @S-review-budget-006
 # @S-review-budget-007 @S-review-budget-008 @S-review-budget-009 @S-review-budget-010 @S-review-budget-011
-# @S-review-budget-012 @N-review-budget-001 @N-review-budget-002
+# @S-review-budget-012 @N-review-budget-001 @N-review-budget-002 @N-review-budget-003
 # shellcheck disable=SC2034 # rc, REF and the like are read inside check's eval strings
 set -uo pipefail
 HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -88,6 +88,10 @@ printf -- '--output=%s\n' "$T/precious" > .ant/work/big/base
 plan > "$T/p0x" 2>&1
 check "a base that names no commit is not handed to git: HEAD is the base, no file written" \
   '[ "$(cat "$T/precious")" = keep ] && grep -q "(2345 changed lines)" "$T/p0x" || { cat "$T/p0x"; false; }'
+printf 'HEAD~2\n' > .ant/work/big/base
+plan > "$T/p0y" 2>&1
+check "a base that is a name, not a commit id, is not handed to git either: HEAD is the base" \
+  'grep -q "(2345 changed lines)" "$T/p0y" || { cat "$T/p0y"; false; }'
 cp "$T/big.base" .ant/work/big/base
 printf 'review_budget_tier3=700000\n' >> .ant/config
 plan > "$T/p1" 2>&1
@@ -232,6 +236,7 @@ sed -i 's|^backlog=.*|backlog=notes/link.md|' .ant/config
 converging
 CH=rec plan > "$T/rp4" 2>&1; rc=$?
 check "STOP: a backlog= that is a symbolic link is refused, nothing written" '[ "$rc" != 0 ] && [ ! -e "$T/outside2.md" ] && ! grep -q "^- budget stop" "$RV"'
+check "STOP: a linked backlog= is refused as outside the repository, where it leads" 'grep -q "outside the repository" "$T/rp4" || { cat "$T/rp4"; false; }'
 sed -i '/^backlog=/d; /^backlog_priorities=/d' .ant/config
 
 # @S-review-budget-003
@@ -276,6 +281,7 @@ rm -f .ant/work/.pending-reminded
 hook true > "$T/h4"
 check "Stop hook: stop_hook_active lets it through" '! grep -q "block" "$T/h4"'
 # A clone's links, devices and huge files under .ant/work: never followed, never read whole (review CD r1).
+# @N-review-budget-003
 printf 'export A=1\n' > "$T/bashrc"; printf 'ssh-key\n' > "$T/keys"; printf 'SECRET=1\n' > "$T/cred"
 rm -f .ant/work/.pending-reminded .ant/work/.backlog-auto.shown
 printf 'x\tfinding\thigh\n' > .ant/work/.backlog-auto
@@ -302,9 +308,16 @@ printf 'mine\n' > "$T/mine.md"; ln -s "$T/mine.md" .ant/work/lnk/review.md
 CH=lnk plan > "$T/k9" 2>&1
 check "a link at review.md: refused, never read or written through" '[ "$(cat "$T/mine.md")" = mine ] && grep -q "FAILED" "$T/k9" || { cat "$T/k9"; false; }'
 rm -rf .ant/work/lnk
+mkdir -p "$T/elsewhere3"; printf -- '- status: awaiting decision\n- summary: OUTSIDE3\n' > "$T/elsewhere3/review-pending.md"
+ln -s "$T/elsewhere3" .ant/work/lnk3
+"$ANT" pending > "$T/n10" 2>&1
+check "a link at .ant/work/<change>: nothing under it read, the change named unreadable" \
+  '! grep -q OUTSIDE3 "$T/n10" && grep -q "lnk3: unreadable" "$T/n10" || { cat "$T/n10"; false; }'
+rm -f .ant/work/lnk3
 R2="$T/r2"; cp -a "$R" "$R2"; mkdir -p "$T/elsewhere"; printf 'y\tother finding\tlow\n' > "$T/elsewhere/.backlog-auto"
 rm -rf "$R2/.ant/work"; ln -s "$T/elsewhere" "$R2/.ant/work"
-( cd "$R2" && "$ANT" pending ) > "$T/n9" 2>&1
+( cd "$R2" && "$ANT" pending ) > "$T/n9" 2>&1; rc=$?
+check "a link at .ant/work: ant pending FAILED, naming it" '[ "$rc" != 0 ] && grep -q "^ant pending: FAILED (.ant/work is not a directory" "$T/n9" || { cat "$T/n9"; false; }'
 check "a link at .ant/work: nothing under it read or written" \
   '[ ! -e "$T/elsewhere/.backlog-auto.shown" ] && [ ! -e "$T/elsewhere/.pending-reminded" ] && ! grep -q "other finding" "$T/n9" || { cat "$T/n9"; false; }'
 check "hooks.json registers the Stop hook" 'grep -q "\"Stop\"" "$HOME_DIR/hooks/hooks.json" && grep -q "hooks/stop-pending.sh" "$HOME_DIR/hooks/hooks.json"'

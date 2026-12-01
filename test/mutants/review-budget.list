@@ -41,10 +41,10 @@
 +                 self.opens.append((m.group(1).lower(), m.group(2).strip()))
 -  -‮
 +  -‭
--         return [[clean(x) for x in l.split("\t")] + ["", "", ""]
-+         return [[x for x in l.split("\t")] + ["", "", ""]
--     if conf("review_stop_hook") != "on":
-+     if False:
+-     return [[clean(x) for x in l.split("\t")] + ["", "", ""]
++     return [[x for x in l.split("\t")] + ["", "", ""]
+-     if conf("review_stop_hook") != "on" or work_state():
++     if work_state():
 -         if read(os.path.join(".ant", "work", ".pending-reminded")).strip() == state_hash(items):
 +         if False:
 -     if not isinstance(data, dict) or data.get("stop_hook_active"):
@@ -72,3 +72,22 @@
 @@ hooks/stop-pending.sh
 - grep -qx 'review_stop_hook=on' "$top/.ant/config" 2>/dev/null || exit 0
 + true || exit 0
+# Review C+D round 1 (N-review-budget-003, S-review-budget-001/002): a base that names no commit,
+# links and long files under .ant/work, the raise form, two "- rounds:" lines.
+@@ libexec/ant-review-budget.py
+- if re.fullmatch(r"[0-9a-fA-F]{4,64}", rec) else ""
++ if rec else ""
+- fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | (0 if follow else os.O_NOFOLLOW))
++ fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+-         if n > cap:
++         if False:
+-             raise OSError(f"{d}: not a directory of this repository (a link?)")
++             pass
+-         os.replace(tmp, path)
++         open(path, "wb").write(data)
+-             return f"{d} is not a directory of this repository (a link?)"
++             pass
+- m = re.match(r'^- budget raise: \+(\d{1,10}) tok by "([^"]+)" \((\d{4}-\d{2}-\d{2})\)\s*$', line)
++ m = re.match(r'^- budget raise: \+(\d{1,10}) tok()()', line)
+-     if rv.rounds_lines > 1:
++     if False:
