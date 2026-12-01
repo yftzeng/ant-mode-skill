@@ -112,8 +112,11 @@ def git_is_commit(root: pathlib.Path) -> Callable[[str], bool]:
 _HEX = re.compile(r"[0-9a-f]{4,64}")
 _FULL = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 #: git reads an annotated tag whole to say what it names: a larger one (a
-#: clone can carry one of any size that packs to KBs) is not followed (review B r13).
+#: clone can carry one of any size that packs to KBs) is not read (review B r13),
+#: and a citation that needs it is unreadable (review B r14), as is one behind
+#: more than _TAG_DEPTH tags.
 _TAG_MAX = 1 << 20
+_TAG_DEPTH = 8
 #: Bytes of names per `git rev-parse` call, well under any system's ARG_MAX.
 _ARGV_MAX = 100_000
 
@@ -309,11 +312,13 @@ def _tag_targets(root: pathlib.Path, tags: list[str]) -> dict[str, tuple[str, st
 
 def _peel(root: pathlib.Path, tags: list[str]) -> dict[str, str]:
     """{tag id: commit id} for each annotated tag that names a commit, through
-    up to 8 tags of at most _TAG_MAX each. What a tag names must be an
-    object this clone has, of the type the tag says, as git's peel needs."""
+    up to _TAG_DEPTH tags of at most _TAG_MAX each; a longer chain, or a tag
+    in it over _TAG_MAX, raises Unreadable: git would peel it, the scan cannot
+    tell what it names (review B r14). What a tag names must be an object this
+    clone has, of the type the tag says, as git's peel needs."""
     out: dict[str, str] = {}
     pending = {t: t for t in tags}
-    for _ in range(8):
+    for _ in range(_TAG_DEPTH):
         if not pending:
             break
         named = _tag_targets(root, sorted(set(pending.values())))
@@ -327,8 +332,12 @@ def _peel(root: pathlib.Path, tags: list[str]) -> dict[str, str]:
                 continue
             if ty == "commit":
                 out[s] = tid
-            elif ty == "tag" and sz <= _TAG_MAX:
+            elif ty == "tag" and sz > _TAG_MAX:
+                raise Unreadable(f"cited tag {s[:12]} names a tag over 1 MiB ({tid[:12]}), not read")
+            elif ty == "tag":
                 pending[s] = tid
+    if pending:
+        raise Unreadable(f"cited tag {min(pending)[:12]} is more than {_TAG_DEPTH} tags from what it names, not followed")
     return out
 
 
@@ -339,16 +348,21 @@ def git_commits(root: pathlib.Path, names: Iterable[str]) -> dict[str, str]:
     id, among the objects this clone has (_local): one is that object;
     several are the one commit-ish among them, as `<name>^{commit}` reads a
     short id (core.disambiguate=committish), else none. An annotated tag
-    counts as the commit it names, through up to 8 tags of at most _TAG_MAX
-    each. Only hex names reach git. A git call that fails, is cut short or
-    runs past the scan's deadline raises Unreadable: no name reads as none
-    because git could not answer (review B r13)."""
+    counts as the commit it names, through up to _TAG_DEPTH tags of at most
+    _TAG_MAX each. Only hex names reach git. A git call that fails, is cut
+    short or runs past the scan's deadline raises Unreadable: no name reads as
+    none because git could not answer (review B r13); nor because the scan
+    would not read a tag, a candidate tag over _TAG_MAX or a longer chain
+    (review B r14)."""
     names = [n for n in dict.fromkeys(names) if _HEX.fullmatch(n)]
     if not names:
         return {}
     cands = _local(root, names)
     info = _info(root, sorted({i for cs in cands.values() for i in cs}))
-    peeled = _peel(root, sorted(i for i, (ty, sz) in info.items() if ty == "tag" and sz <= _TAG_MAX))
+    big = sorted(i for i, (ty, sz) in info.items() if ty == "tag" and sz > _TAG_MAX)
+    if big:
+        raise Unreadable(f"cited tag {big[0][:12]} is over 1 MiB, not read")
+    peeled = _peel(root, sorted(i for i, (ty, sz) in info.items() if ty == "tag"))
     out: dict[str, str] = {}
     for n, cs in cands.items():
         ok = [i for i in cs if info[i][0] == "commit" or i in peeled]

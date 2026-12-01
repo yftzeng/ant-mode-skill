@@ -236,7 +236,9 @@ check "a partial clone: a cited id of an object it lacks stops no other answer -
   '[ $rc -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4n" && ! GIT_NO_LAZY_FETCH=1 git -C "$T/pc2" cat-file -e "$(cat "$T/po2.blob")" 2>/dev/null'
 # git reads an annotated tag whole: a cited tag of 200 MiB (a few hundred KB
 # packed) held that much, and under a limit lost every other tag's answer
-# (review B r13). A tag over 1 MiB is not followed; the big one sorts first.
+# (review B r13). A tag over 1 MiB is not read; the big one sorts first.
+# What it names cannot be told, so the citations are unreadable -- FAILED,
+# never OK over the small tag's dangling commit (review B r14).
 mkdir -p "$T/bt/docs" && (cd "$T/bt" && git init -q . && git config user.email t@example.invalid && git config user.name t &&
   git commit -q --allow-empty -m root && root="$(git rev-parse HEAD)" && git checkout -q -b side && git commit -q --allow-empty -m side &&
   while :; do git tag -f -a -m "small $RANDOM" small >/dev/null 2>&1; case "$(git rev-parse small)" in [8-9a-f]*) break ;; esac; done &&
@@ -248,8 +250,26 @@ mkdir -p "$T/bt/docs" && (cd "$T/bt" && git init -q . && git config user.email t
   git update-ref refs/tags/big "$big" && rm -f "$T/bigtagmsg" &&
   printf -- '- `P2` **x** -- see `%s` and `%s`\n' "$big" "$(git rev-parse small)" > docs/backlog.md && git add -A && git commit -qm bl)
 (ulimit -v 150000 && python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check) > "$T/s4t" 2>&1; rc=$?
-check "a cited annotated tag of 200 MiB is not read whole: the small tag's dangling commit is still found" \
-  '[ $rc -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4t"'
+check "a cited annotated tag of 200 MiB is not read whole: the citations are unreadable, FAILED naming its size" \
+  '[ $rc -eq 1 ] && last "$T/s4t" | grep -qF "citations unreadable" && grep -q "over 1 MiB" "$T/s4t" && ! grep -q Traceback "$T/s4t"'
+# Review B r14: a cited tag whose chain git peels but the scan does not follow
+# (more than 8 tags, or a nested tag over 1 MiB) left that citation out, so a
+# dangling commit at its end read OK. Each is now unreadable -- FAILED; a
+# chain of 8 is followed and its dangling commit found.
+(cd "$T/bt" && p="$(git rev-parse small)" && for i in 2 3 4 5 6 7 8 9; do
+   p="$(printf 'object %s\ntype tag\ntag c%s\ntagger t <t@example.invalid> 1700000000 +0000\n\nc%s\n' "$p" "$i" "$i" | git hash-object -t tag -w --stdin)" &&
+   echo "$p" > "$T/bt.c$i" || exit 1; done &&
+ printf 'object %s\ntype tag\ntag w\ntagger t <t@example.invalid> 1700000000 +0000\n\nw\n' "$(git rev-parse big)" | git hash-object -t tag -w --stdin > "$T/bt.w")
+for n in 8 9 w; do
+  printf -- '- `P2` **x** -- see `%s` and `%s`\n' "$(git -C "$T/bt" rev-parse --short=12 HEAD)" "$(cat "$T/bt.c$n" "$T/bt.$n" 2>/dev/null)" > "$T/bt/docs/backlog.md"
+  (ulimit -v 150000 && python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check) > "$T/s4c$n" 2>&1; echo $? > "$T/s4c$n.rc"
+done
+check "a cited chain of 8 tags is followed: its dangling commit is found" \
+  '[ "$(cat "$T/s4c8.rc")" -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4c8" && ! grep -q unreadable "$T/s4c8"'
+check "a cited chain of 9 tags is not followed: the citations are unreadable, FAILED -- not OK" \
+  '[ "$(cat "$T/s4c9.rc")" -eq 1 ] && last "$T/s4c9" | grep -qF "citations unreadable" && grep -q "more than 8 tags" "$T/s4c9"'
+check "a cited tag of a 200 MiB tag: the inner one is not read, the citations are unreadable, FAILED -- not OK" \
+  '[ "$(cat "$T/s4cw.rc")" -eq 1 ] && last "$T/s4cw" | grep -qF "citations unreadable" && grep -q "over 1 MiB" "$T/s4cw" && ! grep -q Traceback "$T/s4cw"'
 # A tag header naming its commit by an abbreviated id is no tag git reads
 # (review B r13): it names nothing, so it is no dangling citation either.
 (cd "$T/bt" && c="$(git rev-parse HEAD)" &&
