@@ -1,0 +1,38 @@
+# The UI walk runner and what ant evidence asks of a UI change (0.11.0, salvage item 6).
+# Each must make test/ui-walk.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/ui-walk.list -- bash test/ui-walk.test.sh
+# (S-nightly-015's one mutant is in nightly-dir.list, run with test/nightly.test.sh.)
+@@ kit/scripts/ui-walk.sh
+- if [ "$rc" -ne 0 ]; then why="the walk exited $rc"
++ if false; then why="the walk exited $rc"
+- elif [ "$((shots + videos))" -eq 0 ]; then why=
++ elif false; then why=
+- elif [ -z "$routes" ] || [ "$nsteps" -eq 0 ]; then why=
++ elif false; then why=
+-   "$@" < /dev/null > "$dir/run.log" 2>&1
++   "$@" > "$dir/run.log" 2>&1
+- clean() { LC_ALL=C tr -d '\000-\010\013-\037\177' | sed 's/ -- / - /g'; }
++ clean() { cat; }
+- if (index(s, j " -- ") == 1) next;
++ if (0) next;
+-   [ -f ".ant/work/$change/base" ] || {
++   true || {
+- UI_WALK_ROLE="$role" UI_WALK_JOURNEY
++ UI_WALK_ROLE="" UI_WALK_JOURNEY
+@@ libexec/ant-evidence.sh
+-              e="${e}[^/]*" ;;
++              e="${e}.*" ;;
+-         '*') if [ "${g:$i:3}" = '**/' ]; then e="$e(.*/)?"; i=$((i + 3)); continue
++         '*') if [ "${g:$i:3}" = '**/' ]; then e="$e"; i=$((i + 3)); continue
+-       [ -z "$ui_files" ] || { review_bad="UI unverified: VERIFIED
++       true || { review_bad="UI unverified: VERIFIED
+-     if [ ! -f "$wm" ]; then why=
++     if false; then why=
+-     elif [ "$(sed -n 's/^- result: //p' "$wm" | tail -1)" != pass ]; then why=
++     elif [ "$(sed -n 's/^- result: //p' "$wm" | tail -1)" = nothing ]; then why=
+-     elif [ -z "$(find "$ROOT/$cited"
++     elif false && [ -z "$(find "$ROOT/$cited"
+-         if [ "$ROOT/$uf" -nt "$wm" ]; then why=
++         if false; then why=
+- if [ -z "$review_bad" ] && [ -n "$ui_files" ] && [ ! -f "$dir/walk" ]; then
++ if false; then

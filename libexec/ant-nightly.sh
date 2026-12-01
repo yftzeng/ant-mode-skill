@@ -13,6 +13,7 @@
 # .ant/nightly.conf, the project's part, one entry per line (# comments):
 #   layer | <name> | <command>          a check no gate runs (whole-repo mutants, flaky detection, ...)
 #   replay | <name> | <command>         a deterministic UI-walk script: every replay, every night
+#                                       (layers and replays see ANT_NIGHTLY_DIR, the night's directory)
 #   walk | <name> | <command>           an agent UI walk of one journey (costs tokens)
 #   walk-paths | <name> | <ERE>         the paths whose change since the last green night selects it
 #   conflict | <name> | <command>       exit 0 = a conflicting job runs now: the night is skipped
@@ -417,7 +418,8 @@ run_night() {
       case "$k" in layer|replay) ;; *) continue ;; esac
       # nightly_layers= chooses layers; every replay runs every night.
       [ "$want" = all ] || [ "$k" = replay ] || case ",$want," in *",$name,"*) ;; *) continue ;; esac
-      s="$(date +%s)"; run_limited "$(val nightly_layer_timeout_min)" bash -c "$cmd" > "$dir/$name.log" 2>&1; rc=$?; e="$(date +%s)"
+      # S-nightly-015: a replay can keep its walk beside the report.
+      s="$(date +%s)"; run_limited "$(val nightly_layer_timeout_min)" env ANT_NIGHTLY_DIR="$dir" bash -c "$cmd" > "$dir/$name.log" 2>&1; rc=$?; e="$(date +%s)"
       nl=$((nl + 1))
       if [ "$rc" -eq 0 ]; then r=pass; else r="red (rc $rc)"; red="$red $name"; fi
       printf '| %s | %s | %s | %s | %s.log |\n' "$name" "$k" "$r" "$((e - s))" "$name" >> "$dir/body"

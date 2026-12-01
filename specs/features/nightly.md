@@ -113,6 +113,11 @@ Feature: nightly
     And   a night with no verdict of its own is announced with how it is known ("<date> (the run started and did not finish)" or "<date> (it ran: its nightly-fix branch exists, its record is gone)")
     And   a re-run of a date whose RED names no commit looks back to the nights before for the same-commit rule; a skipped re-run of a date already RED sends nothing new
     And   every git the runner itself calls runs with core.fsmonitor=false (status and ls-files would run the checkout's hook)
+  @S-nightly-015
+  Scenario: a replay can keep its walk with the night's report
+    Given a replay entry whose command is scripts/ui-walk.sh --out "$ANT_NIGHTLY_DIR/ui" ...
+    When  the night runs it
+    Then  layer and replay commands see ANT_NIGHTLY_DIR, the night's own directory (<logs_dir>/nightly/<date>), so the walk's screenshots, video and walk.md sit beside REPORT.md
 ```
 
 ## Must NOT
@@ -130,3 +135,4 @@ Feature: nightly
 - 2026-11-29 · +S-nightly-013 ~S-nightly-012 · decision: none -- operator (2026-11-29): the fix agent needs a channel that cannot be retracted (slack, discord, email; other on the user's word), Telegram and ntfy alone do not qualify; anything that needs the agent to use the notification credentials is a documented residual. Tier 4 review round 7 (sonnet, opus security lens): the secrets file was read live, so an agent could redirect later messages unseen; the provisional invited a later GREEN to override it; SKIPPED lines lent their "at <hex>" to the rule; a SKIPPED re-run stopped the same-date rule; set refused unrelated keys under a stored combination and took a channel with no key
 - 2026-11-30 · +S-nightly-014 ~S-nightly-012 ~S-nightly-013 · decision: none -- operator (2026-11-30): Discord classed with Telegram and ntfy -- it receives everything and does not qualify alone, because a webhook can delete a message whose id it guesses; review round 8 LOWs (opus security lens, sonnet): set decided "off" from any nightly=off in the call and never counted nightly=on, so a Telegram-only agent could be stored and turned back on; fhash read the ls date column (a false red at six months) and blocked on a FIFO; a branch-only night was announced as "started and did not finish"; a RED with no commit stopped the look-back; a blank OTHER_NOTIFY_CMD counted as a channel; each skipped re-run of a red date sent another RED; git status ran the checkout's fsmonitor
 - 2026-12-01 · ~S-nightly-014 · decision: none -- review A round 1 (sonnet, opus security lens): at run time a blank or comment-only EMAIL_TO was still handed to mail, so a permissive MTA made it "sent" and qualifying; a linked ~/.curlrc was hashed by its target name only; fix-agent-changed-notify also matched a left process named like curlrc; "never blocks" claimed more than a check-then-read gives
+- 2026-12-01 · +S-nightly-015 · decision: none -- a replay is a UI walk script; scripts/ui-walk.sh --out "$ANT_NIGHTLY_DIR/ui" keeps its screenshots beside the night's report instead of in a directory no report names

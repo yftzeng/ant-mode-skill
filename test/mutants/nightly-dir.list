@@ -1,0 +1,5 @@
+# S-nightly-015 (0.11.0). Must make test/nightly.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/nightly-dir.list -- bash test/nightly.test.sh
+@@ libexec/ant-nightly.sh
+- env ANT_NIGHTLY_DIR="$dir" bash -c "$cmd"
++ env ANT_NIGHTLY_DIRX="$dir" bash -c "$cmd"

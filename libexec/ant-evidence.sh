@@ -732,6 +732,67 @@ if [ -z "$review_bad" ] && [ -f "$dir/walk" ]; then
   [ -z "$review_bad" ] || echo "  ✗ $review_bad"
   [ -n "$review_bad" ] || printf '%b' "$walk_rows" | sed -E 's/^\| walk \| [1-4] \| walk \| /  - walk: /; s/ \| \| \| \|$//'
 fi
+# S-evidence-032 / S-evidence-033: under ui_paths= a changed UI file is walked
+# (a VERIFIED line citing the ui-walk directory that shows it) or recorded as
+# not walked (NOT VERIFIED / INCONCLUSIVE: debt). A cited walk is checked
+# against its directory whatever ui_paths= says.
+ui_glob_ere() {  # <glob>... -> one anchored ERE: ** any depth, * and ? within a directory
+  local g e c i n out=""
+  for g in "$@"; do
+    e="" i=0 n=${#g}
+    while [ "$i" -lt "$n" ]; do
+      c="${g:$i:1}"
+      case "$c" in
+        '*') if [ "${g:$i:3}" = '**/' ]; then e="$e(.*/)?"; i=$((i + 3)); continue
+             elif [ "${g:$i:2}" = '**' ]; then e="$e.*"; i=$((i + 2)); continue
+             fi
+             e="${e}[^/]*" ;;
+        '?') e="${e}[^/]" ;;
+        .|'['|']'|'\'|'^'|'$'|'('|')'|'+'|'{'|'}'|'|') e="$e\\$c" ;;
+        *) e="$e$c" ;;
+      esac
+      i=$((i + 1))
+    done
+    out="${out:+$out|}^$e\$"
+  done
+  printf '%s\n' "$out"
+}
+ui_files=""
+if [ -z "$review_bad" ] && [ -n "$(conf ui_paths)" ] && [ -n "$base" ]; then
+  # shellcheck disable=SC2046  # the globs are space separated, and must not expand here
+  ui_re="$(set -f; ui_glob_ere $(conf ui_paths))"
+  ui_files="$({ git -c core.quotePath=false diff --name-only "$base" -- 2>/dev/null
+    git -c core.quotePath=false ls-files --others --exclude-standard; } | sort -u | grep -E -- "$ui_re")"
+fi
+if [ -z "$review_bad" ] && [ -f "$dir/walk" ]; then
+  while IFS= read -r wl || [ -n "$wl" ]; do
+    wl="$(trim "${wl%$'\r'}")"
+    [[ "$wl" =~ ^VERIFIED\ (.+[^[:space:]])\ --\ (.*)$ ]] || continue
+    wj="$(trim "${BASH_REMATCH[1]}")"
+    cited="$(grep -oE "\.ant/work/$name/ui/[A-Za-z0-9][A-Za-z0-9._-]*/" <<<"${BASH_REMATCH[2]}" | head -1)"
+    if [ -z "$cited" ]; then
+      [ -z "$ui_files" ] || { review_bad="UI unverified: VERIFIED $(cell "${wj:0:80}") cites no walk -- under ui_paths= a VERIFIED journey names the directory scripts/ui-walk.sh wrote (.ant/work/$name/ui/<dir>/), or it is NOT VERIFIED with what it needs"; break; }
+      continue
+    fi
+    wm="$ROOT/${cited}walk.md"
+    if [ ! -f "$wm" ]; then why="no walk.md in $cited"
+    elif [ "$(sed -n 's/^- result: //p' "$wm" | tail -1)" != pass ]; then why="the walk in $cited did not pass ($(cell "$(sed -n 's/^- result: //p' "$wm" | tail -1 | cut -c1-80)"))"
+    elif [ -z "$(find "$ROOT/$cited" -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' -o -iname '*.webm' -o -iname '*.mp4' \) | head -1)" ]; then
+      why="no screenshot or video in $cited"
+    else
+      why=""
+      while IFS= read -r uf; do
+        [ -n "$uf" ] && [ -e "$ROOT/$uf" ] || continue
+        if [ "$ROOT/$uf" -nt "$wm" ]; then why="the walk in $cited is older than $(cell "$uf") -- walk it again"; break; fi
+      done <<<"$ui_files"
+    fi
+    [ -z "$why" ] || { review_bad="UI unverified: $(cell "${wj:0:80}"): $why"; break; }
+  done < "$dir/walk"
+fi
+if [ -z "$review_bad" ] && [ -n "$ui_files" ] && [ ! -f "$dir/walk" ]; then
+  review_bad="UI unverified: $(grep -c . <<<"$ui_files") changed UI file(s) ($(cell "$(head -1 <<<"$ui_files" | cut -c1-120)")) under ui_paths= and no walk -- walk each journey (scripts/ui-walk.sh --change $name --journey <journey> --base-url <url> --role <role> -- <command>), or write \"NOT VERIFIED <journey> -- needs: <what it would take>\" in .ant/work/$name/walk"
+fi
+case "$review_bad" in "UI unverified: "*) echo "  ✗ $review_bad" ;; esac
 if [ -n "$review_bad" ]; then
   rm -f "$dir/EVIDENCE.md"  # a report from an earlier run must not outlive this verdict
   today=""; [ "$(evidence_mode)" != commit ] || today="$(evidence_dir)/$(date -u +%Y-%m-%d)-$name.md"

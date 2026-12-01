@@ -102,9 +102,11 @@ check "schedule prints a crontab line for the time and installs nothing" \
 # @S-nightly-002
 check "run with no nightly.conf: red, a night that ran nothing is not green; the report is written" \
   'run --date 2026-11-01; [ $? -eq 1 ] && [ -f "$N/2026-11-01/REPORT.md" ] && grep -q "^nightly 2026-11-01: RED" "$N/2026-11-01/VERDICT" && grep -q "ran nothing" "$N/2026-11-01/REPORT.md"'
-printf 'layer | mutants | echo all killed\nreplay | login | echo replayed\nlayer | flaky | %s\n' "test -f $T/flaky-red && exit 4 || exit 0" > .ant/nightly.conf
+printf 'layer | mutants | echo all killed\nreplay | login | echo replayed in $ANT_NIGHTLY_DIR\nlayer | flaky | %s\n' "test -f $T/flaky-red && exit 4 || exit 0" > .ant/nightly.conf
 check "a green night: REPORT.md and a one-line VERDICT, rc 0, last line the verdict" \
   'run --date 2026-11-02 && v="$N/2026-11-02/VERDICT" && [ "$(wc -l < "$v" | tr -d " ")" = 1 ] && grep -q "^nightly 2026-11-02: GREEN (3 layers, 0 walks) at " "$v" && [ "$(last "$N/2026-11-02/REPORT.md")" = "$(cat "$v")" ] && grep -q "^| login | replay | pass |" "$N/2026-11-02/REPORT.md" && grep -q "replayed" "$N/2026-11-02/login.log"'
+# @S-nightly-015
+check "a replay sees ANT_NIGHTLY_DIR, the night's own directory" 'grep -qx "replayed in $PWD/$N/2026-11-02" "$N/2026-11-02/login.log" || { cat "$N/2026-11-02/login.log"; false; }'
 check "a green night sends nothing with nightly_notify_on=red" '[ ! -e "$T/curl.argv" ] && grep -q "not sent: a green night" "$N/2026-11-02/REPORT.md"'
 printf 'layer | eater | cat > /dev/null\n' > "$T/nc"; cat .ant/nightly.conf >> "$T/nc"; cp .ant/nightly.conf "$T/nc.keep"; mv "$T/nc" .ant/nightly.conf
 check "a layer that reads stdin does not eat the entries after it" 'run --date 2026-11-02 && grep -q "^nightly 2026-11-02: GREEN (4 layers" "$N/2026-11-02/VERDICT" && grep -q "^| flaky | layer | pass |" "$N/2026-11-02/REPORT.md"'

@@ -87,6 +87,16 @@ A walk of a user-visible change ends in one of three words per journey, written 
 
 `ant evidence` refuses any other line and a vague `needs:`; the last two are not failures but debt: they leave as `Evidence-walk-debt` trailers, and `ant push-scope` lists them before the push and the deploy. "UI unverified" written in the notes is no longer an outcome.
 
+**The runner: `scripts/ui-walk.sh`.** A walk is a script (Playwright, or any runner) that opens the pages as the target role and saves what it saw:
+
+```
+scripts/ui-walk.sh --change <name> --journey login --base-url http://localhost:3000 --role member -- npx playwright test e2e/walks/login.spec.ts
+```
+
+It runs the command with `UI_WALK_BASE_URL`, `UI_WALK_DIR`, `UI_WALK_ROLE` and `UI_WALK_JOURNEY` set; the script saves its screenshots or video into `$UI_WALK_DIR` and prints `route: <path>` and `step: <text>` lines. Everything lands in `.ant/work/<name>/ui/<stamp>-<journey>/` (`walk.md`, `run.log`, the images), and the journey's line in the walk file is written for you: `VERIFIED login -- 2 step(s) on /login as member: .ant/work/<name>/ui/<dir>/ (...)` on a pass, `INCONCLUSIVE login -- needs: a passing walk (...)` otherwise -- a failed walk verifies nothing. Walk against a disposable stack and tenant, never a shared one.
+
+**Which changes must be walked: `ui_paths=`.** With `ui_paths=frontend/** web/**/*.tsx` in `.ant/config` (space separated; `**` any depth, `*` within one directory), `ant evidence` wants a walk file for a change that touches a matching file, and every VERIFIED line in it to cite the ui-walk directory that shows it; the cited walk must have passed, hold a screenshot or video, and be newer than the changed UI files. A journey you cannot walk here is `NOT VERIFIED <journey> -- needs: ...`: that is the recorded waiver, and it leaves as walk debt. Without `ui_paths=` nothing is required, and a cited walk is still checked.
+
 ## Reusing a verdict: `ant verdict`
 
 A slow layer that passed on exactly this tree need not run again in a later step (a push hook after the deploy chain's audit, a deploy after `make ci`): the step that ran it records `ant verdict record <layer> <tree> --rc $? --cmd "<command>"` with the tree it measured *before* running, and the later step asks `ant verdict check <layer> [<tree>]`. Anything but rc 0 from check means "run it". The rules -- exact tree, rc 0, younger than `verdict_max_age_hours=` (24), one line per field, no symlink, no variable that moves the store -- are in `libexec/ant-verdict.sh`'s header. `--equiv --build <id>` also accepts another tree when every path between the two matches `verdict_neutral_<layer>=` in both the working and HEAD's `.ant/config` and the build is the same: for a rebase that brought in only docs, say. A test path is neutral only for a layer that does not run it. `ant verdict run <layer> -- <command>` is the form to prefer: it measures the status itself, in the gate's environment (no MAKEFLAGS or BASH_ENV from your shell); a `record --rc $?` caller must have run its command the same way. A config whose `evidence_dir=` or `logs_dir=` would hide source from the tree is refused, never measured. Trees, not patch-ids: two branches with the same patch-id can still differ in what their base brought in.

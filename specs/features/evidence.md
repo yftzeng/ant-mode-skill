@@ -163,6 +163,24 @@ Feature: evidence per old-coder's report
     Then  every "property: <name> examples=<n> [max_len=<m>] seed=<s>" line of its log is listed in the report under "## Property runs" as "- <layer>: <name> examples=<n> ... seed=<s>", cleaned as any log text is
     And   the layer fails when its log has no such line, when a line says examples=0, or when a line lacks examples= or seed= (it cannot be reproduced)
     And   a layer without "# property" is not held to it
+  @S-evidence-032
+  Scenario: a change to user-visible paths is walked, or says why not
+    Given .ant/config has ui_paths=<glob>... (space separated; ** for any depth, * within one directory) and a file changed since the base, or untracked, matches one
+    When  ant evidence <name> runs
+    Then  it needs .ant/work/<name>/walk (S-evidence-027) and every VERIFIED line in it to cite the walk that shows it, a directory .ant/work/<name>/ui/<dir>/ written by scripts/ui-walk.sh; without either it fails before any layer runs: "UI unverified: <n> changed UI file(s) (<first>) ..." naming scripts/ui-walk.sh and the NOT VERIFIED line
+    And   a NOT VERIFIED or INCONCLUSIVE line is the recorded waiver: the run may pass, and the journey leaves as walk debt the commit carries and ant push-scope names
+    And   with no ui_paths= or no matching file nothing is required and nothing is said
+  @S-evidence-033
+  Scenario: a VERIFIED journey that cites a ui-walk directory is checked against it
+    Given a VERIFIED line in .ant/work/<name>/walk that names .ant/work/<name>/ui/<dir>/
+    Then  the directory must hold walk.md whose last "- result:" line is "pass" and at least one screenshot (.png .jpg .jpeg .webp) or video (.webm .mp4); under ui_paths= no changed UI file may be newer than that walk.md
+    And   a missing directory, a failed walk, a walk with nothing seen, or a walk older than the UI it claims fails the run before any layer runs, naming the journey
+  @S-evidence-034
+  Scenario: the kit runs a UI walk and records what it saw
+    When  scripts/ui-walk.sh --change <name> --journey <journey> --base-url <url> --role <role> -- <command> runs
+    Then  it creates .ant/work/<name>/ui/<UTC stamp>-<journey>/, runs the command there from the repository root with UI_WALK_BASE_URL, UI_WALK_DIR, UI_WALK_ROLE and UI_WALK_JOURNEY set and stdin closed, and writes walk.md from the "route: <path>" and "step: <text>" lines it printed (control characters removed), the role, the base URL, the times and "- result: pass" or "- result: fail (<why>)"
+    And   a pass (exit 0, a screenshot or video saved into UI_WALK_DIR, a route and a step printed) writes "VERIFIED <journey> -- <n> step(s) on <routes> as <role>: <dir>/ (...)" into .ant/work/<name>/walk, replacing that journey's earlier line; anything else writes "INCONCLUSIVE <journey> -- needs: a passing walk (<why>; <dir>/run.log)" and exits 1
+    And   --out <dir> in place of --change keeps the walk under <dir> and writes no walk file (a nightly replay); bad usage or an unknown change exits 2; the last line is the verdict
 ```
 
 ## Revisions
@@ -204,3 +222,4 @@ Feature: evidence per old-coder's report
 - 2026-12-01 · ~S-evidence-029 ~S-evidence-030 · decision: none -- review A round 2 (sonnet, opus security lens): mainline=origin/HEAD, or with no mainline= a branch main kept as a symbolic ref to master, was compared by spelling, so the trunk read as a branch and the change's own commits dropped out again; and any branch the mainline merged (git-flow's develop after a release, a feature whose first part was merged) moved its base past its own commits -- the base now moves only past what the branch took from the mainline (first-parent lines), chosen over the reviewer's first-parent-only check, which a merge of main back into develop defeats; the evidence floor can ask more than commit.sh at land time
 - 2026-12-01 · ~S-evidence-029 · decision: none -- review A round 3 (opus security lens): the round-2 check read only HEAD's first-parent line, so a change's commit that came in through a second parent (a topic branch, a pull merge) and that main also took dropped out once the branch merged main; and git-flow's back-merge done with a plain git merge fast-forwarded develop to the release, past the change's commits. The walk now follows every parent, and the recorded base must be on the mainline's first-parent line -- chosen fail-closed over moving a stacked branch's base, which the same check now holds; each hold says which check held it
 - 2026-12-01 · +S-evidence-031 · decision: none -- a property test that ran zero examples is green and checked nothing; the seed makes a failure reproducible, and the max sequence length says how deep a stateful test went (salvaged from an earlier in-repo branch)
+- 2026-12-01 · +S-evidence-032 +S-evidence-033 +S-evidence-034 · decision: none -- "done" for a UI change meant the gate was green, never that anyone used the page; the walk outcomes of S-evidence-027 had no runner and nothing asked for them. Under ui_paths= a change is walked by a script that keeps screenshots or a video, or the walk file says why not (NOT VERIFIED / INCONCLUSIVE: the recorded waiver, carried as walk debt); a failed walk verifies nothing and is recorded INCONCLUSIVE (salvaged from an earlier in-repo branch)
