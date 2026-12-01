@@ -91,3 +91,12 @@
 + m = re.match(r'^- budget raise: \+(\d{1,10}) tok()()', line)
 -     if rv.rounds_lines > 1:
 +     if False:
+# Review C+D round 2 (S-review-budget-002, N-review-budget-003): one reading of a NUL byte, the
+# total read of the parked reviews, what is kept of each.
+@@ libexec/ant-review-budget.py
+-         text = read(self.path).replace("\r", "").replace("\0", "") if os.path.lexists(self.path) else ""
++         text = read(self.path).replace("\r", "") if os.path.lexists(self.path) else ""
+-                 if total > PENDING_TOTAL:
++                 if False:
+-             out.append((c, st, (f"- summary: {m.group(1)[:300]}\n" if m else "") + hashlib.sha256(t.encode()).hexdigest()))
++             out.append((c, st, t))

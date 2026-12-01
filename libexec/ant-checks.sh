@@ -79,6 +79,7 @@ _hotfixes() {
   max="$(conf hotfix_max_days)"; max="${max:-2}"
   while IFS="$US" read -r sha started reason _ state; do
     [ "$state" = open ] || continue
+    sha="$(strip_unsafe <<<"$sha")" reason="$(strip_unsafe <<<"$reason")"  # repository text (review CD r2)
     ep="$(_epoch "$started")"
     age=$(( ( $(date +%s) - ${ep:-0} ) / 3600 ))
     if [ "$age" -gt $(( max * 24 )) ]; then

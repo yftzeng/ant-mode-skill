@@ -100,7 +100,7 @@ done < <(git rev-list --reverse "$up..HEAD")
 # Open hotfixes ride along with a push until a full gate pays them back.
 hl="$(logs_abs)/hotfix.tsv"
 if [ -f "$hl" ]; then
-  awk -F'\t' '$5 == "open" { printf "  ! hotfix %s open since %s: %s\n", substr($1, 1, 7), $2, $3 }' "$hl"
+  awk -F'\t' '$5 == "open" { printf "  ! hotfix %s open since %s: %s\n", substr($1, 1, 7), $2, $3 }' "$hl" | strip_unsafe
 fi
 [ "$unreviewed" -eq 0 ] || echo "  $unreviewed commit(s) carry a spec approved by no one -- read their spec diffs before pushing"
 [ "$overridden" -eq 0 ] || echo "  $overridden commit(s) carry a floor or tier override -- read each reason before pushing"

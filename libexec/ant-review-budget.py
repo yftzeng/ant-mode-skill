@@ -55,6 +55,7 @@ def clean(s: str) -> str:
 
 
 READ_MAX = 1 << 20      # ant writes these small: a review, a parked review, the config, a base
+PENDING_TOTAL = 8 << 20  # all parked reviews together, read per pass (review CD r2: 300 x 1 MiB took 1.25 GB)
 BACKLOG_MAX = 8 << 20   # the size ant backlog reads a backlog under
 
 
@@ -228,7 +229,8 @@ class Review:
     def __init__(self, change: str):
         self.change = change
         self.path = os.path.join(work(change), "review.md")
-        text = read(self.path).replace("\r", "") if os.path.lexists(self.path) else ""
+        # \r and NUL dropped as the shell side of ant evidence drops them: both read one header.
+        text = read(self.path).replace("\r", "").replace("\0", "") if os.path.lexists(self.path) else ""
         self.text = text
         hdr = []
         for line in text.split("\n"):
@@ -455,15 +457,21 @@ def pendings() -> list[tuple[str, str, str]]:
     base = os.path.join(".ant", "work")
     if work_state() or not os.path.isdir(base):
         return out
+    total = 0
     for c in sorted(os.listdir(base)):
         p = os.path.join(base, c, "review-pending.md")
         if NAME_RE.fullmatch(c) and os.path.lexists(p):
             try:
+                if total > PENDING_TOTAL:
+                    raise OSError(f"{p}: past the {PENDING_TOTAL >> 20} MiB read for all parked reviews")
                 t = read(p)
+                total += len(t)
             except OSError as e:  # asked about, never read through a link or whole
                 t = f"- status: {AWAIT}\n- summary: unreadable ({why(e)})\n"
             st = AWAIT if f"- status: {AWAIT}" in t else RESUME
-            out.append((c, st, t))
+            m = re.search(r"^- summary: (.*)$", t, re.M)
+            # Kept: the summary line (cut) and a digest for the decision state -- never the text.
+            out.append((c, st, (f"- summary: {m.group(1)[:300]}\n" if m else "") + hashlib.sha256(t.encode()).hexdigest()))
     return out
 
 

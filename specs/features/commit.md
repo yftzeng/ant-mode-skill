@@ -10,7 +10,7 @@ Feature: the commit carries the change
     Then  the message ends with Change, Spec-approval, Spec-scenarios, Evidence, Evidence-not-run and Decision trailers, and the subject is unchanged
   @S-commit-002
   Scenario: what --change refuses
-    Then  nothing is committed for: no or drifted approval; no PASS EVIDENCE; a named path changed since the EVIDENCE run (paths not named do not count); a changed feature not among the paths; no new Revisions line; a Revisions line naming no decision; a removed scenario not recorded; a D-id not in the commit; the report not among the paths with evidence=commit; --red
+    Then  nothing is committed for: a recorded base that names no commit (never handed to git); no or drifted approval; no PASS EVIDENCE; a named path changed since the EVIDENCE run (paths not named do not count); a changed feature not among the paths; no new Revisions line; a Revisions line naming no decision; a removed scenario not recorded; a D-id not in the commit; the report not among the paths with evidence=commit; --red
   @S-commit-003
   Scenario: auto approvals are reviewed before push
     Given commits ahead of upstream carrying "Spec-approval: auto"
@@ -135,3 +135,4 @@ Feature: the commit carries the change
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
 - 2026-11-30 · +S-commit-013 · decision: none -- a change landed from a worktree into the mainline carried the Spec-scenarios and Decision trailers of changes that landed between its start and its rebase (seen twice in a consuming repo, 2026-11-29); the EVIDENCE's base is read back rather than a second derivation, because at land time HEAD is the mainline and a merge-base there would say nothing
 - 2026-12-01 · ~S-commit-013 · decision: none -- review A round 1 (sonnet): the scenario had been inserted inside S-commit-012, taking its last clause; the base line's trust is now stated (an EVIDENCE edited by hand can name a later base, as it can claim a PASS)
+- 2026-12-01 · ~S-commit-002 · review C+D round 2 (sonnet, opus security lens) · decision: none -- SCD2-H1 (a recorded base reached git as an option and --output= wrote a file; the script runs the repository's gate= anyway, fixed as defence in depth)

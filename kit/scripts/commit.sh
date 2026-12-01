@@ -422,7 +422,10 @@ if [[ -n "$change" ]]; then
   [[ -f "$W/base" ]] || ch_fail "no change $change -- ant change new $change"
   # S-review-budget-004
   [[ ! -f "$W/review-pending.md" ]] || ch_fail "the review of $change is parked over its budget for the operator's decision (ant pending) -- the green commit waits; a --red commit does not"
-  base="$(cat "$W/base")"
+  base="$(head -c 128 "$W/base" | tr -d '\n')"
+  # A commit id, never an option to git (review CD r2: --output=<file> wrote a file).
+  [[ "$base" =~ ^[0-9a-f]{4,64}$ ]] && git cat-file -e "$base^{commit}" 2>/dev/null ||
+    ch_fail "the recorded base of $change (.ant/work/$change/base) names no commit -- start the change again (ant change new)"
   # S-commit-013: the base the EVIDENCE ran against ("- base: <sha>", ant's
   # change_base), when it only moves the recorded one forward along HEAD's
   # history: after a rebase, or when the change lands from a worktree into the

@@ -21,7 +21,7 @@ Feature: hotfix
   @S-hotfix-003
   Scenario: the debt is visible until paid
     Given an open row in hotfix.tsv
-    Then  ant doctor warns naming the short sha, its age in hours and the reason, and ant push-scope lists it
+    Then  ant doctor warns naming the short sha, its age in hours and the reason, and ant push-scope lists it, both printed cleaned (no control, C1, bidi or zero-width character from the ledger reaches the terminal)
     And   ant hotfix clear <sha> runs hotfix_full_gate= (from .ant/config) on HEAD; only when HEAD contains <sha> and the gate passes does the row become "closed <HEAD sha> <time>"
     And   a failing gate, a HEAD that does not contain <sha>, or no hotfix_full_gate leaves the row open and says which
 
@@ -46,3 +46,4 @@ Feature: hotfix
 - 2026-10-27 · ~S-hotfix-005 · decision: none -- tier 4 review (astra, fable): clear checked only the floor, so a tier-declared hotfix closed with the review push-scope promised never collected; one predicate now serves both
 - 2026-10-27 · ~S-hotfix-005 · decision: none -- round 3 (fable): ant hotfix clear's full gate ran in the caller's environment; it runs in the allow-listed one (S-evidence-015)
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
+- 2026-12-01 · ~S-hotfix-003 · review C+D round 2 (sonnet, opus security lens) · decision: none -- SCD2-M1 (a ledger row reached the terminal with its escape sequences)

@@ -182,6 +182,11 @@ refused "--change: a gauntlet changed after approval commits nothing" three "dri
 git checkout -q -- .ant/gauntlet.conf; feature other "S-other-001" "- 2026-10-18 · +S-other-001 · decision: none -- x"
 refused "--change: a feature changed after approval and not in it commits nothing" three "drifted since approval" s3 specs
 rm -f specs/features/other.md; approve three human "yes"
+# A recorded base is a commit id, never an option to git (review CD r2: --output= wrote a file).
+cp .ant/work/three/base "$T/three.base"; printf 'keep\n' > "$T/precious"; printf -- '--output=%s\n' "$T/precious" > .ant/work/three/base
+refused "--change: a recorded base that names no commit is refused" three "base .*names no commit" s3 specs
+if [ "$(cat "$T/precious")" = keep ]; then ok "--change: a recorded base is never handed to git as an option"; else bad "--change: a recorded base is never handed to git as an option"; fi
+cp "$T/three.base" .ant/work/three/base
 evidence three FAILED "+S-login-002"
 refused "--change: a failed EVIDENCE commits nothing" three "no passing EVIDENCE" s3 specs
 rm -f .ant/work/three/EVIDENCE.md

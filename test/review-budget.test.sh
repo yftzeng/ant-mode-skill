@@ -124,6 +124,16 @@ NOUSE=1 review 3 "- rounds: 0"
 "$ANT" evidence big --tier 3 > "$T/e3d" 2>&1
 check "evidence: two \"- rounds:\" lines fail, whichever one is read" \
   '! lq "$T/e3d" -q PASS && grep -q "2 \"- rounds:\" lines" "$T/e3d" || { tail -5 "$T/e3d"; false; }'
+# A NUL byte: the shell drops it, so python must read review.md the same way (review CD r2).
+nul() { python3 -c 'import sys; p=sys.argv[1]; t=open(p,"rb").read().replace(sys.argv[2].encode(), sys.argv[3].encode().replace(b"@", b"\0"), 1); open(p,"wb").write(t)' "$RV" "$1" "$2"; }
+NOUSE=1 review 3; nul "- rounds: 3" "- rounds: @3"
+"$ANT" evidence big --tier 3 > "$T/e3e" 2>&1
+check "evidence: a NUL inside \"- rounds:\" still needs each round's usage line" \
+  '! lq "$T/e3e" -q PASS && grep -q "round 1 has no usage line" "$T/e3e" || { tail -5 "$T/e3e"; false; }'
+TOK=500000 review 2 "#X# Notes" "- budget override: written below a heading (2026-11-17)"; nul "#X# Notes" "#@# Notes"
+"$ANT" evidence big --tier 3 > "$T/e3f" 2>&1
+check "evidence: a heading split by a NUL ends the header for both readers: the override below it does not count" \
+  '! lq "$T/e3f" -q PASS && grep -q "over its budget" "$T/e3f" || { tail -5 "$T/e3f"; false; }'
 
 # @S-review-budget-003 @S-review-budget-010
 review 2 "- findings round 1: critical=0 high=1 medium=2 low=1 nit=0" "- findings round 2: critical=0 high=1 medium=0 low=0 nit=1 classes=money" "- open: high: the refund can be applied twice"
@@ -303,6 +313,15 @@ mkdir -p .ant/work/huge; truncate -s 2G .ant/work/huge/review-pending.md
 ( ulimit -v 1000000; timeout 30 "$ANT" pending ) > "$T/n8" 2>&1; rc=$?
 check "a 2 GiB review-pending.md: named unreadable, never read whole" '[ "$rc" = 0 ] && grep -q "huge: unreadable" "$T/n8" || { tail -3 "$T/n8"; false; }'
 rm -rf .ant/work/huge; rm -f .ant/work/.pending-reminded .ant/work/.backlog-auto.shown
+# Many parked reviews of 1 MiB each: the total read is bounded too (review CD r2: 300 packed to 2 KB took 1.25 GB).
+for i in $(seq 1 200); do mkdir -p ".ant/work/many$i"; printf -- '- status: awaiting decision\n- summary: parked %s\n' "$i" > ".ant/work/many$i/review-pending.md"; truncate -s 1048576 ".ant/work/many$i/review-pending.md"; done
+printf -- '- status: awaiting decision\n- summary: %s\n' "$(printf 'x%.0s' $(seq 1 1000))" > .ant/work/many1/review-pending.md
+( ulimit -v 500000; timeout 60 "$ANT" pending ) > "$T/n8m" 2>&1; rc=$?
+check "200 parked reviews of 1 MiB each: ant pending ends, bounded, each one listed" \
+  '[ "$rc" = 0 ] && [ "$(grep -c "^  [0-9]*\. many[0-9]*: " "$T/n8m")" = 200 ] || { tail -3 "$T/n8m"; false; }'
+check "parked reviews past 8 MiB in all are named unreadable, not read" 'grep -q "many[0-9]*: unreadable (.*past the 8 MiB read for all parked reviews)" "$T/n8m"'
+check "a parked review's summary is cut, not printed whole" 'grep -q "many1: xxx" "$T/n8m" && ! grep -qE "x{301}" "$T/n8m"'
+rm -rf .ant/work/many*; rm -f .ant/work/.pending-reminded .ant/work/.backlog-auto.shown
 "$ANT" change new lnk >/dev/null 2>&1
 printf 'mine\n' > "$T/mine.md"; ln -s "$T/mine.md" .ant/work/lnk/review.md
 CH=lnk plan > "$T/k9" 2>&1

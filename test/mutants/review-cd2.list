@@ -1,0 +1,12 @@
+# Review C+D round 2 (S-hotfix-003, S-commit-002): ledger rows printed cleaned, a recorded base
+# that names no commit refused. Each must make the suites red:
+#   kit/scripts/mutants.sh -f test/mutants/review-cd2.list -- bash -c 'bash test/hotfix.test.sh && bash kit/scripts/commit.test.sh'
+@@ libexec/ant-push-scope.sh
+-  substr($1, 1, 7), $2, $3 }' "$hl" | strip_unsafe
++  substr($1, 1, 7), $2, $3 }' "$hl"
+@@ libexec/ant-checks.sh
+-     sha="$(strip_unsafe <<<"$sha")" reason="$(strip_unsafe <<<"$reason")"
++     :
+@@ kit/scripts/commit.sh
+-   [[ "$base" =~ ^[0-9a-f]{4,64}$ ]] && git cat-file -e "$base^{commit}" 2>/dev/null ||
++   true ||
