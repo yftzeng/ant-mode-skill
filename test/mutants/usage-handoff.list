@@ -1,0 +1,42 @@
+# The guard's hand-over, poll and second-load rules, and ant brief --status
+# (0.11.0 phase D, S-usage-guard-041..043). Each must make
+# test/usage-handoff.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/usage-handoff.list -- bash test/usage-handoff.test.sh
+@@ libexec/ant-usage.py
+-     "usage_ctx_handoff": 300000,
++     "usage_ctx_handoff": 400000,
+-     "usage_poll_repeat": 3,
++     "usage_poll_repeat": 4,
+-         if ctx <= limit:
++         if True:
+-         if why is None and wkey and wkey not in prev:
++         if why is None and wkey:
+-         if why is None and wkey and wkey not in prev:
++         if False and wkey:
+-         if why:  # a hand-over call, or the one wait
++         if False:  # a hand-over call, or the one wait
+-         if words and all(len(w) == 3 and
++         if words and any(len(w) == 3 and
+- STATUS_FILE = re.compile(r"(?i)status[^/]*\.md$")
++ STATUS_FILE = re.compile(r".")
+-         if ctx > cfg["usage_ctx_handoff"]:
++         if False:
+-         if k >= rep_ and ctx > cfg["usage_ctx_warn"]:
++         if k >= rep_:
+-         if k >= rep_ and ctx > cfg["usage_ctx_warn"]:
++         if k > rep_ and ctx > cfg["usage_ctx_warn"]:
+-             st["recent"] = (prev + [wkey])[-RECENT:]
++             st["recent"] = []
+-             st["dupnew"].append([path, first])
++             pass
+-     if cmd and is_wait(cmd):
++     if False:
+@@ libexec/ant-brief.sh
+-     echo "ant brief --status: OK -- fill in each section, then end your run and report this file's path" >&2
++     echo "ant brief --status: OK -- fill in each section, then end your run and report this file's path"
+# The warning band (coordinator 2026-12-01): 250000 warns "finish the current item, then hand over"
+@@ libexec/ant-usage.py
+-     "usage_ctx_warn": 250000,         # tokens of context per call: finish the item, then hand over
++     "usage_ctx_warn": 300000,         # tokens of context per call: finish the item, then hand over
+-     if rule == "context":
++     if False:

@@ -67,7 +67,9 @@ denies() { grep -q '"permissionDecision": "deny"' "$1"; }
 # reset and ucfg put it in the user's file (first match wins, so ucfg usage_mode=warn overrides it).
 reset() { rm -rf "$U"; : > "$REPO/.ant/config"; ucfg; }
 # The user's own config: the only place a threshold may be loosened or the guard turned off.
-ucfg() { mkdir -p "$U"; printf '%s\n' "$@" usage_mode=block > "$U/config"; }
+# The hand-over point (S-usage-guard-043, default 300000) is moved out of the way here, so the
+# context and burn fixtures above it test their own rules; test/usage-handoff.test.sh tests it.
+ucfg() { mkdir -p "$U"; printf '%s\n' "$@" usage_mode=block usage_ctx_handoff=100000000 > "$U/config"; }
 
 # ---------------------------------------------------------------- registration
 check "hooks.json registers ant usage check on PreToolUse for every tool" \
@@ -119,7 +121,7 @@ reset
 X="$PROJ/cccccccc-3333.jsonl"; tx "$X" 3:0:2000:398000:10:c1
 printf 'usage_warn_every=2\n' > "$REPO/.ant/config"
 check "context: over usage_ctx_warn warns the user with the numbers, and does not deny" \
-  'run cccccccc-3333 "$X" > "$T/a1" 2>&1 && grep -q "\"systemMessage\": \"ant usage guard: session cccccccc carries 400,000 tokens of context per call (warn above 300,000)" "$T/a1" && ! denies "$T/a1"'
+  'run cccccccc-3333 "$X" > "$T/a1" 2>&1 && grep -q "\"systemMessage\": \"ant usage guard: session cccccccc carries 400,000 tokens of context per call (warn above 250,000)" "$T/a1" && grep -q "finish the current item, then hand over" "$T/a1" && ! denies "$T/a1"'
 check "context: the next call inside usage_warn_every says nothing" 'run cccccccc-3333 "$X" > "$T/a2" 2>&1 && [ ! -s "$T/a2" ]'
 check "context: usage_warn_every calls later it warns again" 'run cccccccc-3333 "$X" > "$T/a3" 2>&1 && grep -q "400,000 tokens of context" "$T/a3"'
 ucfg usage_ctx_warn=500000
@@ -474,7 +476,8 @@ reset
 
 # ================================================================ warn mode, statusline, notify, pause (2026-11-09 redesign)
 rm -rf "$U"; : > "$REPO/.ant/config"
-W="$PROJ/abababab-7777.jsonl"; tx "$W" 40:300000:0:0:0:w1 30:300000:0:0:0:w2 20:300000:0:0:0:w3 10:300000:0:0:0:w4   # 1,200,000 units in the hour, 300,000 per call
+W="$PROJ/abababab-7777.jsonl"; tx "$W" 40:0:240000:0:0:w1 30:0:240000:0:0:w2 20:0:240000:0:0:w3 10:0:240000:0:0:w4   # 1,200,000 units in the hour, 300,000 per call
+# (240,000 tokens of cache write at 1.25 each: a context under usage_ctx_warn, so only the burn rule fires)
 nruns() { local k; for k in $(seq 1 "$1"); do run abababab-7777 "$W" > "$T/nr.$k" 2>&1; done; }
 alerts() { grep -l "USAGE ALERT -- this session.s burn rate" "$T"/nr.* 2>/dev/null | sed 's/.*nr\.//' | sort -n | tr '\n' ' '; }
 
@@ -629,7 +632,7 @@ rm -f "$U/alert.json"
 
 # @S-usage-guard-034
 # -- 5, 6, 7: notify once under parallel hooks, acks keep the episode, the pause hint, the marker
-rm -rf "$U"; mkdir -p "$U"; printf 'usage_notify_cmd=cat >> %s/par\n' "$T" > "$U/config"; chmod 600 "$U/config"; rm -f "$T/par"
+rm -rf "$U"; mkdir -p "$U"; printf 'usage_notify_cmd=cat >> %s/par\nusage_ctx_handoff=100000000\n' "$T" > "$U/config"; chmod 600 "$U/config"; rm -f "$T/par"
 printf 'usage_burn_pause=1000000\n' > "$REPO/.ant/config"
 check "5: sixteen parallel hooks on the first trigger notify once" \
   'for k in $(seq 1 16); do run abababab-7777 "$W" > /dev/null 2>&1 & done; wait; sleep 1; [ "$(grep -c "USAGE ALERT -- this session.s burn rate" "$T/par")" = 1 ]'

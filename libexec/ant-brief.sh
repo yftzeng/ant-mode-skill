@@ -2,6 +2,7 @@
 # ant brief -- the brief a fresh sub-agent starts from, on stdout.
 #
 #   ant brief > <scratchpad>/brief-<task>.md     then point the agent's prompt at it, plus the task
+#   ant brief --status > <scratchpad>/status-<task>.md   the status file an agent hands over with
 #
 # A fork inherits the parent's whole context on every one of its calls; a
 # fresh agent knows only its prompt. Call-heavy work (implementation,
@@ -9,9 +10,43 @@
 # before it acts: the ant path, the mechanics, who runs reviews, the red rule
 # and the report format -- then the repo's own .ant/brief.md, verbatim. The
 # usage guard's fork rule (ant usage check) points here.
+#
+# Past usage_ctx_handoff tokens of context per call the guard tells an agent
+# to hand over (S-usage-guard-043): --status prints the status file it fills
+# in -- goal, decisions, files touched, open items, the exact next step -- and
+# a fresh agent resumes from it; the verdict goes to stderr, so the file holds
+# only the template.
 set -uo pipefail
 # shellcheck source=./lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+case "${1:-}" in
+  "") ;;
+  --status)
+    cat <<EOF
+# Status: <task> ($(date -u +%Y-%m-%dT%H:%MZ))
+
+Written to hand over: a fresh agent resumes from this file, never the agent that wrote it.
+
+## Goal
+<what this task is for, in one or two lines; the brief it started from>
+
+## Decisions
+- <a choice made, and why; a question for the operator, with your recommendation first>
+
+## Files touched
+- <path> -- <what changed; committed (sha) or not>
+
+## Open items
+- <what is left, what is red and its exact message, what is running (job name, log path)>
+
+## Exact next step
+<the one command or edit the next agent runs first>
+EOF
+    echo "ant brief --status: OK -- fill in each section, then end your run and report this file's path" >&2
+    exit 0 ;;
+  *) echo "usage: ant brief [--status]" >&2; exit 2 ;;
+esac
 
 # The reviewers as session start names them: plan's own reader.
 rv() { local v; v="$(review_tier_models "$1" 2>/dev/null)"; printf '%s' "${v:-defaults}" | sed 's/,/, /g'; }
@@ -41,6 +76,9 @@ The reviewers .ant/config names (tier 3 = $(rv 3); tier 4 = $(rv 4)) cannot be s
 
 ## Report
 One line per change: its verdict, each layer's numbers, and any red with its exact message. No log dumps.
+
+## Hand over
+When the usage guard says the context is past the hand-over point: \`$ANT_HOME/bin/ant brief --status > <scratchpad>/status-<task>.md\`, fill it in (goal, decisions, files touched, open items, the exact next step), then end your run and report its path. A wait or a lock that would keep you polling ends the run the same way.
 EOF
 if [ -f "$own" ] && [ ! -L "$own" ]; then
   echo

@@ -32,8 +32,8 @@
 + fork = fork if fork in FORK_LEVELS else "off"
 - "usage_fork_ctx": 100000,
 + "usage_fork_ctx": 200000,
-- ACK_RULES = ("burn", "account", "batch", "context", "lean", "fork")
-+ ACK_RULES = ("burn", "account", "batch", "context", "lean")
+- ACK_RULES = ("burn", "account", "batch", "context", "lean", "fork", "handoff", "poll", "dupmem")
++ ACK_RULES = ("burn", "account", "batch", "context", "lean", "handoff", "poll", "dupmem")
 - if forks:
 + if False:
 - short = (f" The prompt's ant-fork-ok line

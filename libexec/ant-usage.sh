@@ -7,8 +7,8 @@
 # ant usage statusline-tap [--then '<command>']    record the rate limits; a red marker while a rule fires; then the real statusline
 #
 # The guard (hooks/hooks.json, every tool) reads only what was appended to the
-# transcript since its last call, at most 2 MB, and fires six rules:
-#   context  the latest call's context > usage_ctx_warn (300000)
+# transcript since its last call, at most 2 MB, and fires nine rules:
+#   context  the latest call's context > usage_ctx_warn (250000)
 #   burn     units in this session's last 60 min > usage_burn_pause (10000000)
 #   account  the seven-day % gained > usage_week_pct_per_hour (5) points in the
 #            last hour, or reaches 100% at that pace within usage_project_hours
@@ -20,6 +20,12 @@
 #            > usage_fork_ctx (100000): a fork re-sends it on every call. usage_fork=deny
 #            (default, in both modes) | warn | off; a prompt line `ant-fork-ok: <reason, 20+
 #            characters>` lets it through, recorded in fork.jsonl; `ant brief` is the way out
+#   handoff  the latest call's context > usage_ctx_handoff (300000): write the status file
+#            (`ant brief --status`) and end; block mode denies all else but that, a report
+#            and the first wait for a running job. 250000-300000 is the context rule's band
+#   poll     the same wait or check usage_poll_repeat (3) times in the last 10 calls above
+#            usage_ctx_warn; an alert in both modes
+#   dupmem   a memory file loaded again from a second checkout; an alert in both modes
 # usage_mode=warn (default): a firing rule is a "⚠ USAGE ALERT" systemMessage, first
 # trigger then every usage_warn_every (20) calls, every 5 when twice over; nothing
 # is denied. usage_mode=block: burn, account and batch pause by deny until ack,

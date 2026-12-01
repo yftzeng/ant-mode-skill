@@ -63,20 +63,26 @@ BATCH_TAIL = 1024 * 1024
 ERRORS_MAX = 64 * 1024
 TAP_TIMEOUT = float(os.environ.get("ANT_USAGE_TAP_TIMEOUT") or 10)
 DEFAULTS = {
-    "usage_ctx_warn": 300000,         # tokens of context per call
+    "usage_ctx_warn": 250000,         # tokens of context per call: finish the item, then hand over
     "usage_warn_every": 20,           # calls between two context warnings
     "usage_burn_pause": 10000000,     # units in the last 60 min of this session
     "usage_week_pct_per_hour": 5,     # seven-day % points gained in the last hour
     "usage_project_hours": 5,         # how far the last hour's pace is projected
     "usage_batch_pause": 5000000,     # units of ant claude-batch calls in the last 60 min, all jobs
     "usage_fork_ctx": 100000,         # tokens of context per call above which a fork is refused
+    "usage_ctx_handoff": 300000,      # tokens of context per call above which the agent hands over
+    "usage_poll_repeat": 3,           # the same wait/check command this often in the last 10 calls is polling
 }
 # A larger value is stricter for these; for every other key a smaller one is.
 STRICTER_IF_LARGER = {"usage_project_hours"}
 LEAN_HINT = ('--setting-sources user --strict-mcp-config --tools "<only the tools it needs>", '
              'run from a directory outside the repo')
 PAUSE_RULES = ("burn", "account", "batch", "context")      # what `ant usage ack` covers by default
-ACK_RULES = ("burn", "account", "batch", "context", "lean", "fork")
+ACK_RULES = ("burn", "account", "batch", "context", "lean", "fork", "handoff", "poll", "dupmem")
+RECENT = 10                   # the calls the poll rule looks back over
+MEM_MAX = 200                 # memory files a session's state remembers
+HANDOFF_TOOLS = ("SubagentHandback", "SendMessage")           # reporting: allowed past the hand-over point
+STATUS_FILE = re.compile(r"(?i)status[^/]*\.md$")
 FORK_LEVELS = ("off", "warn", "deny")                      # usage_fork, loosest first
 FORK_OK = re.compile(r"^[ \t]*ant-fork-ok:(.*)$", re.M)  # linear: (.*?)[ \t]*$ was quadratic on long blank runs
 FORK_REASON_MIN = 20
@@ -416,7 +422,23 @@ def read_from(path, start):
     if skipped and body:
         body = body[1:]                    # the first line starts mid-way
     recs = [r for r in (record(x) for x in body) if r]
-    return recs, start + len(data) - len(keep), skipped
+    loads = [m for m in (memory_load(x) for x in body if b'"nested_memory"' in x) if m]
+    return recs, start + len(data) - len(keep), skipped, loads
+
+
+def memory_load(line):
+    """(path, sha256 of the content) of a nested memory attachment line, or None."""
+    try:
+        d = json.loads(line)
+    except ValueError:
+        return None
+    a = d.get("attachment") if isinstance(d, dict) and isinstance(d.get("attachment"), dict) else {}
+    if a.get("type") != "nested_memory" or not isinstance(a.get("path"), str):
+        return None
+    c = a.get("content")
+    c = c.get("content") if isinstance(c, dict) else c
+    import hashlib
+    return a["path"], hashlib.sha256((c if isinstance(c, str) else "").encode("utf-8", "replace")).hexdigest()
 
 
 def safe(sid):
@@ -434,7 +456,17 @@ def session_view(sid, tpath, t):
     st["calls"], st["warned_at"] = calls, warned
     if not tpath or not os.path.isfile(tpath):
         return sp, st, False
-    new, off, skipped = read_from(tpath, st.get("offset"))
+    new, off, skipped, loads = read_from(tpath, st.get("offset"))
+    # S-usage-guard-042: a repository file loaded from a second checkout.
+    mem = st.get("mem") if isinstance(st.get("mem"), dict) else {}
+    st["dupnew"] = []
+    for path, sha in loads:
+        root, ident = memory_key(path, None, sha)
+        ident = json.dumps(ident)
+        first = mem.setdefault(ident, root) if len(mem) < MEM_MAX or ident in mem else root
+        if first != root:
+            st["dupnew"].append([path, first])
+    st["mem"] = mem
     recs = {}
     for r in st.get("recs", []) if isinstance(st.get("recs"), list) else []:
         if (isinstance(r, list) and len(r) == 3 and num(r[0]) is not None and num(r[1]) is not None
@@ -915,6 +947,23 @@ def acks(t):
 
 def remedies(rule):
     r = []
+    if rule == "handoff":
+        return [f"write your status file now: `{ANT} brief --status > <scratchpad>/status-<task>.md`, and fill in "
+                f"the goal, the decisions, the files touched, the open items and the exact next step",
+                "then end your run and report the status file's path: the orchestrator resumes the work with a "
+                "fresh agent from that file, never with this one",
+                "a fresh agent starts at the size of its brief instead of re-reading this context on every call"]
+    if rule == "poll":
+        return ["launch the job in the background and end the run: its completion notification, or a fresh "
+                "agent, picks the result up",
+                "or make it one long blocking wait (scripts/detach.sh wait <name> <secs>, a loop that ends on the "
+                "condition) instead of a check every few calls"]
+    if rule == "dupmem":
+        return ["start the agent with its working directory in the worktree, and do not read files of the main "
+                "checkout: each checkout's memory files load again, and stay in the context for every later call"]
+    if rule == "context":
+        r.append(f"finish the current item, then hand over: `{ANT} brief --status > <scratchpad>/status-<task>.md`, "
+                 f"end the run and report its path -- past usage_ctx_handoff the handoff rule asks for exactly that")
     if rule in ("burn", "account", "context"):
         r.append("/compact, or start a new session: every call re-reads the whole context")
     if rule != "context":
@@ -931,8 +980,13 @@ def block(title, evidence, rule):
     lines += [f"  evidence: {e}" for e in evidence]
     lines.append("  remedies:")
     lines += [f"    - {x}" for x in remedies(rule)]
-    lines.append(f"  resume: the user (not the agent) runs `{ANT} usage ack [--minutes 60]` in a terminal;"
-                 f" until then every tool call is paused by this rule")
+    if rule == "handoff":
+        lines.append("  allowed until you end: writing or reading a status*.md file, `ant brief --status`, "
+                     "SubagentHandback or SendMessage to report, and one blocking wait")
+        lines.append(f"  the user (not the agent) can run `{ANT} usage ack --rule handoff` in a terminal")
+    else:
+        lines.append(f"  resume: the user (not the agent) runs `{ANT} usage ack [--minutes 60]` in a terminal;"
+                     f" until then every tool call is paused by this rule")
     lines.append(f"  ({UNITS_NOTE})")
     return "\n".join(lines)
 
@@ -1071,6 +1125,35 @@ def statusline_prefix(t, sid=""):
 
 # ---------------------------------------------------------------- check
 
+def wait_key(tool, ti, cmd):
+    """What identifies a wait or a check, to see it repeated; "" for any other call."""
+    if tool in WAIT_TOOLS:
+        return tool + ":" + json.dumps(ti, sort_keys=True, default=str)[:300]
+    if cmd and is_wait(cmd):
+        return "Bash:" + " ".join(cmd.split())[:500]
+    return ""
+
+
+def handover_call(tool, ti, cmd):
+    """Why a call is part of handing over (writing or reading the status file, ant brief --status,
+    reporting), or None."""
+    if tool in HANDOFF_TOOLS:
+        return f"{tool}: reporting"
+    if tool in EDIT_TOOLS_ALL or tool == "Read":
+        fp = ti.get("file_path") or ti.get("notebook_path")
+        if isinstance(fp, str) and STATUS_FILE.search(os.path.basename(fp)):
+            return "the status file"
+    if cmd:
+        try:
+            words = simple_commands(cmd)
+        except Exception:  # noqa: BLE001 -- what cannot be read is not a hand-over
+            return None
+        if words and all(len(w) == 3 and os.path.basename(w[0]) == "ant" and w[1:] == ["brief", "--status"]
+                         for w in words):
+            return "ant brief --status"
+    return None
+
+
 def check(args):
     explain = "--explain" in args
     try:
@@ -1191,9 +1274,10 @@ def check(args):
             if show:
                 eps[name] = sess["calls"]
         if show:
-            if block_mode:      # block mode's context reminder, as before
-                warns.append(f"ant usage guard: {evidence[0]}; every call re-reads it -- /compact or start a new "
-                             f"session. Next reminder in {cfg['usage_warn_every']} calls.")
+            if block_mode and name == "context":      # block mode's context reminder, as before
+                warns.append(f"ant usage guard: {evidence[0]}; every call re-reads it -- finish the current item, "
+                             f"then hand over (`{ANT} brief --status`), or /compact or start a new session. "
+                             f"Next reminder in {cfg['usage_warn_every']} calls.")
             else:
                 warns.append(alert(title, evidence, name))
 
@@ -1230,7 +1314,10 @@ def check(args):
             return
         short = sid[:8] or "unknown"
         ctx = num(st.get("last_ctx")) or 0
-        if ctx > cfg["usage_ctx_warn"]:
+        if ctx > cfg["usage_ctx_handoff"]:
+            status.append(("context", "superseded", f"{n(ctx)} tokens per call: past the hand-over point "
+                                                    f"(the handoff rule)"))
+        elif ctx > cfg["usage_ctx_warn"]:
             fire("context", "this session's context per call is large",
                  [f"session {short} carries {n(ctx)} tokens of context per call (warn above {n(cfg['usage_ctx_warn'])})"],
                  ctx, cfg["usage_ctx_warn"], f"context {ctx / 1000:.0f}k", False)
@@ -1314,8 +1401,71 @@ def check(args):
             status.append(("fork", "deny", f"{n(ctx)} tokens of context per call"))
             denies.append(f"ant usage guard: fork refused -- {text}")
 
+    # g) S-usage-guard-043: past usage_ctx_handoff the agent writes its status file and ends.
+    st0 = sess.get("st")
+    prev = [x for x in (st0.get("recent") if st0 and isinstance(st0.get("recent"), list) else [])
+            if isinstance(x, str)][-RECENT:]
+    wkey = wait_key(tool, ti, cmd)
+
+    def handoff():
+        st = sess.get("st")
+        if st is None or not sess.get("have"):
+            status.append(("handoff", "unavailable", "no transcript_path in the hook input"))
+            return
+        ctx = num(st.get("last_ctx")) or 0
+        limit = cfg["usage_ctx_handoff"]
+        if ctx <= limit:
+            quiet("handoff", "ok", f"{n(ctx)} tokens of context per call (hand over above {n(limit)})")
+            return
+        why = handover_call(tool, ti, cmd)
+        if why is None and wkey and wkey not in prev:
+            why = "one wait for a running job: its result goes into the status file"
+        if why:  # a hand-over call, or the one wait
+            status.append(("handoff", "allowed", f"{n(ctx)} tokens of context per call; {why}"))
+            return
+        fire("handoff", "this session's context is past the hand-over point",
+             [f"session {sid[:8] or 'unknown'} carries {n(ctx)} tokens of context per call "
+              f"(hand over above {n(limit)})"], ctx, limit, f"handoff {ctx / 1000:.0f}k", True)
+
+    # h) S-usage-guard-041: the same wait or check, again and again, on a large context.
+    def poll():
+        if not wkey:
+            status.append(("poll", "n/a", "not a wait or a check"))
+            return
+        st = sess.get("st")
+        if st is None or not sess.get("have"):
+            status.append(("poll", "unavailable", "no transcript_path in the hook input"))
+            return
+        ctx = num(st.get("last_ctx")) or 0
+        k = prev.count(wkey) + 1
+        rep_ = cfg["usage_poll_repeat"]
+        text = (f"session {sid[:8] or 'unknown'} ran the same wait or check {k} time(s) in its last {RECENT} calls "
+                f"at {n(ctx)} tokens of context per call (advice from {rep_} times above {n(cfg['usage_ctx_warn'])})")
+        if k >= rep_ and ctx > cfg["usage_ctx_warn"]:
+            fire("poll", "this session is polling on a large context", [text], k, rep_, f"poll x{k}", False)
+        else:
+            quiet("poll", "ok", text)
+
+    # i) S-usage-guard-042: a repository file loaded again from a second checkout.
+    def dupmem():
+        st = sess.get("st")
+        if st is None or not sess.get("have"):
+            status.append(("dupmem", "unavailable", "no transcript_path in the hook input"))
+            return
+        new = [x for x in st.get("dupnew") or [] if isinstance(x, list) and len(x) == 2]
+        if not new:
+            quiet("dupmem", "ok", "no memory file loaded again from a second checkout since the last call")
+            return
+        path, first = new[0]
+        fire("dupmem", "a memory file loaded again from a second checkout",
+             [f"{printable(str(path))[-160:]} was loaded, and the same file from {printable(str(first))[-120:]} is "
+              f"already in this context: both stay for every later call"], len(new), 1, "dupmem", False)
+
     rule("lean", lean)
     rule("session", session)
+    rule("handoff", handoff)
+    rule("poll", poll)
+    rule("dupmem", dupmem)
     rule("fork", fork)
     rule("account", account)
     rule("batch", batch_calls)
@@ -1334,6 +1484,8 @@ def check(args):
     if not explain:
         rule("alerts", lambda: publish(firings, evaluated, sid, t, cfg, acked))
         if st is not None:
+            st["recent"] = (prev + [wkey])[-RECENT:]
+            st.pop("dupnew", None)
             try:
                 save_json(sess["sp"], st)
                 prune(os.path.dirname(sess["sp"]), t)
@@ -1342,7 +1494,7 @@ def check(args):
     return finish()
 
 
-SESSION_RULES = ("context", "burn", "lean")
+SESSION_RULES = ("context", "burn", "lean", "handoff", "poll", "dupmem")
 
 
 def publish(firings, evaluated, sid, t, cfg, acked):
@@ -1528,6 +1680,8 @@ def transcripts():
 
 
 def report(args):
+    if "--attribute" in args:
+        return attribute([a for a in args if a != "--attribute"])
     days, want = 7, None
     i = 0
     while i < len(args):
@@ -1637,6 +1791,301 @@ def report(args):
     (tp, ts_), (tu, _, _) = max(by_sess.items(), key=lambda kv: kv[1][0])
     print(f"ant usage report: {n(calls)} calls, {mega(total)} units in {days} days; "
           f"top session {ts_[:8]} ({tp[-40:]}) {100 * tu / total:.1f}%")
+    return 0
+
+
+# ---------------------------------------------------------------- report --attribute (S-usage-guard-040)
+
+# What a call was for, read from what it issued. Heuristics over the command text: the report
+# attributes cost, it decides nothing.
+WAIT_RE = re.compile(r"\bsleep\s+\d|\buntil\b|\bdetach\.sh\s+(wait|status)\b|\btail\s+-[fF]\b|"
+                     r"\bpgrep\b|\bps\s+(-[a-zA-Z]+|aux)\b|\bstat\s+-c\b|\.lock\b|\.rc\b|"
+                     r"\b(tail|cat|head)\b[^|;&]*\.(log|out|output)\b|^\s*wait(\s+[%0-9]|\s*$)")
+WAIT_TOOLS = {"TaskOutput", "TaskGet", "TaskList", "BashOutput", "Monitor", "ScheduleWakeup"}
+TEST_RE = re.compile(r"\b(pytest|jest|vitest|go\s+test|cargo\s+test|(npm|yarn|pnpm)\s+(run\s+)?test|"
+                     r"make\s+(test|check|ci)|tox|rspec|phpunit|playwright|mutants\.sh|ci\.sh)\b|\.test\.sh\b")
+GIT_RE = re.compile(r"^\s*git\b|\bcommit\.sh\b")
+READ_RE = re.compile(r"^\s*(cat|sed\s+-n|grep|rg|head|tail|ls|find|wc|awk|nl|less)\b")
+READ_TOOLS = {"Read", "Glob", "Grep", "LS", "NotebookRead"}
+EDIT_TOOLS_ALL = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+DISPATCH_TOOLS = {"Agent", "Task"}
+# A subagent's role: the pattern that matches earliest in its first prompt wins.
+ROLES = (("reviewer", r"\breview(er|ing|s)?\b|\bsecurity lens\b|\badversarial\b|\bdisprove\b"),
+         ("mutants", r"\bmutants?\b|\bmutation\b"),
+         ("evidence", r"\bant evidence\b|\bevidence\b"),
+         ("land", r"\bland(er|ing)?\b|\brebase\b|\bmerge\b"),
+         ("implement", r"\bimplement(ing|s)?\b|\bfix(ing)?\b|\bbuild(ing)?\b"),
+         ("research", r"\bresearch(ing)?\b|\binvestigat\w*|\bsurvey\b|\bcompare\b"))
+ROLES = tuple((name, re.compile(rx, re.I)) for name, rx in ROLES)
+BUCKETS = ((100000, "<100k"), (300000, "100-300k"), (500000, "300-500k"), (float("inf"), ">500k"))
+CHARS_PER_TOKEN = 4
+
+
+def is_wait(cmd):
+    """A shell command that waits or checks on something: read as commands, so a commit message
+    or an echo that says "sleep 5" is not one."""
+    try:
+        cmds = simple_commands(cmd)
+    except Exception:  # noqa: BLE001 -- what cannot be parsed is read as one command
+        cmds = [cmd.split()]
+    return any(w and os.path.basename(w[0]) not in ("git", "echo", "printf") and WAIT_RE.search(" ".join(w))
+               for w in cmds)
+
+
+def step_of(tool, ti):
+    """The step a call belongs to, from the tool it issued (None: no tool, the final answer)."""
+    if not tool:
+        return "final/report"
+    if tool in READ_TOOLS:
+        return "read"
+    if tool in EDIT_TOOLS_ALL:
+        return "edit"
+    if tool in DISPATCH_TOOLS:
+        return "dispatch"
+    if tool in WAIT_TOOLS:
+        return "wait/poll"
+    if tool != "Bash":
+        return "other tool"
+    cmd = ti.get("command") if isinstance(ti, dict) and isinstance(ti.get("command"), str) else ""
+    if is_wait(cmd):
+        return "wait/poll"
+    for name, rx in (("test", TEST_RE), ("git", GIT_RE), ("read", READ_RE)):
+        if rx.search(cmd):
+            return name
+    return "other shell"
+
+
+def role_of(prompt):
+    best = (len(prompt) + 1, "other")
+    for name, rx in ROLES:
+        m = rx.search(prompt[:3000])
+        if m and m.start() < best[0]:
+            best = (m.start(), name)
+    return best[1]
+
+
+def bucket_of(ctx):
+    return next(name for top, name in BUCKETS if ctx < top)
+
+
+def checkout_of(path):
+    """(the checkout a file is in, its path inside it), or None: the nearest directory above it
+    with a .git (a directory in a main checkout, a file in a worktree)."""
+    d = os.path.dirname(os.path.abspath(path))
+    while True:
+        if os.path.exists(os.path.join(d, ".git")):
+            return d, os.path.relpath(path, d)
+        up = os.path.dirname(d)
+        if up == d:
+            return None
+        d = up
+
+
+def memory_key(path, content, sha=None):
+    """(checkout, the file's identity across checkouts). The checkout is found on disk; a file no
+    longer there is known by its name and content (a copy in another directory is a second load)."""
+    where = checkout_of(path) if path else None
+    if where:
+        return where[0], where[1]
+    if sha is None:
+        import hashlib
+        sha = hashlib.sha256((content or "").encode("utf-8", "replace")).hexdigest()
+    return os.path.dirname(path or ""), [os.path.basename(path or ""), sha]
+
+
+def prices():
+    """{family: (input, output, cache read, cache write) US$ per MTok}, the source line, and why not
+    when there is none. From the user's own usage config only; never a built-in table."""
+    user = read_kv(user_config_path())
+    fam = {}
+    for k, v in user.items():
+        if not k.startswith("usage_price_") or k == "usage_price_source":
+            continue
+        parts = [x.strip() for x in v.split(",")]
+        try:
+            vals = tuple(float(x) for x in parts)
+        except ValueError:
+            continue
+        if len(vals) == 4 and all(math.isfinite(x) and x >= 0 for x in vals):
+            fam[k[len("usage_price_"):].lower()] = vals
+    src = user.get("usage_price_source", "").strip()
+    if fam and not src:
+        return {}, "", (f"usage_price_* is set in {user_config_path()} without usage_price_source=<where and when "
+                        f"the prices were read> -- not used")
+    return fam, src, ""
+
+
+def price_of(fam, model, i, o, cr, cw):
+    m = (model or "").lower()
+    keys = sorted((k for k in fam if k and k in m), key=len, reverse=True)
+    if not keys:
+        return None
+    p = fam[keys[0]]
+    return (i * p[0] + o * p[1] + cr * p[2] + cw * p[3]) / 1e6
+
+
+def first_prompt(d):
+    m = d.get("message")
+    c = m.get("content") if isinstance(m, dict) else None
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return " ".join(x.get("text", "") for x in c if isinstance(x, dict) and isinstance(x.get("text"), str))
+    return ""
+
+
+def attribute(args):
+    days, want = 7, None
+    i = 0
+    while i < len(args):
+        if args[i] == "--days" and i + 1 < len(args) and positive(args[i + 1]):
+            days = int(args[i + 1])
+            i += 2
+        elif args[i] == "--session" and i + 1 < len(args):
+            want = args[i + 1]
+            i += 2
+        else:
+            print("usage: ant usage report --attribute [--days N] [--session ID]", file=sys.stderr)
+            return 2
+    t = now()
+    since = t - days * 86400
+    fam, src, unpriced_why = prices()
+    tabs = {"role": {}, "step": {}, "context": {}}
+    dups, compactions = [], []
+    tot_units, tot_calls, tot_usd, unpriced = 0.0, 0, 0.0, 0
+    files = 0
+    for proj, sid, p in transcripts():
+        if want and not sid.startswith(want):
+            continue
+        try:
+            if os.path.getmtime(p) < since:
+                continue
+            f = open(p, "rb")
+        except OSError:
+            continue
+        files += 1
+        main = p.endswith(f"{sid}.jsonl") and os.path.basename(os.path.dirname(p)) != "subagents"
+        who = os.path.basename(p)[:-6]
+        prompt, calls, order, loads = None, {}, [], []
+        with f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(d, dict):
+                    continue
+                kind = d.get("type")
+                if kind == "user" and prompt is None:
+                    prompt = first_prompt(d)
+                    continue
+                if kind == "system" and d.get("subtype") == "compact_boundary":
+                    meta = d.get("compactMetadata") if isinstance(d.get("compactMetadata"), dict) else {}
+                    ts = parse_ts(d.get("timestamp"))
+                    if ts is None or since <= ts <= t:
+                        compactions.append((ts or 0, who, str(meta.get("trigger") or "?")[:20],
+                                            num(meta.get("preTokens"))))
+                    continue
+                if kind == "attachment":
+                    a = d.get("attachment") if isinstance(d.get("attachment"), dict) else {}
+                    if a.get("type") == "nested_memory" and isinstance(a.get("path"), str):
+                        c = a.get("content")
+                        c = c.get("content") if isinstance(c, dict) else c
+                        loads.append((len(order), a["path"], c if isinstance(c, str) else ""))
+                    continue
+                m = d.get("message")
+                u = m.get("usage") if isinstance(m, dict) else None
+                if kind != "assistant" or not isinstance(u, dict):
+                    continue
+                ts = parse_ts(d.get("timestamp"))
+                if ts is None or ts < since or ts > t:
+                    continue
+                rid = m.get("id") or d.get("requestId") or d.get("uuid") or f"line{len(order)}"
+                tool = None
+                for c in m.get("content") or []:
+                    if isinstance(c, dict) and c.get("type") == "tool_use" and isinstance(c.get("name"), str):
+                        tool = (c["name"], c.get("input") if isinstance(c.get("input"), dict) else {})
+                        break
+                if rid in calls:
+                    if tool and calls[rid]["tool"] is None:
+                        calls[rid]["tool"] = tool       # one message written as several lines
+                    continue
+
+                def g(k):
+                    return num(u.get(k)) or 0.0
+                ii, cw, cr, o = (g("input_tokens"), g("cache_creation_input_tokens"),
+                                 g("cache_read_input_tokens"), g("output_tokens"))
+                calls[rid] = {"ctx": ii + cw + cr, "units": ii * W_IN + cw * W_CW + cr * W_CR + o * W_OUT,
+                              "usd": price_of(fam, m.get("model"), ii, o, cr, cw) if fam else None, "tool": tool}
+                order.append(rid)
+        if not order:
+            continue
+        role = "main session" if main else role_of(prompt or "")
+        for rid in order:
+            c = calls[rid]
+            tool = c["tool"] or (None, {})
+            for tab, key in (("role", role), ("step", step_of(*tool)), ("context", bucket_of(c["ctx"]))):
+                a = tabs[tab].setdefault(key, [0.0, 0, 0.0])
+                a[0] += c["units"]
+                a[1] += 1
+                a[2] += c["usd"] or 0.0
+            tot_units += c["units"]
+            tot_calls += 1
+            if c["usd"] is None:
+                unpriced += 1
+            else:
+                tot_usd += c["usd"]
+        # A memory file loaded from a second checkout is carried on every later call.
+        seen = {}
+        for at, path, content in loads:
+            root, ident = memory_key(path, content)
+            first = seen.setdefault(json.dumps(ident), root)
+            if first != root:
+                later = len(order) - at
+                dups.append((who, path, len(content), later,
+                             len(content) / CHARS_PER_TOKEN * W_CR * later))
+    print(f"ant usage report --attribute -- last {days} days, {f'session {want}*' if want else 'all sessions'}, "
+          f"{files} transcripts")
+    print(f"  {UNITS_NOTE}")
+    if fam:
+        print(f"  US$ from usage_price_* in {user_config_path()} (source: {printable(src)[:200]}"
+              + (f"; {unpriced} call(s) of a model with no price" if unpriced else "") + ")")
+    elif unpriced_why:
+        print(f"  {unpriced_why}")
+    else:
+        print("  no usage_price_* in the user's usage config: units only")
+    if not tot_calls:
+        print(f"ant usage report --attribute: no usage records in the last {days} days")
+        return 0
+    titles = {"role": "by role (a subagent's role is read from its first prompt)",
+              "step": "by step (the tool each call issued)", "context": "by context at the call"}
+    order_ctx = [name for _, name in BUCKETS]
+    for tab in ("role", "step", "context"):
+        rows = tabs[tab]
+        keys = order_ctx if tab == "context" else sorted(rows, key=lambda k: -rows[k][0])
+        print(f"\n{titles[tab]}")
+        print(f"  {'share':>6}  {'units':>10}  {'calls':>7}" + (f"  {'US$':>10}" if fam else "") + "  ")
+        for k in keys:
+            u, c, usd = rows.get(k, [0.0, 0, 0.0])
+            print(f"  {100 * u / tot_units if tot_units else 0:5.1f}%  {mega(u):>10}  {n(c):>7}"
+                  + (f"  {usd:>10,.2f}" if fam else "") + f"  {k}")
+    if dups:
+        print(f"\nmemory loaded twice (the same repository file from a second checkout; units: an estimate at "
+              f"{CHARS_PER_TOKEN} characters a token, read on every later call)")
+        for who, path, chars, later, units in sorted(dups, key=lambda x: -x[4])[:20]:
+            print(f"  {n(units):>10} units  {n(later):>6} later calls  {n(chars):>8} chars  {who[:24]}  "
+                  f"{printable(path)[-80:]}")
+    if compactions:
+        print("\ncompactions (a context that reached the auto-compact window, or a manual /compact)")
+        for ts, who, trig, pre in sorted(compactions)[-20:]:
+            print(f"  {local(ts) if ts else '--':22}  {printable(trig):8}  before {n(pre) if pre else '--':>9}  "
+                  f"{who[:24]}")
+    wait = tabs["step"].get("wait/poll", [0.0])[0]
+    high = tabs["context"].get(">500k", [0.0])[0]
+    usd = f" (US${tot_usd:,.2f})" if fam else ""
+    print(f"ant usage report --attribute: {n(tot_calls)} calls, {mega(tot_units)} units{usd} in {days} days; "
+          f"wait/poll {100 * wait / tot_units:.1f}%; above 500k context {100 * high / tot_units:.1f}%; "
+          f"{len(dups)} memory load(s) from a second checkout; {len(compactions)} compaction(s)")
     return 0
 
 
@@ -1990,7 +2439,7 @@ def main(argv):
             # O_NOFOLLOW refuses a planted symlink; any other file error ends here too, with its reason.
             print(f"ant claude-batch: {e.strerror or e}: {e.filename or ''} -- refusing to run", file=sys.stderr)
             return 2
-    print("usage: ant usage report [--days N] [--session ID] | check [--explain] | ack [--minutes M] [--rule R]"
+    print("usage: ant usage report [--attribute] [--days N] [--session ID] | check [--explain] | ack [--minutes M] [--rule R]"
           " | pause [--all | --session ID] [--reason R] | resume [--all | --session ID]"
           " | statusline-tap [--then '<command>']", file=sys.stderr)
     return 2

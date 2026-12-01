@@ -1,0 +1,22 @@
+# ant usage report --attribute (0.11.0 phase D, S-usage-guard-040).
+# Each must make test/usage-attribute.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/usage-attribute.list -- bash test/usage-attribute.test.sh
+@@ libexec/ant-usage.py
+- calls[rid]["tool"] = tool       # one message written as several lines
++ pass       # one message written as several lines
+-     if fam and not src:
++     if False:
+-             if first != root:
++             if False:
+-     keys = sorted((k for k in fam if k and k in m), key=len, reverse=True)
++     keys = sorted((k for k in fam if k and k in m), key=len, reverse=False)
+-         if m and m.start() < best[0]:
++         if m and best[1] == "other":
+- if kind == "system" and d.get("subtype") == "compact_boundary":
++ if kind == "system" and d.get("subtype") == "compact":
+- WAIT_TOOLS = {"TaskOutput", 
++ WAIT_TOOLS = {"TaskOutputX", 
+- BUCKETS = ((100000, "<100k"), (300000, "100-300k"), (500000, "300-500k"),
++ BUCKETS = ((100000, "<100k"), (300000, "100-300k"), (400000, "300-500k"),
+-                 if kind == "user" and prompt is None:
++                 if kind == "user":

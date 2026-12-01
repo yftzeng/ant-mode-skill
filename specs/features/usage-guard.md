@@ -8,7 +8,7 @@ What the guard is for: it catches accidental usage blowups -- a context left to 
 
 A fork (`Agent` with `subagent_type: "fork"`) inherits the parent's whole context on every one of its calls. On 2026-11-25 one session's forks re-sent ~300k tokens per call over 4,440 calls (168M weighted units in a day) for implementation, evidence, mutants and reports -- work that needs only a written brief. The operator wants that routed to fresh agents by code, in every repo that installs ant-mode: the fork rule denies a fork once the session's context per call is over usage_fork_ctx, in both usage modes, and `ant brief` prints the brief a fresh agent starts from. Assumptions: a sub-agent cannot start agents in Claude Code, so a fork is always started by the session whose transcript the rule reads; the ant-fork-ok line is a recorded speed bump, not a lock -- any 20-character reason passes, and `ant usage report` counts its uses after the fact; (the ant path, the mechanics, the red rule, the report format, then the repo's `.ant/brief.md`).
 
-Units are input-token equivalents, an estimate from API list-price ratios (input 1, cache write 1.25, cache read 0.1, output 5), not the plan's accounting. Transcripts are `<claude dir>/projects/<project>/<session>.jsonl` (subagents under `<session>/subagents/`); the account's seven-day and five-hour % exist only in the statusline's input, which `ant usage statusline-tap` records to `<claude dir>/ant-usage/statusline.jsonl`. Thresholds come from the user's own `<claude dir>/ant-usage/config` (the only place a threshold may be loosened or `usage_guard=off` set) and the nearest repo `.ant/config`, which may only make a threshold stricter. Defaults: usage_ctx_warn=300000, usage_warn_every=20, usage_burn_pause=10000000 (the session behind the 77.9% peaked at 13M units in an hour, median 1.9M), usage_week_pct_per_hour=5, usage_project_hours=5, usage_batch_pause=5000000 (units of every `ant claude-batch` call in an hour; a lean call measured ~4-6k, one of the 316 repo-context calls ~186k), usage_fork_ctx=100000 and usage_fork=deny (below), usage_guard=on. Scripted calls go through `ant claude-batch`, which logs each call to `<claude dir>/ant-usage/batch.jsonl` and keeps a ledger per job.
+Units are input-token equivalents, an estimate from API list-price ratios (input 1, cache write 1.25, cache read 0.1, output 5), not the plan's accounting. Transcripts are `<claude dir>/projects/<project>/<session>.jsonl` (subagents under `<session>/subagents/`); the account's seven-day and five-hour % exist only in the statusline's input, which `ant usage statusline-tap` records to `<claude dir>/ant-usage/statusline.jsonl`. Thresholds come from the user's own `<claude dir>/ant-usage/config` (the only place a threshold may be loosened or `usage_guard=off` set) and the nearest repo `.ant/config`, which may only make a threshold stricter. Defaults: usage_ctx_warn=250000 (a warning band before the hand-over at usage_ctx_handoff=300000, S-usage-guard-043), usage_warn_every=20, usage_burn_pause=10000000 (the session behind the 77.9% peaked at 13M units in an hour, median 1.9M), usage_week_pct_per_hour=5, usage_project_hours=5, usage_batch_pause=5000000 (units of every `ant claude-batch` call in an hour; a lean call measured ~4-6k, one of the 316 repo-context calls ~186k), usage_fork_ctx=100000 and usage_fork=deny (below), usage_guard=on. Scripted calls go through `ant claude-batch`, which logs each call to `<claude dir>/ant-usage/batch.jsonl` and keeps a ledger per job.
 
 ```gherkin
 Feature: usage guard
@@ -31,7 +31,7 @@ Feature: usage guard
   Scenario: a large context per call is a warning, rate-limited
     Given this session's latest usage record carries more than usage_ctx_warn tokens of context (input + cache write + cache read)
     When  the PreToolUse hook runs ant usage check
-    Then  it prints a systemMessage naming the session, the tokens per call and the threshold, and suggesting /compact or a new session, and does not deny
+    Then  it prints a systemMessage naming the session, the tokens per call and the threshold, and suggesting to finish the current item and then hand over (`ant brief --status`), or /compact or a new session, and does not deny
     And   it says it again only after usage_warn_every more calls (state in <claude dir>/ant-usage/state/<session>.json); under the threshold it prints nothing
 
   @S-usage-guard-004
@@ -272,6 +272,38 @@ Feature: usage guard
     And   the reviewers .ant/config names for tier 3 and 4, which a sub-agent cannot spawn: the parent runs reviews; the red rule (fix only mechanical lint or format failures; logic, money, authorization: stop and report the exact message and file:line); the report format (one line per change: verdict, layer numbers, exact red messages, no log dumps)
     And   then the repo's .ant/brief.md verbatim when it exists; the last line is "ant brief: OK (<lines> lines, <.ant/brief.md appended | no .ant/brief.md>)"
     And   ant init writes a short .ant/brief.md template only when the repo has none
+  @S-usage-guard-040
+  Scenario: the report attributes the cost: by role, by step, by context, memory loaded twice, waiting, compactions
+    Given transcripts under <claude dir>/projects: a session and its subagents, each subagent's first prompt saying what it was started for, tool calls of several kinds, calls at several context sizes, a memory file attached from two checkouts of one repository, and a compaction
+    When  ant usage report --attribute [--days N] [--session <id prefix>]
+    Then  it prints the units, calls and share by role (the session itself is "main session"; a subagent's role is read from its first prompt: reviewer, evidence, mutants, land, implement, research, else other), by step (the tool each call issued: read, edit, test, wait/poll, git, dispatch, other shell, final/report), and by the context at the call (<100k, 100-300k, 300-500k, >500k)
+    And   "memory loaded twice": each agent that loaded one repository-relative memory file from two checkouts (main and a worktree), the file and its units carried from the second load on; and "compactions": each compaction with its trigger and the context before it
+    And   with usage_price_<model family>=<input>,<output>,<cache read>,<cache write> (US$ per million tokens) and usage_price_source=<where and when read> in the user's usage config, each row also shows US$; a price without its source line is not used, and the report says so; nothing is priced from a built-in table
+    And   its last line is "ant usage report --attribute: <calls> calls, <units> units[ (US$<n>)] in <N> days; wait/poll <p>%; above 500k context <q>%; <d> memory load(s) from a second checkout; <c> compaction(s)"
+
+  @S-usage-guard-041
+  Scenario: the same wait or check, again and again on a large context, is polling
+    Given this session's context per call is above usage_ctx_warn
+    When  a call is a wait or a check (sleep, until, scripts/detach.sh wait|status, a tail or cat of a log, a lock or .rc check, ps or pgrep; or a wait tool: TaskOutput, TaskGet, TaskList, BashOutput, Monitor, ScheduleWakeup) and the same one is already in the session's last 10 calls usage_poll_repeat - 1 times (default 3 in all)
+    Then  the poll rule names it, in both usage modes and never as a deny: each poll re-reads the whole context; launch the job in the background and end the run, or make it one long blocking wait
+    And   a single long blocking wait, a different wait, a repeat below usage_ctx_warn, and a command that is neither a wait nor a check are not polling
+
+  @S-usage-guard-042
+  Scenario: a memory file loaded again from a second checkout is named
+    Given this session's transcript attaches a nested memory file, and later the same repository-relative file from another checkout of the repository (a main checkout and a worktree: the nearest directory above the file with a .git)
+    When  the PreToolUse hook runs ant usage check
+    Then  the dupmem rule names the second path and the first checkout, once per load and never as a deny: start the agent with its working directory in the worktree and do not read the main checkout's files
+    And   two memory files of one checkout are not a second load; a file no longer on disk is known by its name and content
+
+  @S-usage-guard-043
+  Scenario: past usage_ctx_handoff the agent hands over: it writes its status file and ends
+    Given this session's context per call is above usage_ctx_handoff (default 300000; the user's config may move it, a repo's only lower it)
+    When  the PreToolUse hook runs ant usage check
+    Then  in warn mode an alert, repeated as S-usage-guard-025 says: write the status file (`ant brief --status > <scratchpad>/status-<task>.md`: goal, decisions, files touched, open items, the exact next step), end the run and report its path -- the orchestrator resumes with a fresh agent from it, never with this one; the context rule says nothing more past this point
+    And   between usage_ctx_warn (default 250000) and usage_ctx_handoff the context rule warns first: finish the current item, then hand over -- so the hand-over comes at a clean stopping point, not mid-item
+    And   in block mode every other call is denied, naming what is allowed: writing or reading a status*.md file, `ant brief --status` alone, SubagentHandback or SendMessage, and one wait or check for a running job -- the same one again is denied; the user (not the agent) may `ant usage ack --rule handoff` (a bare ack does not cover it)
+    And   ant brief --status prints the template with the verdict on stderr, and ant brief says how to hand over
+
 ```
 
 ## Must NOT
@@ -289,3 +321,4 @@ Feature: usage guard
 - 2026-11-09 · ~S-usage-guard-016 ~S-usage-guard-022 ~S-usage-guard-028 +S-usage-guard-030 +S-usage-guard-031 +S-usage-guard-032 +S-usage-guard-033 +S-usage-guard-034 +S-usage-guard-035 · decision: none -- round-3 review (sonnet + security lens): in warn mode the only denies are the user's pause and the agent acking, pausing, resuming or writing the state (the user's 2026-11-09 decision); guard files by resolved path; hostile config; relocation; terminal injection; notify races
 - 2026-11-25 · +S-usage-guard-036 +S-usage-guard-037 +S-usage-guard-038 +S-usage-guard-039 ~S-usage-guard-030 +N-usage-guard-004 · decision: none -- operator 2026-11-25: forks re-sent ~300k tokens of context per call over 4,440 calls in one day (168M weighted units); call-heavy delegation goes to a fresh agent with an `ant brief` file, enforced in ant-mode's guard rather than prose or memory; deny in both modes because the cost is per call and certain, with ant-fork-ok and usage_fork for the exceptions
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
+- 2026-12-01 · +S-usage-guard-040 +S-usage-guard-041 +S-usage-guard-042 +S-usage-guard-043 ~S-usage-guard-003 · decision: none -- measured over one week of a heavy multi-agent session: calls at more than 500k context were about half the cost, waiting and polling about a quarter, a memory file loaded from two checkouts a few percent; the context rule only warned and agents carried on, so the hand-over point is now a rule, polling and second loads are named, and the report attributes the cost; coordinator 2026-12-01: usage_ctx_warn 250000 below usage_ctx_handoff 300000, because agents told to hand over at about 300k overshot to 333-375k while mid-item, and a warning at 250k ("finish the current item, then hand over") gives a clean stopping point; one wait is never polling, and past the hand-over point the first wait for a job already running is still allowed (the same one again is not)
