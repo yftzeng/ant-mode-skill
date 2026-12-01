@@ -27,13 +27,29 @@ Feature: lessons
     Given L-7 links to "decisions/D-1.md" and "../README.md", and the archive is one directory deeper
     When  ant record sync
     Then  the archive copy links to "../decisions/D-1.md" and "../../README.md"; http, # and / links are unchanged
+  @S-lessons-006
+  Scenario: a lesson names the check that enforces it, from the first correction
+    Given the enforcement list exists (lessons_unenforced=, default .ant/lessons-unenforced, in the working tree or HEAD) and lesson L-9 is not in it
+    When  ant record lint
+    Then  it fails naming L-9 unless its text has a line "Enforced by: <path>" (bold label and a leading "- " allowed) naming at least one file that exists in the repository (a "::<name>" or ":<line>" suffix and surrounding backticks ignored; an absolute path or one with ".." never counts), or "Enforced by: judgment: <why it cannot be mechanised>"
+    And   a placeholder ("<...>"), a line naming no existing file, "judgment" without a reason, or no line at all fails, each named with the id
+    And   ant record new lesson writes an empty "**Enforced by**:" line, so a new lesson fails lint until it names its check
+  @S-lessons-007
+  Scenario: the lessons written before the rule are listed by id, and the list only shrinks
+    Given no enforcement list
+    When  ant record grandfather
+    Then  it writes the list: one id per line for every lesson that fails the Enforced-by rule now, and refuses (exit 1) when the list exists
+    And   ant record lint fails for an id in the list that HEAD's committed list does not hold, for a list HEAD holds and the working tree deleted, for an id no lesson has, and for a listed lesson that now names its check ("remove it from the list")
+    And   with no list in the working tree or HEAD, lint says Enforced-by is not checked and names ant record grandfather; ant init writes the list when there is none
 ```
 
 ## Must NOT
-- @N-lessons-001 without lessons_archive= no index row is written, no archive is created, and lint checks only ids and size
+- @N-lessons-001 without lessons_archive= no index row is written, no archive is created, and lint checks ids, size and Enforced-by lines
 - @N-lessons-002 sync never removes an archive section: the archive is a superset
+- @N-lessons-003 lint never judges whether the named check sees the rule, and never edits a lesson's body: that is review
 
 ## Revisions
 - 2026-10-21 · created · decision: none -- no feature covers the lessons record: reuse.md only covers refusing a new decision
 - 2026-10-22 · +S-lessons-001 +S-lessons-002 +S-lessons-003 +S-lessons-004 +S-lessons-005 · decision: none -- recorded before ant-mode-skill
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
+- 2026-12-01 · +S-lessons-006 +S-lessons-007 ~N-lessons-001 +N-lessons-003 · decision: none -- a correction becomes a check the first time it is made, not the second; a lessons file of prose loaded every session enforces nothing by itself, so each lesson names its check, and the lessons written before the rule are listed by id so the list can only shrink (salvaged from an earlier in-repo branch)

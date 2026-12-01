@@ -9,7 +9,10 @@
 #                                   file; its index row says archived
 # ant record lint                   ids unique, lessons file under its cap,
 #                                   glossary rows under their character cap, and
-#                                   index, loaded file and archive in step
+#                                   index, loaded file and archive in step, and
+#                                   every lesson names its check (Enforced by:)
+# ant record grandfather            list the lessons written before that rule
+#                                   (lessons_unenforced=); the list only shrinks
 #
 # A split lessons record (lessons_archive=<path>): the loaded file starts with
 # an index of every lesson, `| **L-<n>** | <title> | <here|archived> |`
@@ -41,6 +44,7 @@ drop="$(conf glossary_measure_drop)"
 archive="$(conf lessons_archive)"
 labels="$(conf lessons_labels)"; labels="${labels:-here archived}"
 here_l="${labels%% *}"; arch_l="${labels##* }"
+unenf="$(conf lessons_unenforced)"; unenf="${unenf:-.ant/lessons-unenforced}"
 
 # Highest number ever used with <prefix> in the record itself: the lessons
 # file (its index lists archived ids too) or the decisions directory's file
@@ -187,6 +191,42 @@ sync_lessons() {
   fi
   rm -rf "$w"
 }
+# S-lessons-006: every lesson, loaded or archived, one file per id in <dir>/all
+# (the loaded copy wins).
+all_sections() {  # <dir>
+  split_sections "$lessons" "$1/here"
+  if [ -n "$archive" ]; then split_sections "$archive" "$1/arch"; else mkdir -p "$1/arch"; fi
+  mkdir -p "$1/all"
+  find "$1/arch" "$1/here" -type f -name 'L-*' | while IFS= read -r f; do cat "$f" > "$1/all/${f##*/}"; done
+}
+# What is wrong with a lesson's "Enforced by:" line, or nothing: it names a
+# file that exists here (a "::<name>" or ":<line>" suffix and backticks
+# ignored; never an absolute path or one through ..), or "judgment: <why>".
+# Whether that check really sees the rule is review (N-lessons-003).
+enforce_problem() {  # <lesson file>
+  local line v lc r tok p
+  local -a toks=()
+  line="$(grep -m1 -E '^(- )?(\*\*)?Enforced by(\*\*)?:' "$1")"
+  [ -n "$line" ] || { echo 'no "Enforced by:" line -- name the test, guard or lint that enforces it, or "judgment: <why>"'; return; }
+  v="$(printf '%s' "$line" | sed -E 's/^(- )?(\*\*)?Enforced by(\*\*)?:(\*\*)?[[:space:]]*//; s/[[:space:]]+$//')"
+  [ -n "$v" ] || { echo '"Enforced by:" is empty -- name the check, or "judgment: <why>"'; return; }
+  case "$v" in "<"*) echo '"Enforced by:" is still the placeholder'; return ;; esac
+  lc="$(printf '%s' "$v" | tr '[:upper:]' '[:lower:]')"
+  case "$lc" in
+    judgment*)
+      r="${v:8}"
+      case "$r" in :*) r="${r#:}"; [ -n "${r//[[:space:]]/}" ] && return ;; esac
+      echo '"judgment" names no reason -- "Enforced by: judgment: <why it cannot be mechanised>"'; return ;;
+  esac
+  read -r -a toks <<<"$(printf '%s' "$v" | tr '`,;()[]' '       ')"
+  for tok in ${toks[@]+"${toks[@]}"}; do
+    p="${tok%%::*}"; p="$(printf '%s' "$p" | sed -E 's/:[0-9]+$//; s/[.:]+$//')"
+    case "$p" in ""|/*|..|../*|*/..|*/../*) continue ;; esac
+    [ -f "$p" ] && return
+  done
+  echo "\"Enforced by:\" names no file that exists ($(printf '%s' "$v" | cut -c1-80))"
+}
+list_ids() { sed -nE 's/^[[:space:]]*(L-[0-9]+)[[:space:]]*$/\1/p'; }
 need_archive() {
   [ -n "$archive" ] || { echo "ant record: $1 needs lessons_archive= in .ant/config" >&2; exit 2; }
 }
@@ -196,7 +236,7 @@ case "${1:-} ${2:-}" in
     title="${3:-}"; [ -n "$title" ] || { echo "ant record: a title is required" >&2; exit 2; }
     id="$(next_id L "$lessons")"
     mkdir -p "$(dirname "$lessons")"
-    printf '\n## %s %s (%s)\n\n**Cause**: \n\n**Rule**: \n\n**Enforced by**: <script / test / guard, or "judgment" when nothing can>\n' \
+    printf '\n## %s %s (%s)\n\n**Cause**: \n\n**Rule**: \n\n**Enforced by**: \n' \
       "$id" "$title" "$today" >> "$lessons"
     if [ -n "$archive" ]; then
       sync_lessons
@@ -204,6 +244,18 @@ case "${1:-} ${2:-}" in
     else
       echo "ant record: $id -> $lessons"
     fi
+    ;;
+  "grandfather "*)
+    # S-lessons-007
+    if [ -e "$unenf" ]; then echo "ant record grandfather: refused -- $unenf exists; the list only shrinks"; exit 1; fi
+    w="$(mktemp -d)"; all_sections "$w"
+    mkdir -p "$(dirname "$unenf")"
+    { echo "# Lessons written before a lesson had to name its check (ant record grandfather, $today)."
+      echo "# One id per line. The list only shrinks: ant record lint fails an id added here."
+      for f in "$w"/all/L-*; do [ -f "$f" ] || continue; [ -z "$(enforce_problem "$f")" ] || echo "${f##*/}"; done | sort -t- -k2,2n
+    } > "$unenf"
+    rm -rf "$w"
+    echo "ant record grandfather: OK ($(grep -c '^L-' "$unenf") lesson(s) listed in $unenf)"
     ;;
   "sync "*)
     need_archive sync
@@ -282,6 +334,35 @@ case "${1:-} ${2:-}" in
       fi
       rm -rf "$w"
     fi
+    # S-lessons-006 S-lessons-007
+    ne=0 nu=0 enf_note=""
+    head_list="$(git show "HEAD:$unenf" 2>/dev/null)"; head_has=$?
+    if [ ! -f "$unenf" ] && [ "$head_has" -ne 0 ]; then
+      enf_note="Enforced-by not checked: no $unenf -- ant record grandfather lists the lessons written before the rule"
+      echo "  - $enf_note"
+    else
+      if [ -f "$unenf" ]; then listed="$(list_ids < "$unenf")"
+      else say_bad "$unenf: HEAD holds it and it was deleted -- the list only shrinks"; listed="$(list_ids <<<"$head_list")"; fi
+      w="$(mktemp -d)"; all_sections "$w"
+      if [ "$head_has" -eq 0 ]; then
+        for id in $listed; do
+          grep -qx "$id" <<<"$(list_ids <<<"$head_list")" || say_bad "$id: added to $unenf -- the list only shrinks; name its check in the lesson instead"
+        done
+      fi
+      for id in $listed; do
+        if [ ! -f "$w/all/$id" ]; then say_bad "$id: listed in $unenf, but no lesson has that id -- remove it from the list"
+        elif [ -z "$(enforce_problem "$w/all/$id")" ]; then say_bad "$id now names its check -- remove it from the list ($unenf)"
+        fi
+      done
+      for f in "$w"/all/L-*; do
+        [ -f "$f" ] || continue
+        id="${f##*/}"
+        if grep -qx "$id" <<<"$listed"; then nu=$((nu + 1)); continue; fi
+        why="$(enforce_problem "$f")"
+        if [ -n "$why" ]; then say_bad "$id: $why"; else ne=$((ne + 1)); fi
+      done
+      rm -rf "$w"
+    fi
     if [ -d "$decisions" ]; then
       nd="$(find "$decisions" -name 'D-[0-9]*.md' | wc -l | tr -d ' ')"
       dup="$(find "$decisions" -name 'D-[0-9]*.md' -exec basename {} \; | grep -oE '^D-[0-9]+' | sort | uniq -d | tr '\n' ' ')"
@@ -310,8 +391,9 @@ case "${1:-} ${2:-}" in
         [ "$n" -le "$row_max" ] || say_bad "$g: row $(printf '%s' "$row" | cut -d'|' -f2 | sed 's/^ *//; s/ *$//') is $n characters, cap $row_max -- the rest is an ADR"
       done < <(grep -E '^\| ' "$g")
     done
-    if [ "$problems" -eq 0 ]; then echo "ant record lint: OK ($nl lessons, $nd decisions, $ng glossary rows)"
+    enf_sum=""; [ -n "$enf_note" ] || enf_sum="; Enforced by: $ne named, $nu listed before the rule"
+    if [ "$problems" -eq 0 ]; then echo "ant record lint: OK ($nl lessons, $nd decisions, $ng glossary rows$enf_sum)"
     else echo "ant record lint: $problems problem(s)"; exit 1; fi
     ;;
-  *) echo "ant record: new lesson|decision <title> | sync | archive L-<n> | lint" >&2; exit 2 ;;
+  *) echo "ant record: new lesson|decision <title> | grandfather | sync | archive L-<n> | lint" >&2; exit 2 ;;
 esac

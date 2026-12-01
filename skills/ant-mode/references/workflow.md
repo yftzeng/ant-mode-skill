@@ -99,6 +99,15 @@ A comment that states a constraint is a claim nothing checks. Offer it as a test
 
 A fork (`subagent_type: "fork"`) re-sends the parent's whole context on every one of its calls; a fresh agent pays only for its prompt. Implementation, evidence, mutants and reports are call-heavy and need only a written brief: `ant brief > <scratchpad>/brief-<task>.md` (the ant path, the mechanics, who runs reviews, the red rule, the report format, then the repo's `.ant/brief.md`), and the agent's prompt names that file plus the task. The usage guard refuses a fork once the session carries more than `usage_fork_ctx` (100000) tokens per call, in both usage modes. A fork is still right for a short task that needs context nobody has written down: put a line `ant-fork-ok: <why, 20+ characters>` in its prompt; the guard records it and `ant usage report` counts them.
 
+## Corrections become checks
+
+A correction is enforced from the first time it is made, not the second: prose in a lessons file is read by nobody at the moment it matters, and an agent takes the codebase, not the lessons, as its example. So the lesson `ant record new lesson` writes ends in a line that names what will catch the mistake next time:
+
+- `Enforced by: tests/test_orders.py::test_refund_twice` -- a test, guard or lint rule; the path must exist in the repository (a `::name` or `:line` suffix is fine; an absolute path or one through `..` never counts). Write the check in the same change as the lesson.
+- `Enforced by: judgment: <why it cannot be mechanised>` -- the escape hatch, when no check can see it (tone, a trade-off, a question to ask the user). The reason is the point: a reviewer can argue with it.
+
+`ant record lint` fails a lesson without one; whether the named check really sees the rule is review, never lint. The lessons written before the rule are listed by id in `.ant/lessons-unenforced` (`lessons_unenforced=`; `ant record grandfather` writes it once, and `ant init` does when there is none); against HEAD's copy the list only shrinks, and a listed lesson that gains a check has to leave it.
+
 ## Where the evidence goes
 
 `evidence=trailer` (default) keeps the report in `.ant/work/` and puts the verdict in the commit. `evidence=commit` (`ant evidence-mode commit`) also writes `specs/evidence/<date>-<change>.md`, which must be committed with the change. Its source tree is the working state it ran on, without the evidence directory. That equals the commit's tree only when the commit holds everything the working tree had; in a tree shared with another session it does not, and commit.sh checks the named paths instead.

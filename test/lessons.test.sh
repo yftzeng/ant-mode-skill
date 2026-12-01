@@ -134,5 +134,94 @@ restore; printf '# Archive\n' > "$A"
 check "lint: an archive it parses nothing from fails" '! "$ANT" record lint > "$T/d6" 2>&1 && grep -q "no archive sections parsed" "$T/d6"'
 restore
 
+# ---------------------------------------------------------------- Enforced by, from the first correction
+# @S-lessons-006 @S-lessons-007 @N-lessons-003
+E=$(mkrepo enforce)
+cd "$E" || exit 2
+mkdir -p .ant docs tests
+printf 'lessons=docs/LESSONS.md\n' > .ant/config
+printf 'guard\n' > tests/guard.test.sh
+cat > "$L" <<'EOF2'
+# LESSONS
+
+## L-001 old one
+
+No line at all.
+
+## L-002 old two
+
+**Enforced by**: <script / test / guard, or "judgment" when nothing can>
+EOF2
+git add -A; git commit -q --no-verify -m lessons
+"$ANT" record lint > "$T/e0" 2>&1
+check "enforce: no list -- lint says Enforced-by is not checked and names grandfather" \
+  'grep -q "^ant record lint: OK" <<<"$(tail -n 1 "$T/e0")" && grep -q "ant record grandfather" "$T/e0"'
+"$ANT" record grandfather > "$T/e1" 2>&1
+check "enforce: grandfather lists every lesson failing the rule, one id per line" \
+  '[ -f .ant/lessons-unenforced ] && grep -qx "L-001" .ant/lessons-unenforced && grep -qx "L-002" .ant/lessons-unenforced'
+check "enforce: grandfather refuses when the list exists" '! "$ANT" record grandfather > "$T/e2" 2>&1'
+check "enforce: the listed lessons pass lint" '"$ANT" record lint > "$T/e3" 2>&1 || { cat "$T/e3"; false; }'
+git add -A; git commit -q --no-verify -m list >/dev/null 2>&1
+"$ANT" record new lesson "A new correction" > "$T/e4" 2>&1
+check "enforce: a new lesson gets an empty Enforced-by line" 'grep -qE "^\*\*Enforced by\*\*: *$" "$L"'
+check "enforce: a new lesson fails lint until it names its check" \
+  '! "$ANT" record lint > "$T/e5" 2>&1 && grep -q "L-003" "$T/e5"'
+cp "$L" "$T/e-new"
+sed 's|^\*\*Enforced by\*\*: *$|**Enforced by**: `tests/guard.test.sh::case_one`|' "$T/e-new" > "$L"
+check "enforce: a path that exists passes (::name ignored)" '"$ANT" record lint > "$T/e6" 2>&1 || { cat "$T/e6"; false; }'
+sed 's|^\*\*Enforced by\*\*: *$|- Enforced by: tests/guard.test.sh:12|' "$T/e-new" > "$L"
+check "enforce: a plain label with a :line suffix passes" '"$ANT" record lint > "$T/e6b" 2>&1 || { cat "$T/e6b"; false; }'
+sed 's|^\*\*Enforced by\*\*: *$|**Enforced by**: tests/nope.test.sh|' "$T/e-new" > "$L"
+check "enforce: a path that does not exist fails, naming the id" '! "$ANT" record lint > "$T/e7" 2>&1 && grep -q "L-003" "$T/e7"'
+sed 's|^\*\*Enforced by\*\*: *$|**Enforced by**: judgment: a reviewer must weigh the tone of a message|' "$T/e-new" > "$L"
+check "enforce: judgment with a reason passes" '"$ANT" record lint > "$T/e8" 2>&1 || { cat "$T/e8"; false; }'
+sed 's|^\*\*Enforced by\*\*: *$|**Enforced by**: judgment|' "$T/e-new" > "$L"
+check "enforce: judgment without a reason fails" '! "$ANT" record lint > "$T/e9" 2>&1 && grep -q "L-003" "$T/e9"'
+sed 's|^\*\*Enforced by\*\*: *$|**Enforced by**: <a test>|' "$T/e-new" > "$L"
+check "enforce: a placeholder fails" '! "$ANT" record lint > "$T/e10" 2>&1 && grep -q "L-003" "$T/e10"'
+sed 's|^\*\*Enforced by\*\*: *$|**Enforced by**: tests/guard.test.sh|' "$T/e-new" > "$L"
+cp .ant/lessons-unenforced "$T/list"
+printf 'L-003\n' >> .ant/lessons-unenforced
+check "enforce: an id added to the list fails -- the list only shrinks" \
+  '! "$ANT" record lint > "$T/e11" 2>&1 && grep -q "L-003" "$T/e11" && grep -q "only shrinks" "$T/e11"'
+cp "$T/list" .ant/lessons-unenforced; printf 'L-077\n' >> .ant/lessons-unenforced
+check "enforce: an id no lesson has fails" '! "$ANT" record lint > "$T/e12" 2>&1 && grep -q "L-077" "$T/e12"'
+# A listed id HEAD holds whose lesson is gone: named as such, not as an addition.
+cp "$T/list" .ant/lessons-unenforced; cp "$L" "$T/l-keep"
+awk '/^## L-002/ { skip = 1; next } /^## L-/ { skip = 0 } !skip' "$T/l-keep" > "$L"
+check "enforce: a listed id whose lesson is gone fails: remove it from the list" \
+  '! "$ANT" record lint > "$T/e12b" 2>&1 && grep -q "L-002: listed in .*no lesson has that id" "$T/e12b"'
+cp "$T/l-keep" "$L"
+cp "$T/list" .ant/lessons-unenforced
+awk '{ print } /^## L-001/ { print ""; print "Enforced by: tests/guard.test.sh" }' "$L" > "$T/l1" && cp "$T/l1" "$L"
+check "enforce: a listed lesson that now names its check fails: remove it from the list" \
+  '! "$ANT" record lint > "$T/e13" 2>&1 && grep -q "L-001" "$T/e13" && grep -q "remove it from the list" "$T/e13"'
+grep -vx L-001 "$T/list" > .ant/lessons-unenforced
+check "enforce: removing it from the list is green" '"$ANT" record lint > "$T/e14" 2>&1 || { cat "$T/e14"; false; }'
+rm -f .ant/lessons-unenforced
+check "enforce: deleting the list HEAD holds fails" '! "$ANT" record lint > "$T/e15" 2>&1 && grep -q "lessons-unenforced: HEAD holds it and it was deleted" "$T/e15"'
+check "enforce: lint never edits a lesson body" 'grep -q "^Enforced by: tests/guard.test.sh" "$L" && grep -q "^No line at all." "$L"'
+cp "$T/list" .ant/lessons-unenforced; grep -vx L-001 "$T/list" > .ant/lessons-unenforced
+sed 's|^\*\*Enforced by\*\*: *$|**Enforced by**: ../enforce/tests/guard.test.sh|' "$T/e-new" > "$L"
+awk '{ print } /^## L-001/ { print ""; print "Enforced by: tests/guard.test.sh" }' "$L" > "$T/l2" && cp "$T/l2" "$L"
+check "enforce: a path through .. never counts" '! "$ANT" record lint > "$T/e16" 2>&1 && grep -q "L-003" "$T/e16"'
+sed 's|^\*\*Enforced by\*\*: *$|**Enforced by**: '"$E"'/tests/guard.test.sh|' "$T/e-new" > "$L"
+awk '{ print } /^## L-001/ { print ""; print "Enforced by: tests/guard.test.sh" }' "$L" > "$T/l2" && cp "$T/l2" "$L"
+check "enforce: an absolute path never counts" '! "$ANT" record lint > "$T/e17" 2>&1 && grep -q "L-003" "$T/e17"'
+sed 's|^\*\*Enforced by\*\*: *$|**Enforced by**: tests/guard.test.sh|' "$T/e-new" > "$L"
+awk '{ print } /^## L-001/ { print ""; print "Enforced by: tests/guard.test.sh" }' "$L" > "$T/l2" && cp "$T/l2" "$L"
+check "enforce: the OK line counts named and listed lessons" \
+  '"$ANT" record lint > "$T/e18" 2>&1 && grep -q "Enforced by: 2 named, 1 listed before the rule" <<<"$(tail -n 1 "$T/e18")" || { cat "$T/e18"; false; }'
+# ant init writes the list when there is none, and never over one.
+I=$(mkrepo enforce-init)
+cd "$I" || exit 2
+mkdir -p docs; printf '# LESSONS\n\n## L-001 old\n\nNo line.\n' > docs/LESSONS.md
+git add -A; git commit -q --no-verify -m lessons
+"$ANT" init > "$T/e19" 2>&1
+check "enforce: ant init writes the list when there is none" 'grep -qx "L-001" .ant/lessons-unenforced && grep -q "lessons-unenforced" "$T/e19" || { cat "$T/e19"; false; }'
+printf '# kept\n' > .ant/lessons-unenforced
+"$ANT" init > "$T/e20" 2>&1
+check "enforce: ant init never writes over a list" '[ "$(cat .ant/lessons-unenforced)" = "# kept" ]'
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

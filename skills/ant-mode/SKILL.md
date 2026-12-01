@@ -38,7 +38,7 @@ Before a multi-step task, trace every system it touches (callers, data, wire for
 
 ## 3. Rules and what enforces them
 
-A rule enforced by nothing is prose. When a rule here is broken a second time, stop adding text: make the right way the only way (script, guard, type) and add it to this table.
+A rule enforced by nothing is prose. At the first correction, make the right way the only way (script, guard, lint) and add it here.
 
 <!-- rules:start -->
 | Rule | Enforced by |
@@ -65,7 +65,7 @@ A rule enforced by nothing is prose. When a rule here is broken a second time, s
 | Before stating a backlog item or comment as fact, check it is not already fixed and deployed | `ant stale` |
 | Deployed = the service runs the shipped commit and post_deploy passes | `ant post-deploy` |
 | A push carries the branch, not your commits; check every commit on it | `ant push-scope` |
-| Record ids are never reused; records stay under their size caps | `ant record` |
+| Record ids are never reused; records stay under their size caps; a lesson names its check or `judgment: <why>` | `ant record` |
 | The vendored kit matches the plugin's | `ant doctor` |
 | Usage: a batch or long job states tokens per call x calls before it starts (measure one call); scripted `claude -p` goes through `ant claude-batch`; on a `⚠ USAGE ALERT`, stop at a safe point and report it | `ant usage check` (hook), `ant claude-batch` |
 | Call-heavy delegation goes to a fresh agent with an `ant brief` file, not a fork | `ant usage check` (fork rule), `ant brief` |

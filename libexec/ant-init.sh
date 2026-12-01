@@ -81,6 +81,9 @@ lessons=docs/LESSONS.md
 # text that bites in any task here, every full text in the archive
 # (`ant record sync`, `ant record archive L-<n>`; labels: here archived).
 # lessons_archive=docs/lessons/_archive.md
+# Each lesson ends in "Enforced by: <path of its check>" or "judgment: <why>";
+# the ones written before that rule are listed here, and the list only shrinks.
+# lessons_unenforced=.ant/lessons-unenforced
 glossary=docs/GLOSSARY.md
 lessons_max_kb=64
 glossary_row_max=400
@@ -103,6 +106,12 @@ if [ ! -f .ant/gauntlet.conf ]; then
   echo "  + .ant/gauntlet.conf -- name this repo's layers in it"
 fi
 cp "$ANT_HOME/VERSION" .ant/kit-version
+# S-lessons-007: the lessons written before a lesson had to name its check,
+# listed once; the list only shrinks.
+unenf="$(conf lessons_unenforced)"; unenf="${unenf:-.ant/lessons-unenforced}"
+if [ ! -e "$unenf" ] && ! git show "HEAD:$unenf" >/dev/null 2>&1; then
+  bash "$ANT_HOME/libexec/ant-record.sh" grandfather >/dev/null && echo "  + $unenf -- the lessons that name no check yet; the list only shrinks"
+fi
 
 # .ant/work/ holds a change's working files and, by default, every log the
 # kit writes. It ignores itself, the way .pytest_cache does: the repo's own

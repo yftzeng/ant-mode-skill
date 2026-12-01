@@ -1,0 +1,35 @@
+# A lesson names its check, from the first correction (0.11.0, salvage item 10).
+# Each must make test/lessons.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/lessons-enforced.list -- bash test/lessons.test.sh
+@@ libexec/ant-record.sh
+-   [ -n "$line" ] || { echo 'no "Enforced by:" line
++   [ -n "$line" ] || { return; echo 'no "Enforced by:" line
+-   case "$v" in "<"*) echo '"Enforced by:" is still the placeholder'; return ;; esac
++   case "$v" in "<"*) return ;; esac
+-       case "$r" in :*) r="${r#:}"; [ -n "${r//[[:space:]]/}" ] && return ;; esac
++       return
+-     case "$p" in ""|/*|..|../*|*/..|*/../*) continue ;; esac
++     case "$p" in ""|/*) continue ;; esac
+-     case "$p" in ""|/*|..|../*|*/..|*/../*) continue ;; esac
++     case "$p" in ""|..|../*|*/..|*/../*) continue ;; esac
+-     [ -f "$p" ] && return
++     [ -n "$p" ] && return
+-     if [ -e "$unenf" ]; then echo "ant record grandfather: refused
++     if false; then echo "ant record grandfather: refused
+-     if [ ! -f "$unenf" ] && [ "$head_has" -ne 0 ]; then
++     if [ ! -f "$unenf" ]; then
+-       else say_bad "$unenf: HEAD holds it and it was deleted -- the list only shrinks"; listed="$(list_ids <<<"$head_list")"; fi
++       else listed="$(list_ids <<<"$head_list")"; fi
+-           grep -qx "$id" <<<"$(list_ids <<<"$head_list")" || say_bad
++           true || say_bad
+-         if [ ! -f "$w/all/$id" ]; then say_bad "$id: listed in $unenf, but no lesson has that id -- remove it from the list"
++         if false; then say_bad "$id: listed in $unenf, but no lesson has that id -- remove it from the list"
+-         elif [ -z "$(enforce_problem "$w/all/$id")" ]; then say_bad
++         elif false; then say_bad
+-         if [ -n "$why" ]; then say_bad "$id: $why"; else ne=$((ne + 1)); fi
++         ne=$((ne + 1))
+-     printf '\n## %s %s (%s)\n\n**Cause**: \n\n**Rule**: \n\n**Enforced by**: \n' \
++     printf '\n## %s %s (%s)\n\n**Cause**: \n\n**Rule**: \n\n**Enforced by**: tests/guard.test.sh\n' \
+@@ libexec/ant-init.sh
+- if [ ! -e "$unenf" ] && ! git show "HEAD:$unenf" >/dev/null 2>&1; then
++ if false; then
