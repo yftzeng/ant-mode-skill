@@ -270,6 +270,25 @@ check "a cited chain of 9 tags is not followed: the citations are unreadable, FA
   '[ "$(cat "$T/s4c9.rc")" -eq 1 ] && last "$T/s4c9" | grep -qF "citations unreadable" && grep -q "more than 8 tags" "$T/s4c9"'
 check "a cited tag of a 200 MiB tag: the inner one is not read, the citations are unreadable, FAILED -- not OK" \
   '[ "$(cat "$T/s4cw.rc")" -eq 1 ] && last "$T/s4cw" | grep -qF "citations unreadable" && grep -q "over 1 MiB" "$T/s4cw" && ! grep -q Traceback "$T/s4cw"'
+# Review B r14 (opus): the tag header was read from the tag's first 256 bytes,
+# so a tag git peels -- a name of 200 bytes (plain git tag -a makes one), an
+# id in upper-case hex -- named nothing, and its dangling commit read OK. The
+# header is read as git reads it, inside the tag's own bytes: a tag line with
+# no LF in the object (git refuses it) names nothing.
+(cd "$T/bt" && sc="$(git rev-parse 'small^{commit}')" && n="$(head -c 200 /dev/zero | tr '\0' r)" &&
+ printf 'object %s\ntype commit\ntag %s\ntagger t <t@example.invalid> 1700000000 +0000\n\nnotes\n' "$sc" "$n" | git hash-object -t tag -w --stdin > "$T/bt.long" &&
+ printf 'object %s\ntype commit\ntag up\ntagger t <t@example.invalid> 1700000000 +0000\n\nup\n' "$(echo "$sc" | tr a-f A-F)" | git hash-object -t tag -w --stdin --literally > "$T/bt.up" &&
+ printf 'object %s\ntype commit\ntag nolf' "$sc" | git hash-object -t tag -w --stdin --literally > "$T/bt.nolf")
+for n in long up nolf; do
+  printf -- '- `P2` **x** -- see `%s` and `%s`\n' "$(git -C "$T/bt" rev-parse --short=12 HEAD)" "$(cat "$T/bt.$n")" > "$T/bt/docs/backlog.md"
+  python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check > "$T/s4h$n" 2>&1; echo $? > "$T/s4h$n.rc"
+done
+check "a cited tag with a 200-byte name names its commit, as git peels it: the dangling commit is found" \
+  '[ "$(cat "$T/s4hlong.rc")" -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4hlong"'
+check "a cited tag naming its commit in upper-case hex names it, as git reads it: the dangling commit is found" \
+  '[ "$(cat "$T/s4hup.rc")" -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4hup"'
+check "a cited tag whose tag line has no LF inside it names nothing, as git refuses it: no dangling citation" \
+  '[ "$(cat "$T/s4hnolf.rc")" -eq 0 ] && grep -qF "0 dangling of 2 candidate(s)" "$T/s4hnolf"'
 # A tag header naming its commit by an abbreviated id is no tag git reads
 # (review B r13): it names nothing, so it is no dangling citation either.
 (cd "$T/bt" && c="$(git rev-parse HEAD)" &&

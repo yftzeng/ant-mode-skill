@@ -281,28 +281,37 @@ def _info(root: pathlib.Path, ids: list[str]) -> dict[str, tuple[str, int]]:
 
 def _tag_targets(root: pathlib.Path, tags: list[str]) -> dict[str, tuple[str, str]]:
     """{tag id: (id, type) it names}, from each annotated tag's own header,
-    read as a stream: neither a tag's message nor what it names is held by
-    this process (git reads each tag whole: callers pass none over _TAG_MAX).
-    A header git would not parse as a tag -- an id not full length, no "tag"
-    line -- names nothing (review B r13). An answer cut short raises."""
+    read as a stream: what a tag names is not held by this process, and of a
+    tag only its header (git reads each tag whole: callers pass none over
+    _TAG_MAX). The header is read as git's tag parser reads it, inside the
+    tag's own bytes: "object <full id>" (either case), "type <type>" and
+    "tag <name>", each ending in an LF of the tag; one git would not parse
+    names nothing (review B r13, r14). An answer cut short raises."""
     def read(out: IO[bytes]) -> tuple[dict[str, tuple[str, str]], bool]:
         named: dict[str, tuple[str, str]] = {}
         for t in tags:
             w = out.readline(200).split()
             if len(w) != 3 or w[0] != t.encode() or not w[2].isdigit():
                 raise Unreadable(f"git cat-file --batch stopped at {t[:12]}")
-            left = int(w[2]) + 1
-            head = out.read(min(left, 256))
-            left -= len(head)
+            left = int(w[2])
+            lines: list[bytes] = []
+            while len(lines) < 3 and left > 0:
+                ln = out.readline(left)
+                if not ln:
+                    raise Unreadable(f"git cat-file --batch stopped inside {t[:12]}")
+                left -= len(ln)
+                lines.append(ln)
+            left += 1  # the batch's own LF after the object
             while left > 0:
                 b = out.read(min(left, 1 << 16))
                 if not b:
                     raise Unreadable(f"git cat-file --batch stopped inside {t[:12]}")
                 left -= len(b)
-            lines = head.split(b"\n")
-            if (len(lines) > 3 and lines[0].startswith(b"object ") and lines[1].startswith(b"type ")
+            if (len(lines) == 3 and all(ln.endswith(b"\n") for ln in lines)
+                    and lines[0].startswith(b"object ") and lines[1].startswith(b"type ")
                     and lines[2].startswith(b"tag ")):
-                tid, tty = lines[0][7:].decode("ascii", "replace"), lines[1][5:].decode("ascii", "replace")
+                tid = lines[0][7:-1].decode("ascii", "replace").lower()
+                tty = lines[1][5:-1].decode("ascii", "replace")
                 if _FULL.fullmatch(tid):
                     named[t] = (tid, tty)
         return named, False
