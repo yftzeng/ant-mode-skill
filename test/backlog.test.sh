@@ -234,6 +234,30 @@ git clone -q --no-local --filter=blob:none "file://$T/po2" "$T/pc2" 2>/dev/null
 python3 "$KIT/_backlog_ranking.py" --root "$T/pc2" check > "$T/s4n" 2>&1; rc=$?
 check "a partial clone: a cited id of an object it lacks stops no other answer -- the dangling commit is still found" \
   '[ $rc -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4n" && ! GIT_NO_LAZY_FETCH=1 git -C "$T/pc2" cat-file -e "$(cat "$T/po2.blob")" 2>/dev/null'
+# git reads an annotated tag whole: a cited tag of 200 MiB (a few hundred KB
+# packed) held that much, and under a limit lost every other tag's answer
+# (review B r13). A tag over 1 MiB is not followed; the big one sorts first.
+mkdir -p "$T/bt/docs" && (cd "$T/bt" && git init -q . && git config user.email t@example.invalid && git config user.name t &&
+  git commit -q --allow-empty -m root && root="$(git rev-parse HEAD)" && git checkout -q -b side && git commit -q --allow-empty -m side &&
+  while :; do git tag -f -a -m "small $RANDOM" small >/dev/null 2>&1; case "$(git rev-parse small)" in [8-9a-f]*) break ;; esac; done &&
+  git checkout -q - && head -c $((200 << 20)) /dev/zero | tr '\0' x > "$T/bigtagmsg" &&
+  ts=1700000000 && while :; do
+    big="$({ printf 'object %s\ntype commit\ntag big\ntagger t <t@example.invalid> %s +0000\n\n' "$root" "$ts"; cat "$T/bigtagmsg"; } | git hash-object -t tag --stdin)"
+    [[ "$big" < "$(git rev-parse small)" ]] && break; ts=$((ts + 1)); done &&
+  { printf 'object %s\ntype commit\ntag big\ntagger t <t@example.invalid> %s +0000\n\n' "$root" "$ts"; cat "$T/bigtagmsg"; } | git hash-object -t tag -w --stdin > /dev/null &&
+  git update-ref refs/tags/big "$big" && rm -f "$T/bigtagmsg" &&
+  printf -- '- `P2` **x** -- see `%s` and `%s`\n' "$big" "$(git rev-parse small)" > docs/backlog.md && git add -A && git commit -qm bl)
+(ulimit -v 150000 && python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check) > "$T/s4t" 2>&1; rc=$?
+check "a cited annotated tag of 200 MiB is not read whole: the small tag's dangling commit is still found" \
+  '[ $rc -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4t"'
+# A tag header naming its commit by an abbreviated id is no tag git reads
+# (review B r13): it names nothing, so it is no dangling citation either.
+(cd "$T/bt" && c="$(git rev-parse HEAD)" &&
+  t="$(printf 'object %s\ntype commit\ntag short\ntagger t <t@example.invalid> 1700000000 +0000\n\nshort\n' "${c:0:12}" | git hash-object -t tag -w --stdin --literally)" &&
+  printf -- '- `P2` **y** -- see `%s`\n' "$t" > docs/backlog.md)
+python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check > "$T/s4u" 2>&1; rc=$?
+check "a tag whose header names an abbreviated id names nothing: no dangling citation from it" \
+  '[ $rc -eq 0 ] && grep -qF "0 dangling of 1 candidate(s)" "$T/s4u"'
 
 # @S-backlog-005
 mkdir -p notes

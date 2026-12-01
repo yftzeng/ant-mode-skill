@@ -102,10 +102,14 @@ def git_is_commit(root: pathlib.Path) -> Callable[[str], bool]:
 
 
 _HEX = re.compile(r"[0-9a-f]{4,64}")
+_FULL = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+#: git reads an annotated tag whole to say what it names: a larger one (a
+#: clone can carry one of any size that packs to KBs) is not followed (review B r13).
+_TAG_MAX = 1 << 20
 
 
-def _types(root: pathlib.Path, names: list[str]) -> dict[str, tuple[str, str]]:
-    """{name: (full id, type)} for each hex name git has an object for, from
+def _types(root: pathlib.Path, names: list[str]) -> dict[str, tuple[str, str, int]]:
+    """{name: (full id, type, size)} for each hex name git has an object for, from
     `git cat-file --batch-check`, which reads each object's type and parses
     nothing: peeling every id at once kept every cited commit in memory
     (review B r12). A short id that also names a blob or tree is read as the
@@ -117,20 +121,20 @@ def _types(root: pathlib.Path, names: list[str]) -> dict[str, tuple[str, str]]:
     up to 1000 times (then the rest have none, as `git cat-file -e` failing
     on each would say). stderr is not kept: an ambiguous id's hints carry each
     candidate's subject."""
-    out: dict[str, tuple[str, str]] = {}
+    out: dict[str, tuple[str, str, int]] = {}
     tries = 0
     while names and tries < 1000:
         tries += 1
         asks = [n[:-1] if len(n) in (40, 64) else n for n in names]
         r = subprocess.run(["git", "-c", "core.disambiguate=committish", "cat-file",
-                            "--batch-check=%(objectname) %(objecttype)"], cwd=root,
+                            "--batch-check=%(objectname) %(objecttype) %(objectsize)"], cwd=root,
                            input="".join(a + "\n" for a in asks).encode(),
                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         got = r.stdout.decode("ascii", "replace").split("\n")[:-1]
         for n, line in zip(names, got):
             w = line.split()
-            if len(w) == 2 and _HEX.fullmatch(w[0]) and w[0].startswith(n):
-                out[n] = (w[0], w[1])
+            if len(w) == 3 and _HEX.fullmatch(w[0]) and w[0].startswith(n) and w[2].isdigit():
+                out[n] = (w[0], w[1], int(w[2]))
         if r.returncode == 0 or len(got) >= len(names):
             break
         names = names[len(got) + 1:]
@@ -139,7 +143,10 @@ def _types(root: pathlib.Path, names: list[str]) -> dict[str, tuple[str, str]]:
 
 def _tag_targets(root: pathlib.Path, tags: list[str]) -> dict[str, tuple[str, str]]:
     """{tag id: (id, type) it names}, from each annotated tag's own header,
-    read as a stream: neither a tag's message nor what it names is held."""
+    read as a stream: neither a tag's message nor what it names is held by
+    this process (git reads each tag whole: callers pass none over _TAG_MAX).
+    A header git would not parse as a tag -- an id not full length, no "tag"
+    line -- names nothing (review B r13)."""
     out: dict[str, tuple[str, str]] = {}
     p = subprocess.Popen(["git", "cat-file", "--batch"], cwd=root, stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -170,9 +177,10 @@ def _tag_targets(root: pathlib.Path, tags: list[str]) -> dict[str, tuple[str, st
                     break
                 left -= len(b)
             lines = head.split(b"\n")
-            if len(lines) > 2 and lines[0].startswith(b"object ") and lines[1].startswith(b"type "):
+            if (len(lines) > 3 and lines[0].startswith(b"object ") and lines[1].startswith(b"type ")
+                    and lines[2].startswith(b"tag ")):
                 tid, tty = lines[0][7:].decode("ascii", "replace"), lines[1][5:].decode("ascii", "replace")
-                if _HEX.fullmatch(tid):
+                if _FULL.fullmatch(tid):
                     out[t] = (tid, tty)
     finally:
         p.kill()
@@ -187,27 +195,28 @@ def git_commits(root: pathlib.Path, names: Iterable[str]) -> dict[str, str]:
     `git cat-file -e <name>^{commit}` does, in a few git processes for all of
     them: a process per id let a committed backlog hold check for minutes
     (review B r11). An annotated tag counts as the commit it names, through
-    up to 8 tags. Only hex names reach git."""
+    up to 8 tags of at most _TAG_MAX each. Only hex names reach git."""
     names = [n for n in dict.fromkeys(names) if _HEX.fullmatch(n)]
     typed = _types(root, names) if names else {}
-    out = {n: i for n, (i, ty) in typed.items() if ty == "commit"}
-    pending = {n: i for n, (i, ty) in typed.items() if ty == "tag"}
+    out = {n: i for n, (i, ty, _) in typed.items() if ty == "commit"}
+    pending = {n: i for n, (i, ty, sz) in typed.items() if ty == "tag" and sz <= _TAG_MAX}
     for _ in range(8):
         if not pending:
             break
         named = _tag_targets(root, sorted(set(pending.values())))
-        nxt: dict[str, str] = {}
-        cands: dict[str, str] = {}
-        for n, i in pending.items():
-            tid, tty = named.get(i, ("", ""))
-            if tty == "tag":
-                nxt[n] = tid
-            elif tty == "commit":
-                cands[n] = tid
-        # The commit a tag names must be one this clone has, as git's peel needs.
-        have = _types(root, sorted(set(cands.values()))) if cands else {}
-        out.update({n: c for n, c in cands.items() if have.get(c, ("", ""))[1] == "commit"})
-        pending = nxt
+        heads = {n: named[i] for n, i in pending.items() if i in named}
+        # What a tag names must be an object this clone has, of the type the
+        # tag says, as git's peel needs; its full id is git's, not the header's.
+        have = _types(root, sorted({tid for tid, _ in heads.values()})) if heads else {}
+        pending = {}
+        for n, (tid, tty) in heads.items():
+            i, ty, sz = have.get(tid, ("", "", 0))
+            if ty != tty:
+                continue
+            if ty == "commit":
+                out[n] = i
+            elif ty == "tag" and sz <= _TAG_MAX:
+                pending[n] = i
     return out
 
 def git_reach(root: pathlib.Path, names: Iterable[str], tips: Iterable[str]) -> set[str]:
