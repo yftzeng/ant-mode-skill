@@ -13,7 +13,7 @@
 # It does not change the verdict. Nor does a Floor-override or
 # Evidence-tier-override trailer, nor UI walk debt (Evidence-walk-debt), each
 # named and counted the same way, nor a review budget override or stop
-# (Evidence-budget-override, Evidence-budget-stop), each named.
+# (Evidence-budget-override, Evidence-budget-stop, Evidence-budget-raise), each named.
 set -uo pipefail
 # shellcheck source=./lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -78,6 +78,8 @@ while IFS= read -r c; do
   [ -z "$bov" ] || note="$note  -- review budget override: $(strip_unsafe <<<"$bov")"
   bst="$(sed -n 's/^Evidence-budget-stop: //p' <<<"$(git log -1 --format=%B "$c")" | head -1)"
   [ -z "$bst" ] || note="$note  -- review budget stop: $(strip_unsafe <<<"$bst")"
+  brs="$(sed -n 's/^Evidence-budget-raise: //p' <<<"$(git log -1 --format=%B "$c")" | head -1)"
+  [ -z "$brs" ] || note="$note  -- review budget raise: $(strip_unsafe <<<"$brs")"
   if [ "$cov_rc" -eq 1 ]; then
     if hotfix_open "$c"; then
       note="$note  -- hotfix: security review owed at ant hotfix clear ($why)"

@@ -63,8 +63,12 @@ while IFS="$(printf '\t')" read -r h ct _ subj; do
 done < "$w/commits"
 fixups="$(wc -l < "$w/fixups" | tr -d ' ')"
 
+# The ledger at the repository's logs_dir= only where the user trusts it (lib.sh repo_trusted,
+# as ant status reads it); its path is repository text, printed cleaned (review CD r1).
 ledger="$(logs_abs)/hotfix.tsv"
-if [ -f "$ledger" ]; then
+if ! repo_trusted; then
+  hot=0 hot_line="not read -- the hotfix ledger is read only in a repository you trusted: $(trust_hint)"
+elif [ -f "$ledger" ]; then
   hot="$(awk -F'\t' -v s="$since" 'NF >= 5 && $2 >= s' "$ledger" | wc -l | tr -d ' ')"
   hot_open="$(awk -F'\t' -v s="$since" 'NF >= 5 && $2 >= s && $5 ~ /^open/' "$ledger" | wc -l | tr -d ' ')"
   hot_line="$hot ($hot_open open) -- ${ledger#"$ROOT"/}"
@@ -78,5 +82,5 @@ printf '  %-19s %s\n' "reverted:" "$reverted ($(rate "$reverted" "$n")%) -- $by_
 awk -F'\t' '$3 != "-" { printf "    %s %s\n", substr($1, 1, 12), $4 }' "$w/commits" | strip_unsafe
 printf '  %-19s %s\n' "fixups (estimate):" "$fixups ($(rate "$fixups" "$n")%) -- fix commits touching a file a commit changed within $fixdays days before"
 sed 's/^/    /' "$w/fixups" | strip_unsafe
-echo "  hotfixes: $hot_line"
+echo "  hotfixes: $hot_line" | strip_unsafe
 echo "ant metrics: $n commits in $days days; $reverted reverted ($(rate "$reverted" "$n")%), $fixups fixups est. ($(rate "$fixups" "$n")%), $hot hotfixes"

@@ -40,7 +40,8 @@ while [ "$#" -gt 0 ]; do
     *) [ -z "$spec" ] || broken "one spec per run -- $usage"; spec="$1"; shift ;;
   esac
 done
-[[ "$min" =~ ^[1-9][0-9]*$ ]] || broken "--min-states N (N >= 1) is required: without a floor a model that explores nothing passes -- $usage"
+# At most 15 digits: past what the shell compares, a test errors and would read as a pass (review CD r1).
+[[ "$min" =~ ^[1-9][0-9]{0,14}$ ]] || broken "--min-states N (1 <= N, at most 15 digits) is required: without a floor a model that explores nothing passes -- $usage"
 [ -n "$spec" ] || broken "no spec -- $usage"
 [ -f "$spec" ] || broken "no such spec: $spec"
 case "$spec" in *.tla) ;; *) broken "the spec is a .tla file: $spec" ;; esac
@@ -108,6 +109,7 @@ if ! grep -q '^Model checking completed\. No error has been found\.' "$out"; the
 fi
 [ -z "$rc" ] || [ "$rc" -eq 0 ] || broken "TLC printed success on $where but exited rc $rc"
 [ -n "$distinct" ] || broken "TLC printed success on $where but no state count: nothing says it explored anything"
+[[ "$distinct" =~ ^[0-9]{1,18}$ ]] || broken "TLC printed success on $where but a state count the shell cannot compare: $distinct"
 if [ "$distinct" -lt "$min" ]; then
   verdict "TOO SMALL ($where: $distinct distinct states < floor $min -- the model passed without exploring what the floor says it must)" 1
 fi

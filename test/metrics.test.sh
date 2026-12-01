@@ -14,8 +14,11 @@ last() { tail -n 1 "$1"; }
 lq() { local f="$1"; shift; grep "$@" <<<"$(tail -n 1 "$f")"; }
 
 R="$T/repo"; mkdir -p "$R"
+# Trust is the user's (lib.sh repo_trusted): a private home and its git config.
+export HOME="$T/home" GIT_CONFIG_NOSYSTEM=1; mkdir -p "$HOME"
 cd "$R" || exit 2
 git init -q . && git config user.email t@example.invalid && git config user.name t
+git config --global --add ant.trustedRepo "$(cd -P "$R" && pwd -P)"
 at() {  # <days ago> <git commit args>
   local days="$1"; shift
   GIT_AUTHOR_DATE="$(date -u -d "-$days days" +%Y-%m-%dT12:00:00Z)" GIT_COMMITTER_DATE="$(date -u -d "-$days days" +%Y-%m-%dT12:00:00Z)" \
@@ -68,6 +71,20 @@ check "a bad --days exits 2" '"$ANT" metrics --days x >/dev/null 2>&1; [ $? = 2 
 check "outside a repository exits 2" '( cd "$T" && "$ANT" metrics >/dev/null 2>&1 ); [ $? = 2 ]'
 check "an unknown --branch exits 2" '"$ANT" metrics --branch no-such-ref >/dev/null 2>&1; [ $? = 2 ]'
 check "it writes nothing: the working tree and the index are unchanged" '[ -z "$(git status --porcelain)" ]'
+
+# The repository's own config and ledger: read only where the user trusts it, never printed raw (review CD r1).
+mkdir -p .ant/work/logs
+printf 'abc\t%s\twhy\t-\topen\n' "$(date -u -d '-1 days' +%Y-%m-%dT%H:%M:%SZ)" > .ant/work/logs/hotfix.tsv
+printf 'logs_dir=x%s\n' "$(printf '\033]52;c;eA==\007\033[2K')" > .ant/config
+"$ANT" metrics > "$T/m5" 2>&1
+check "a logs_dir= with control characters reaches the terminal without them" \
+  '! grep -q "$(printf "\033")" "$T/m5" && ! grep -q "$(printf "\007")" "$T/m5" || { cat -v "$T/m5"; false; }'
+git config --global --unset-all ant.trustedRepo
+rm -f .ant/config
+"$ANT" metrics > "$T/m6" 2>&1
+check "a repository not trusted: its hotfix ledger is not read, and one line says how to trust it" \
+  'grep -q "hotfixes: not read" "$T/m6" && grep -q "ant.trustedRepo" "$T/m6" && lq "$T/m6" -q " 0 hotfixes\$" || { cat "$T/m6"; false; }'
+rm -rf .ant
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

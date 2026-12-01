@@ -87,7 +87,7 @@ if [ -d .claude/rules ]; then
   while IFS= read -r rf; do
     body="$(awk 'NR == 1 && /^---[[:space:]]*$/ { fm = 1; next } fm == 1 && /^---[[:space:]]*$/ { fm = 2; next } fm == 2' "$rf" | grep -v '^[[:space:]]*$')"
     # An empty body reaches grep as one empty line, which is not an @import: not named.
-    grep -qv '^[[:space:]]*@' <<<"$body" || echo "  - $rf: its body is only @imports, which a path-scoped rule does not expand -- put the rules in the file itself"
+    grep -qv '^[[:space:]]*@' <<<"$body" || echo "  - $rf: its body is only @imports, which a path-scoped rule does not expand -- put the rules in the file itself" | strip_unsafe
   done < <(find .claude/rules -type f -name '*.md' 2>/dev/null | LC_ALL=C sort)
 fi
 

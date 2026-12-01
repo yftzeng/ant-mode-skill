@@ -95,10 +95,16 @@ call h1 "$H" Edit '{"file_path": "/work/app/src/main.py", "old_string": "a", "ne
 check "handoff: editing any other file is denied" 'denies || { cat "$T/o"; false; }'
 bash_ h1 "$H" "ant brief --status > /tmp/s.md; make build"
 check "handoff: ant brief --status with another command is denied" 'denies || { cat "$T/o"; false; }'
+bash_ h1 "$H" "bash scripts/deploy.sh --step 1; sleep 0"
+check "handoff: a call that only holds a wait among other commands is no wait: denied (review CD r1)" 'denies || { cat "$T/o"; false; }'
+bash_ h1 "$H" "make test 2>&1 | tail -f build.log"
+check "handoff: a command piped into a wait is denied too" 'denies || { cat "$T/o"; false; }'
 bash_ h1 "$H" "scripts/detach.sh wait build 3600"
 check "handoff: one long blocking wait for a running job is allowed" '! denies || { cat "$T/o"; false; }'
 bash_ h1 "$H" "scripts/detach.sh wait build 3600"
 check "handoff: the same wait again is denied" 'denies || { cat "$T/o"; false; }'
+bash_ h1 "$H" "scripts/detach.sh wait deploy 600"
+check "handoff: a second, different wait is denied: one wait per hand-over (review CD r1)" 'denies || { cat "$T/o"; false; }'
 "$ANT" usage ack --minutes 30 >/dev/null 2>&1
 bash_ h1 "$H" "make build"
 check "handoff: a bare ack does not cover it" 'denies || { cat "$T/o"; false; }'

@@ -17,15 +17,21 @@ without one, plan and evidence say nothing and nothing parks. Every text
 read from review.md or a checkpoint is printed and written through clean().
 The backlog file a STOP writes to comes from ANT_BACKLOG_FILE (ant review
 works it out: backlog= only in a trusted repo) and must stay in the repo.
+Every file under .ant/work, and .ant/config, is read only as a regular file of
+this repository, never through a link, and at most READ_MAX bytes; a write
+goes through a temporary file renamed over the path, an append refuses a link
+(review CD r1: a clone's committed links must not reach the user's files).
 """
 from __future__ import annotations
 
 import datetime as dt
+import errno
 import hashlib
 import json
 import math
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -48,9 +54,103 @@ def clean(s: str) -> str:
     return UNSAFE.sub("", s.replace("\t", " "))
 
 
-def read(path: str) -> str:
-    with open(path, encoding="utf-8", errors="replace") as fh:
-        return fh.read()
+READ_MAX = 1 << 20      # ant writes these small: a review, a parked review, the config, a base
+BACKLOG_MAX = 8 << 20   # the size ant backlog reads a backlog under
+
+
+def real_dirs(path: str, make: bool = False) -> None:
+    """Each directory on a path relative to the repository's top is a directory, not a link
+    (made when make is set): a committed link at .ant or .ant/work must not carry a read or a
+    write out of the repository."""
+    if os.path.isabs(path):
+        raise OSError(f"{path}: not a path in this repository")
+    d = ""
+    for part in os.path.normpath(os.path.dirname(path)).split(os.sep):
+        if part in ("", "."):
+            continue
+        d = os.path.join(d, part)
+        try:
+            st = os.lstat(d)
+        except FileNotFoundError:
+            if not make:
+                raise
+            os.mkdir(d)
+            continue
+        if not stat.S_ISDIR(st.st_mode):
+            raise OSError(f"{d}: not a directory of this repository (a link?)")
+
+
+def read(path: str, cap: int = READ_MAX, follow: bool = False) -> str:
+    """A regular file's text, at most cap bytes, never through a link (follow: the last part may
+    be one, as the bash side reads .ant/config); a FIFO, a device or a longer file raises OSError."""
+    real_dirs(path)
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | (0 if follow else os.O_NOFOLLOW))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{path}: not a regular file")
+        parts, n = [], 0
+        while n <= cap:
+            b = os.read(fd, 1 << 16)
+            if not b:
+                break
+            parts.append(b)
+            n += len(b)
+        if n > cap:
+            raise OSError(f"{path}: over {cap} bytes")
+    finally:
+        os.close(fd)
+    return b"".join(parts).decode("utf-8", errors="replace")
+
+
+def write(path: str, text: str, append: bool = False) -> None:
+    """Write, or append to, a file of this repository, never through a link: a whole write goes
+    to a temporary file renamed over the path (a rename replaces a link, it does not follow it);
+    an append refuses a link and anything but a regular file."""
+    real_dirs(path, make=True)
+    data = text.encode("utf-8")
+    if append:
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError(f"{path}: not a regular file")
+            while data:
+                data = data[os.write(fd, data):]
+        finally:
+            os.close(fd)
+        return
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix=".ant-tmp-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def why(e: OSError) -> str:
+    """An OSError in a line: the file and what was wrong, a link named as one."""
+    if e.errno == errno.ELOOP:
+        return clean(f"{e.filename}: a link, not followed")
+    if e.strerror:
+        return clean(f"{e.filename}: {e.strerror}" if e.filename else e.strerror)
+    return clean(str(e))
+
+
+def work_state() -> str:
+    """"" when .ant and .ant/work are directories of this repository (or absent), else why not."""
+    for d in (".ant", os.path.join(".ant", "work")):
+        try:
+            st = os.lstat(d)
+        except FileNotFoundError:
+            return ""
+        if not stat.S_ISDIR(st.st_mode):
+            return f"{d} is not a directory of this repository (a link?)"
+    return ""
 
 
 def git(*args: str, env: dict | None = None) -> str:
@@ -64,7 +164,7 @@ def root() -> str:
 
 def conf(key: str) -> str:
     try:
-        for line in read(".ant/config").split("\n"):
+        for line in read(".ant/config", follow=True).split("\n"):
             if line.startswith(key + "="):
                 return line[len(key) + 1:].rstrip("\r")
     except OSError:
@@ -100,6 +200,17 @@ def changed_lines(base: str) -> int:
     return n
 
 
+def base_of(change: str) -> str:
+    """The change's recorded base as a commit id, else HEAD: recorded text that names no commit
+    is never handed to git (it could be an option: --output=<file> writes a file)."""
+    try:
+        rec = read(os.path.join(work(change), "base"), cap=4096).strip()
+    except OSError:
+        rec = ""
+    sha = git("rev-parse", "-q", "--verify", rec + "^{commit}").strip() if re.fullmatch(r"[0-9a-fA-F]{4,64}", rec) else ""
+    return sha or git("rev-parse", "-q", "--verify", "HEAD").strip() or "HEAD"
+
+
 def worktree_tree() -> str:
     fd, idx = tempfile.mkstemp()
     os.close(fd)
@@ -117,7 +228,7 @@ class Review:
     def __init__(self, change: str):
         self.change = change
         self.path = os.path.join(work(change), "review.md")
-        text = read(self.path).replace("\r", "") if os.path.isfile(self.path) else ""
+        text = read(self.path).replace("\r", "") if os.path.lexists(self.path) else ""
         self.text = text
         hdr = []
         for line in text.split("\n"):
@@ -131,11 +242,15 @@ class Review:
         self.opens: list[tuple[str, str]] = []
         self.stop = ""
         self.raises = 0
+        self.raise_items: list[str] = []
         self.autos = 0
+        self.rounds_lines = 0
         for line in hdr:
-            m = re.match(r"^- rounds:\s*(\d+)\s*$", line, re.I)
-            if m:
-                self.rounds = int(m.group(1))
+            if re.match(r"^- rounds:", line, re.I):
+                self.rounds_lines += 1  # ant evidence reads the first; two are refused
+                m = re.match(r"^- rounds:\s*(\d+)\s*$", line, re.I)
+                if m and self.rounds_lines == 1:
+                    self.rounds = int(m.group(1))
             m = re.match(r"^- round (\d+):\s*(\S+)\s+(\d+)\s*tok\b", line, re.I)
             if m:
                 self.usage.setdefault(int(m.group(1)), []).append((clean(m.group(2).lower()), int(m.group(3))))
@@ -159,11 +274,17 @@ class Review:
             m = re.match(r"^- budget stop:\s*(.+)$", line, re.I)
             if m:
                 self.stop = clean(m.group(1)).strip()
-            m = re.match(r"^- (budget raise|autocontinue):\s*\+(\d+)\s*tok", line, re.I)
+            # A raise counts only in the form ant review decide or plan writes it, and is named
+            # in the report and the commit like an override (review CD r1).
+            m = re.match(r'^- budget raise: \+(\d{1,10}) tok by "([^"]+)" \((\d{4}-\d{2}-\d{2})\)\s*$', line)
             if m:
-                self.raises += int(m.group(2))
-                if m.group(1).lower() == "autocontinue":
-                    self.autos += 1
+                self.raises += int(m.group(1))
+                self.raise_items.append(clean(f'+{m.group(1)} tok by "{m.group(2)}" ({m.group(3)})'))
+            m = re.match(r"^- autocontinue: \+(\d{1,10}) tok \((review_autocontinue_tier[34]=[^()]*)\) \((\d{4}-\d{2}-\d{2})\)\s*$", line)
+            if m:
+                self.raises += int(m.group(1))
+                self.autos += 1
+                self.raise_items.append(clean(f"+{m.group(1)} tok autocontinue ({m.group(2)}) ({m.group(3)})"))
 
     def totals(self) -> dict[int, int]:
         return {r: sum(t for _, t in v) for r, v in sorted(self.usage.items())}
@@ -177,8 +298,7 @@ class Review:
         while at > 0 and lines[at - 1].strip() == "":
             at -= 1
         lines.insert(at, line)  # every caller passes clean text
-        with open(self.path, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(lines) + ("" if lines and lines[-1] == "" else "\n"))
+        write(self.path, "\n".join(lines) + ("" if lines and lines[-1] == "" else "\n"))
         self.__init__(self.change)
 
 
@@ -192,11 +312,7 @@ def budget(tier: int, change: str) -> tuple[int | None, str]:
     base = int(b)
     p = conf("review_budget_per_kloc")
     per = int(p) if re.fullmatch(r"\d{1,10}", p) else DEFAULT_PER_KLOC
-    try:
-        bsha = read(os.path.join(work(change), "base")).strip()
-    except OSError:
-        bsha = "HEAD"
-    lines = changed_lines(bsha)
+    lines = changed_lines(base_of(change))
     kloc = math.ceil(lines / 1000)
     total = base + kloc * per
     return total, f"budget: {total} tok = {base} base + {kloc} kloc x {per} ({lines} changed lines)"
@@ -289,9 +405,12 @@ BACKLOG_AUTO = os.path.join(".ant", "work", ".backlog-auto")
 
 def auto_items() -> list[list[str]]:
     try:
-        return [[clean(x) for x in l.split("\t")] + ["", "", ""] for l in read(BACKLOG_AUTO).split("\n") if l.strip()]
-    except OSError:
+        text = read(BACKLOG_AUTO)
+    except FileNotFoundError:
         return []
+    except OSError as e:  # named, never read through a link or whole
+        return [[".ant/work/.backlog-auto", f"unreadable, not shown ({why(e)})", "?"]]
+    return [[clean(x) for x in l.split("\t")] + ["", "", ""] for l in text.split("\n") if l.strip()]
 
 
 def backlog_target() -> tuple[str, str]:
@@ -316,19 +435,16 @@ def auto_stop(change: str, rv: Review, why: str) -> int:
         return 1
     prio = os.environ.get("ANT_BACKLOG_PRIO", "")
     prio = prio if re.fullmatch(r"[A-Za-z0-9_-]{1,16}", prio) else "P4"
-    existing = read(path) if os.path.isfile(path) else ""
+    try:
+        existing = read(path, cap=BACKLOG_MAX) if os.path.lexists(path) else ""
+    except OSError as e:
+        print(f"ant review plan: FAILED (the backlog, {clean(path)}, could not be read: {why(e)} -- nothing written)")
+        return 1
     n0 = existing.count("\n") + (0 if existing.endswith("\n") or not existing else 1)
     entries = [f"- `{prio}` **{x}** (review of {change}, {sev}) -- known limit left by a review stopped at its budget ({why})" for sev, x in rv.opens]
     if entries:
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        with open(path, "a", encoding="utf-8") as fh:
-            if existing and not existing.endswith("\n"):
-                fh.write("\n")
-            fh.write("\n".join(entries) + "\n")
-        os.makedirs(os.path.dirname(BACKLOG_AUTO), exist_ok=True)
-        with open(BACKLOG_AUTO, "a", encoding="utf-8") as fh:
-            for sev, x in rv.opens:
-                fh.write(f"{change}\t{x}\t{sev}\n")
+        write(path, ("\n" if existing and not existing.endswith("\n") else "") + "\n".join(entries) + "\n", append=True)
+        write(BACKLOG_AUTO, "".join(f"{change}\t{x}\t{sev}\n" for sev, x in rv.opens), append=True)
     rv.insert_header(f"- budget stop: auto (recommendation STOP, {why}) {today()}")
     print(f"Review budget used up: {change} has {len(rv.opens)} low-risk finding(s) left, added to the backlog ({path} L{n0 + 1}); carrying on.")
     return 0
@@ -337,12 +453,15 @@ def auto_stop(change: str, rv: Review, why: str) -> int:
 def pendings() -> list[tuple[str, str, str]]:
     out = []
     base = os.path.join(".ant", "work")
-    if not os.path.isdir(base):
+    if work_state() or not os.path.isdir(base):
         return out
     for c in sorted(os.listdir(base)):
         p = os.path.join(base, c, "review-pending.md")
-        if NAME_RE.fullmatch(c) and os.path.isfile(p):
-            t = read(p)
+        if NAME_RE.fullmatch(c) and os.path.lexists(p):
+            try:
+                t = read(p)
+            except OSError as e:  # asked about, never read through a link or whole
+                t = f"- status: {AWAIT}\n- summary: unreadable ({why(e)})\n"
             st = AWAIT if f"- status: {AWAIT}" in t else RESUME
             out.append((c, st, t))
     return out
@@ -356,9 +475,10 @@ def state_hash(items) -> str:
 def mark_reminded() -> None:
     items = pendings()
     if any(s == AWAIT for _, s, _ in items) or auto_items():
-        os.makedirs(os.path.join(".ant", "work"), exist_ok=True)
-        with open(os.path.join(".ant", "work", ".pending-reminded"), "w", encoding="utf-8") as fh:
-            fh.write(state_hash(items))
+        try:
+            write(os.path.join(".ant", "work", ".pending-reminded"), state_hash(items))
+        except OSError:
+            pass
 
 
 def reminder_lines() -> list[str]:
@@ -380,18 +500,16 @@ def reminder_lines() -> list[str]:
 
 
 def shown() -> None:
-    if os.path.isfile(BACKLOG_AUTO):
-        with open(BACKLOG_AUTO + ".shown", "a", encoding="utf-8") as dst:
-            dst.write(read(BACKLOG_AUTO))
+    try:
+        write(BACKLOG_AUTO + ".shown", read(BACKLOG_AUTO), append=True)
         os.unlink(BACKLOG_AUTO)
+    except OSError:  # absent, or not a regular file of this repository: left as it is
+        pass
     mark_reminded()
 
 
 def write_pending(change: str, tier: int, rv: Review, b: int, e: int, rec: tuple[str, str], summ: str) -> None:
-    try:
-        bsha = read(os.path.join(work(change), "base")).strip()
-    except OSError:
-        bsha = git("rev-parse", "HEAD").strip()
+    bsha = base_of(change)
     tot = rv.totals()
     lines = [f"# Review paused: {change}", "",
              f"- status: {AWAIT}", f"- tier: {tier}", f"- rounds done: {rv.rounds}",
@@ -401,8 +519,7 @@ def write_pending(change: str, tier: int, rv: Review, b: int, e: int, rec: tuple
     lines += [f"- unverified fixes: {rv.unverified or 'none'}",
               f"- reviewed range: {clean(bsha)}..{worktree_tree()}",
               f"- recommendation: {rec[0]} -- {rec[1]}", f"- summary: {summ}", f"- parked: {now()}"]
-    with open(os.path.join(work(change), "review-pending.md"), "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines) + "\n")
+    write(os.path.join(work(change), "review-pending.md"), "\n".join(lines) + "\n")
 
 
 def autocontinue(tier: int, rv: Review) -> str | None:
@@ -473,12 +590,16 @@ def cmd_evidence(change: str, tier: int) -> int:
         return 0
     bad = [f"round {r} has no usage line -- \"- round {r}: <who> <tokens> tok\" in review.md"
            for r in range(1, rv.rounds + 1) if r not in rv.usage]
+    if rv.rounds_lines > 1:
+        bad.append(f"review.md has {rv.rounds_lines} \"- rounds:\" lines in its header -- keep one")
     b += rv.raises
     used = rv.used()
     override = any(re.match(r"^- budget override:\s*\S", l, re.I) for l in rv.text.split("\n## ")[0].split("\n"))
     if used > b and not override and not rv.stop:
         bad.append(f"the review used {used} tok, over its budget of {b} tok -- the operator's words go in \"- budget override: <words> (<date>)\"")
     print(f"row used {used} of {b} tok")
+    if rv.raise_items:
+        print("raise " + "; ".join(rv.raise_items))
     for x in bad:
         print(f"bad {x}")
     return 1 if bad else 0
@@ -526,8 +647,7 @@ def cmd_decide(argv: list[str]) -> int:
     t = read(p)
     rv = Review(change)
     if verb == "skip":
-        with open(p, "a", encoding="utf-8") as fh:
-            fh.write(f"- decision: skip ({now()})\n")
+        write(p, f"- decision: skip ({now()})\n", append=True)
         print(f"ant review decide: skip -- {change} stays parked; asked again at the end")
         return 0
     words = by.replace('"', "'")
@@ -536,8 +656,7 @@ def cmd_decide(argv: list[str]) -> int:
         add = plus if plus is not None else rounds * e
         rv.insert_header(f"- budget raise: +{add} tok by \"{words}\" ({today()})")
         t = t.replace(f"- status: {AWAIT}", f"- status: {RESUME}") + f"- decision: continue +{add} tok by \"{words}\" ({now()})\n"
-        with open(p, "w", encoding="utf-8") as fh:
-            fh.write(t)
+        write(p, t)
         print(f"ant review decide: continue -- budget +{add} tok; ant review resume {change} after the current task")
         return 0
     rv.insert_header(f"- budget stop: {words} ({today()})")
@@ -549,8 +668,7 @@ def cmd_decide(argv: list[str]) -> int:
             lines += ["", "## Consider"] + known
         else:
             lines[at + 1:at + 1] = known
-        with open(rv.path, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(lines))
+        write(rv.path, "\n".join(lines))
     set_aside(p, "stopped")
     print(f"  unverified fixes: {rv.unverified or 'none'}")
     for s, x in rv.opens:
@@ -601,7 +719,7 @@ def cmd_hook() -> int:
     if not top:
         return 0
     os.chdir(top)
-    if conf("review_stop_hook") != "on":
+    if conf("review_stop_hook") != "on" or work_state():
         return 0
     items = pendings()
     lines = reminder_lines()
@@ -618,6 +736,10 @@ def cmd_hook() -> int:
 
 
 def cmd_pending() -> int:
+    ws = work_state()
+    if ws:
+        print(f"ant pending: FAILED ({ws} -- nothing under it read or written)")
+        return 1
     items = pendings()
     aw = [c for c, s, _ in items if s == AWAIT]
     ap = [c for c, s, _ in items if s == RESUME]
@@ -634,7 +756,18 @@ def cmd_pending() -> int:
 
 def main(argv: list[str]) -> int:
     if argv[:2] == ["pending", "--hook"]:
-        return cmd_hook()
+        try:
+            return cmd_hook()
+        except OSError:  # the hook lets the stop through
+            return 0
+    try:
+        return dispatch(argv)
+    except OSError as e:
+        print(f"ant review budget: FAILED ({why(e)})")
+        return 1
+
+
+def dispatch(argv: list[str]) -> int:
     top = root()
     if not top:
         print("ant review budget: not in a git repository", file=sys.stderr)
@@ -650,6 +783,8 @@ def main(argv: list[str]) -> int:
     if c == "pending" and not rest:
         return cmd_pending()
     if c == "reminder" and not rest:
+        if work_state():
+            return 0
         lines = reminder_lines()
         for l in lines:
             print(l)

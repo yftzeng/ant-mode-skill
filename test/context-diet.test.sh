@@ -33,6 +33,11 @@ check "doctor: a rules file whose body after its frontmatter is only @imports is
 check "doctor: at any depth, blank lines and indentation aside" 'grep -q "^  - .claude/rules/deep/ui.md: its body is only @imports" "$T/d1"'
 check "doctor: a rules file with text of its own, one without frontmatter, and one with no body are not named" \
   '! grep -qE "rules/(text|plain|empty)\.md" "$T/d1"'
+printf -- '---\npaths: src/**\n---\n@docs/a.md\n' > ".claude/rules/esc$(printf '\033]0;x\007')name.md"
+"$ANT" doctor > "$T/d2" 2>&1
+check "doctor: a rules file's name reaches the terminal without control characters (review CD r1)" \
+  'grep -q "rules/esc.*name.md: its body is only @imports" "$T/d2" && ! grep -q "$(printf "\033")" "$T/d2" && ! grep -q "$(printf "\007")" "$T/d2" || { cat -v "$T/d2"; false; }'
+rm -f .claude/rules/esc*name.md
 check "doctor: it is a notice, not a problem -- the exit status does not change" '[ "$rc0" = "$rc1" ] && [ "$(grep -c "✗" "$T/d0")" = "$(grep -c "✗" "$T/d1")" ]'
 
 # ---------------------------------------------------------------- S-usage-guard-044

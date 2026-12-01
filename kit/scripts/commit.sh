@@ -111,16 +111,19 @@ remind_clean(){
 }
 remind(){
   local f c sev line n=0 m=0 sec1="" sec2=""
-  if [[ -s "$ROOT/.ant/work/.backlog-auto" ]]; then
+  # Only regular files of this repository, never through a link, the first MiB
+  # of each (review CD r1: a clone's committed link must not print a user file).
+  [[ -d "$ROOT/.ant/work" && ! -L "$ROOT/.ant" && ! -L "$ROOT/.ant/work" ]] || return 0
+  if [[ -f "$ROOT/.ant/work/.backlog-auto" && ! -L "$ROOT/.ant/work/.backlog-auto" ]]; then
     while IFS=$'\t' read -r c f sev; do
       [[ -n "$c" ]] || continue
       n=$((n + 1)); line="$(printf '%s: %s (%s)' "$c" "$f" "$sev" | remind_clean)"; sec1="$sec1  $n. $line"$'\n'
-    done < "$ROOT/.ant/work/.backlog-auto"
+    done < <(head -c 1048576 "$ROOT/.ant/work/.backlog-auto")
   fi
   for f in "$ROOT"/.ant/work/*/review-pending.md; do
-    [[ -f "$f" ]] && grep -q '^- status: awaiting decision' "$f" || continue
+    [[ -f "$f" && ! -L "$f" && ! -L "${f%/*}" ]] && grep -q '^- status: awaiting decision' < <(head -c 1048576 "$f") || continue
     c="${f%/review-pending.md}"; c="${c##*/}"; [[ "$c" =~ ^[a-z0-9][a-z0-9-]*$ ]] || continue
-    m=$((m + 1)); line="$(sed -n 's/^- summary: //p' "$f" | head -1 | remind_clean)"; sec2="$sec2  $m. $c: $line"$'\n'
+    m=$((m + 1)); line="$(head -c 1048576 "$f" | sed -n 's/^- summary: //p' | head -1 | remind_clean)"; sec2="$sec2  $m. $c: $line"$'\n'
   done
   (( n + m )) || return 0
   echo "Pending"
@@ -562,6 +565,9 @@ $bo"
   bs="$(sed -n '1,/^## /p' "$E" | sed -n 's/^- budget stop: \(.*\)/Evidence-budget-stop: \1/p' | head -1 | LC_ALL=C tr -d '[:cntrl:]')"
   [[ -z "$bs" ]] || trailers="$trailers
 $bs"
+  br="$(sed -n '1,/^## /p' "$E" | sed -n 's/^- budget raise: \(.*\)/Evidence-budget-raise: \1/p' | head -1 | LC_ALL=C tr -d '[:cntrl:]')"
+  [[ -z "$br" ]] || trailers="$trailers
+$br"
   # S-evidence-024: the earlier runs on the same source tree, header only.
   reruns="$(sed -n '/^- reruns: /{s//Evidence-reruns: /p;q;}' <<<"$hdr")"
   [[ -z "$reruns" ]] || trailers="$trailers

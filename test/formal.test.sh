@@ -36,6 +36,8 @@ printf '%s\nmc | 3 | pass | scripts/modelcheck.sh m/r.tla\nmc-bug | 3 | fail:is 
 check "gauntlet lint: a model-check layer without --min-states is refused" '! "$ANT" gauntlet lint > "$T/m2" 2>&1 && grep -qE "line [0-9]+, mc: .*--min-states" "$T/m2"'
 printf '%s\nmc | 3 | pass | scripts/modelcheck.sh --min-states 0 m/r.tla\nmc-bug | 3 | fail:is violated | scripts/modelcheck.sh --min-states 10 m/r.tla\n' "$base_conf" | setconf
 check "gauntlet lint: --min-states 0 is no floor" '! "$ANT" gauntlet lint > "$T/m3" 2>&1 && grep -qE "mc: .*--min-states" "$T/m3"'
+printf '%s\nmc | 3 | pass | scripts/modelcheck.sh --min-states 99999999999999999999999 m/r.tla\nmc-bug | 3 | fail:is violated | scripts/modelcheck.sh --min-states 10 m/r.tla\n' "$base_conf" | setconf
+check "gauntlet lint: a floor past 15 digits is no floor (review CD r1)" '! "$ANT" gauntlet lint > "$T/m3b" 2>&1 && grep -qE "mc: .*--min-states" "$T/m3b"'
 printf '%s\nmc | 3 | pass | scripts/modelcheck.sh --min-states 100 m/r.tla\n' "$base_conf" | setconf
 check "gauntlet lint: a passing model-check layer with no negative control is refused" '! "$ANT" gauntlet lint > "$T/m4" 2>&1 && grep -qE "mc: .*negative control.*m/r.tla" "$T/m4"'
 printf '%s\nmc | 3 | pass | scripts/modelcheck.sh --min-states 100 m/r.tla\nmc-bug | 3 | fail:is violated | scripts/modelcheck.sh --min-states 10 m/other.tla\n' "$base_conf" | setconf

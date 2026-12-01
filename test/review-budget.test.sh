@@ -82,6 +82,13 @@ check "a base without --change: no 'none', and --change named" '! grep -q "budge
 # @S-review-budget-001
 plan > "$T/p0" 2>&1
 check "budget: base + kloc x per_kloc, with its arithmetic" 'grep -q "budget: 950000 tok = 650000 base + 3 kloc x 100000 (2345 changed lines)" "$T/p0" || { cat "$T/p0"; false; }'
+# A recorded base is a commit, never an option to git: --output= would write a file (review CD r1).
+printf 'keep\n' > "$T/precious"; cp .ant/work/big/base "$T/big.base"
+printf -- '--output=%s\n' "$T/precious" > .ant/work/big/base
+plan > "$T/p0x" 2>&1
+check "a base that names no commit is not handed to git: HEAD is the base, no file written" \
+  '[ "$(cat "$T/precious")" = keep ] && grep -q "(2345 changed lines)" "$T/p0x" || { cat "$T/p0x"; false; }'
+cp "$T/big.base" .ant/work/big/base
 printf 'review_budget_tier3=700000\n' >> .ant/config
 plan > "$T/p1" 2>&1
 check "an explicit review_budget_tier3= overrides it" 'grep -q "budget: 700000 tok (review_budget_tier3=)" "$T/p1"'
@@ -99,6 +106,20 @@ TOK=500000 review 2 "- budget override: go ahead, the settlement path needs it (
 "$ANT" evidence big --tier 3 > "$T/e3" 2>&1
 check "evidence: an override passes, recorded in the report with the usage row" \
   'lq "$T/e3" -q "^ant evidence: PASS" && grep -q "^- budget override: go ahead, the settlement path needs it (2026-11-17)" .ant/work/big/EVIDENCE.md && grep -q "^| review budget | 3 | review.md | used 1000000 of 950000 tok |" .ant/work/big/EVIDENCE.md || { tail -5 "$T/e3"; false; }'
+# A raise counts only in the form ant review decide writes, and is named like an override; one
+# "- rounds:" line (review CD r1).
+TOK=500000 review 2 "- budget raise: +900000 tok"
+"$ANT" evidence big --tier 3 > "$T/e3b" 2>&1
+check "evidence: a raise line not in the form ant review decide writes raises nothing" \
+  '! lq "$T/e3b" -q PASS && grep -q "over its budget of 950000 tok" "$T/e3b" || { tail -5 "$T/e3b"; false; }'
+TOK=500000 review 2 "- budget raise: +100000 tok by \"one more round\" (2026-11-17)"
+"$ANT" evidence big --tier 3 > "$T/e3c" 2>&1
+check "evidence: a decided raise passes and the report header names it" \
+  'lq "$T/e3c" -q "^ant evidence: PASS" && grep -q "^- budget raise: +100000 tok by .one more round. (2026-11-17)" .ant/work/big/EVIDENCE.md || { tail -5 "$T/e3c"; false; }'
+NOUSE=1 review 3 "- rounds: 0"
+"$ANT" evidence big --tier 3 > "$T/e3d" 2>&1
+check "evidence: two \"- rounds:\" lines fail, whichever one is read" \
+  '! lq "$T/e3d" -q PASS && grep -q "2 \"- rounds:\" lines" "$T/e3d" || { tail -5 "$T/e3d"; false; }'
 
 # @S-review-budget-003 @S-review-budget-010
 review 2 "- findings round 1: critical=0 high=1 medium=2 low=1 nit=0" "- findings round 2: critical=0 high=1 medium=0 low=0 nit=1 classes=money" "- open: high: the refund can be applied twice"
@@ -162,6 +183,8 @@ check "commit.sh --change carries Evidence-budget-stop" \
   'scripts/commit.sh --gate true --change big -q -m "feat: big" -- data.txt > "$T/c3" 2>&1 && grep -q "^Evidence-budget-stop: enough, record the rest" <<<"$(git log -1 --format=%B)" || { cat "$T/c3"; false; }'
 "$ANT" push-scope "$(git rev-list --max-parents=0 HEAD)" > "$T/ps" 2>&1
 check "push-scope names the budget stop" 'grep -q "review budget stop: enough, record the rest" "$T/ps"'
+check "commit.sh --change carries Evidence-budget-raise, and push-scope names it" \
+  'grep -q "^Evidence-budget-raise: +400000 tok by .one more round. (2026-11-17)" <<<"$(git log -1 --format=%B)" && grep -q "review budget raise: +400000 tok" "$T/ps" || { git log -1 --format=%B; cat "$T/ps"; false; }'
 
 "$ANT" change new rec >/dev/null 2>&1
 seq 1 10 > rec.txt
@@ -252,6 +275,38 @@ check "Stop hook: a decision state change reminds again" 'grep -q "block" "$T/h3
 rm -f .ant/work/.pending-reminded
 hook true > "$T/h4"
 check "Stop hook: stop_hook_active lets it through" '! grep -q "block" "$T/h4"'
+# A clone's links, devices and huge files under .ant/work: never followed, never read whole (review CD r1).
+printf 'export A=1\n' > "$T/bashrc"; printf 'ssh-key\n' > "$T/keys"; printf 'SECRET=1\n' > "$T/cred"
+rm -f .ant/work/.pending-reminded .ant/work/.backlog-auto.shown
+printf 'x\tfinding\thigh\n' > .ant/work/.backlog-auto
+ln -s "$T/bashrc" .ant/work/.backlog-auto.shown; ln -s "$T/keys" .ant/work/.pending-reminded
+hook > "$T/h5"
+check "Stop hook: links at .backlog-auto.shown and .pending-reminded are not written through" \
+  '[ "$(cat "$T/bashrc")" = "export A=1" ] && [ "$(cat "$T/keys")" = "ssh-key" ] || { cat "$T/h5"; false; }'
+rm -f .ant/work/.backlog-auto .ant/work/.backlog-auto.shown .ant/work/.pending-reminded
+ln -s "$T/cred" .ant/work/.backlog-auto
+hook > "$T/h6"; "$ANT" pending > "$T/n6" 2>&1
+check "a link at .backlog-auto: its target is never shown or copied" \
+  '! grep -q SECRET "$T/h6" "$T/n6" && ! grep -rqs SECRET .ant/work/ || { cat "$T/h6" "$T/n6"; false; }'
+rm -f .ant/work/.backlog-auto .ant/work/.backlog-auto.shown .ant/work/.pending-reminded
+ln -s /dev/zero .ant/work/.backlog-auto
+( ulimit -v 1000000; timeout 30 "$ANT" pending ) > "$T/n7" 2>&1; rc=$?
+check "a link to /dev/zero at .backlog-auto: ant pending ends, bounded" '[ "$rc" = 0 ] && lq "$T/n7" -q "^ant pending:" || { tail -3 "$T/n7"; false; }'
+rm -f .ant/work/.backlog-auto .ant/work/.backlog-auto.shown .ant/work/.pending-reminded
+mkdir -p .ant/work/huge; truncate -s 2G .ant/work/huge/review-pending.md
+( ulimit -v 1000000; timeout 30 "$ANT" pending ) > "$T/n8" 2>&1; rc=$?
+check "a 2 GiB review-pending.md: named unreadable, never read whole" '[ "$rc" = 0 ] && grep -q "huge: unreadable" "$T/n8" || { tail -3 "$T/n8"; false; }'
+rm -rf .ant/work/huge; rm -f .ant/work/.pending-reminded .ant/work/.backlog-auto.shown
+"$ANT" change new lnk >/dev/null 2>&1
+printf 'mine\n' > "$T/mine.md"; ln -s "$T/mine.md" .ant/work/lnk/review.md
+CH=lnk plan > "$T/k9" 2>&1
+check "a link at review.md: refused, never read or written through" '[ "$(cat "$T/mine.md")" = mine ] && grep -q "FAILED" "$T/k9" || { cat "$T/k9"; false; }'
+rm -rf .ant/work/lnk
+R2="$T/r2"; cp -a "$R" "$R2"; mkdir -p "$T/elsewhere"; printf 'y\tother finding\tlow\n' > "$T/elsewhere/.backlog-auto"
+rm -rf "$R2/.ant/work"; ln -s "$T/elsewhere" "$R2/.ant/work"
+( cd "$R2" && "$ANT" pending ) > "$T/n9" 2>&1
+check "a link at .ant/work: nothing under it read or written" \
+  '[ ! -e "$T/elsewhere/.backlog-auto.shown" ] && [ ! -e "$T/elsewhere/.pending-reminded" ] && ! grep -q "other finding" "$T/n9" || { cat "$T/n9"; false; }'
 check "hooks.json registers the Stop hook" 'grep -q "\"Stop\"" "$HOME_DIR/hooks/hooks.json" && grep -q "hooks/stop-pending.sh" "$HOME_DIR/hooks/hooks.json"'
 
 # ---------------------------------------------------------------- unsafe text

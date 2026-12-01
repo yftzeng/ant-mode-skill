@@ -76,8 +76,8 @@ $l_cmd"; then
     fi
     # S-gauntlet-021: a floor, a spec, and (for a pass) a control on that spec.
     if grep -qE -- "$MODELCHECK" <<< "$l_cmd"; then
-      grep -qE -- '--min-states[[:space:]=]+[1-9][0-9]*([[:space:]]|$)' <<< "$l_cmd" ||
-        bad "a model-check layer states its floor, --min-states <n> (n >= 1): a model that explores nothing passes without one"
+      grep -qE -- '--min-states[[:space:]=]+[1-9][0-9]{0,14}([[:space:]]|$)' <<< "$l_cmd" ||
+        bad "a model-check layer states its floor, --min-states <n> (n >= 1, at most 15 digits): a model that explores nothing passes without one"
       mc_spec="$(grep -oE '[^[:space:]]+\.tla([[:space:]]|$)' <<< "$l_cmd" | tail -1 | tr -d '[:space:]')"
       if [ -z "$mc_spec" ]; then bad "a model-check layer names its .tla spec"
       else

@@ -146,6 +146,11 @@ d="$(wdir login)"
 rm -f "$d/login.png"
 check "evidence: a cited walk with no screenshot or video fails" '! ev && grep -q "login: .*no screenshot or video" "$T/e" || { cat "$T/e"; false; }'
 walk login good.sh
+sed -i.bak 's/^VERIFIED login /VERIFIED checkout /' .ant/work/walk/walk && rm -f .ant/work/walk/walk.bak
+check "evidence: a VERIFIED journey that cites another journey's walk fails (review CD r1)" \
+  '! ev && grep -q "checkout: the walk in .* is of journey login" "$T/e" || { cat "$T/e"; false; }'
+rm -f .ant/work/walk/walk
+walk login good.sh
 d="$(wdir login)"
 echo "- result: fail (edited)" >> "$d/walk.md"
 check "evidence: a cited walk whose last result is not pass fails" '! ev && grep -q "login: .*did not pass" "$T/e" || { cat "$T/e"; false; }'

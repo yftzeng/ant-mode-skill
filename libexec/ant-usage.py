@@ -1415,11 +1415,16 @@ def check(args):
         ctx = num(st.get("last_ctx")) or 0
         limit = cfg["usage_ctx_handoff"]
         if ctx <= limit:
+            st.pop("hw", None)  # a new hand-over point gets its own one wait
             quiet("handoff", "ok", f"{n(ctx)} tokens of context per call (hand over above {n(limit)})")
             return
         why = handover_call(tool, ti, cmd)
-        if why is None and wkey and wkey not in prev:
+        # The one wait: a call made only of waits and checks, once past the point (review CD r1:
+        # a wait inside another command, or a new wait each time, was any call).
+        if why is None and wkey and not st.get("hw") and only_waits(tool, cmd):
             why = "one wait for a running job: its result goes into the status file"
+            if not explain:
+                st["hw"] = 1
         if why:  # a hand-over call, or the one wait
             status.append(("handoff", "allowed", f"{n(ctx)} tokens of context per call; {why}"))
             return
@@ -1830,6 +1835,19 @@ def is_wait(cmd):
         cmds = [cmd.split()]
     return any(w and os.path.basename(w[0]) not in ("git", "echo", "printf") and WAIT_RE.search(" ".join(w))
                for w in cmds)
+
+
+def only_waits(tool, cmd):
+    """Whether a call is a wait or check and nothing else: every simple command in it waits or
+    checks (a wait tool is one)."""
+    if tool in WAIT_TOOLS:
+        return True
+    try:
+        cmds = simple_commands(cmd or "")
+    except Exception:  # noqa: BLE001 -- what cannot be read is not only a wait
+        return False
+    return bool(cmds) and all(w and os.path.basename(w[0]) not in ("git", "echo", "printf") and WAIT_RE.search(" ".join(w))
+                              for w in cmds)
 
 
 def step_of(tool, ti):

@@ -76,6 +76,12 @@ run --log "$FX/pass.out" --rc 0 "$S"
 check "no --min-states: refused, exit 2" 'rc 2 && lq "$T/out" -q -- "--min-states"'
 run --min-states 0 --log "$FX/pass.out" --rc 0 "$S"
 check "--min-states 0 is no floor: refused" 'rc 2 && lq "$T/out" -q -- "--min-states"'
+# A floor or a count past what the shell compares is refused, never read as a pass (review CD r1).
+run --min-states 99999999999999999999999 --log "$FX/pass.out" --rc 0 "$S"
+check "a floor past 15 digits: refused, never PASS" 'rc 2 && lq "$T/out" -q -- "--min-states" && ! grep -q "PASS" "$T/out"'
+sed 's/^308 states generated, 125 distinct/308 states generated, 99999999999999999999999 distinct/' "$FX/pass.out" > "$T/huge.out"
+run --min-states 10 --log "$T/huge.out" --rc 0 "$S"
+check "a state count the shell cannot compare: BROKEN, never PASS" 'rc 2 && lq "$T/out" -q "^modelcheck: BROKEN" && ! grep -q "PASS" "$T/out"'
 run --min-states 10 --config "$T/m/missing.cfg" --log "$FX/pass.out" --rc 0 "$S"
 check "a config that does not exist: BROKEN" 'rc 2 && lq "$T/out" -qE "^modelcheck: BROKEN .*missing.cfg"'
 

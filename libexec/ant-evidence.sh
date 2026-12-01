@@ -571,13 +571,13 @@ review_items_ok() {  # <review.md text>
   done < <(bucket_items "$1" Dismissed)
   return 0
 }
-review_bad="" review_text="" review_usage="" bud_row="" bud_override="" bud_stop=""
+review_bad="" review_text="" review_usage="" bud_row="" bud_override="" bud_stop="" bud_raise=""
 # S-review-budget-002: where a budget is set, every round has a usage line and
 # the sum stays within the budget (plus raises) unless the operator's words
 # say otherwise. With none set (N-review-budget-001) python3 is not run.
 budget_ok() {  # <header>
   local out l
-  bud_bad=""
+  bud_bad="" bud_raise=""
   bud_override="$(grep -iE '^- budget override:' <<<"$1" | head -1 | sed -E 's/^- [^:]*: *//')"
   bud_override="$(cell "$(trim "$bud_override")")"
   bud_stop="$(grep -iE '^- budget stop:' <<<"$1" | head -1 | sed -E 's/^- [^:]*: *//')"
@@ -587,6 +587,7 @@ budget_ok() {  # <header>
   while IFS= read -r l; do
     case "$l" in
       "row "*) bud_row="$(cell "${l#row }")" ;;
+      "raise "*) bud_raise="$(cell "${l#raise }")" ;;
       "bad "*) bud_bad="${bud_bad:+$bud_bad; }$(cell "${l#bad }")" ;;
     esac
   done <<<"$out"
@@ -818,6 +819,8 @@ if [ -z "$review_bad" ] && [ -f "$dir/walk" ]; then
     fi
     wm="$ROOT/${cited}walk.md"
     if [ ! -f "$wm" ]; then why="no walk.md in $cited"
+    elif wjm="$(sed -n 's/^- journey: //p' "$wm" | head -1)"; [ "$wjm" != "$wj" ]; then
+      why="the walk in $cited is of journey $(cell "${wjm:-none}"), not this one -- cite this journey's own walk"
     elif [ "$(sed -n 's/^- result: //p' "$wm" | tail -1)" != pass ]; then why="the walk in $cited did not pass ($(cell "$(sed -n 's/^- result: //p' "$wm" | tail -1 | cut -c1-80)"))"
     elif [ -z "$(find "$ROOT/$cited" -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' -o -iname '*.webm' -o -iname '*.mp4' \) | head -1)" ]; then
       why="no screenshot or video in $cited"
@@ -992,6 +995,7 @@ if [ "$(evidence_mode)" = commit ]; then report="$(evidence_dir)/$(date -u +%Y-%
   [ -z "$tier_override" ] || echo "- tier override: $tier_override"
   [ -z "$bud_override" ] || echo "- budget override: $bud_override"
   [ -z "$bud_stop" ] || echo "- budget stop: $bud_stop"
+  [ -z "$bud_raise" ] || echo "- budget raise: $bud_raise"
   [ -z "$report" ] || echo "- report: $report"
   [ -z "$review_usage" ] || echo "- review usage: $review_usage"
   [ -z "$reruns" ] || echo "- reruns: $reruns"
