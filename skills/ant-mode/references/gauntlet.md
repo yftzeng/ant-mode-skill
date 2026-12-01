@@ -31,8 +31,23 @@ printed as such, never read as "not there".
 | A home-grown check is proven able to fail, for the reason it claims | negative control `expect = fail:<ERE>`: non-zero, not 126/127 or a signal, log matches |
 | Changed dependencies are audited and shown | `ant evidence`: a changed manifest requires the `deps_layer` (default `deps`); EVIDENCE lists the manifest diff |
 | Manual mutants are applied, run, undone, and proven run | `scripts/mutants.sh` |
+| A property layer says what it generated (`# property`: a `property: <name> examples=<n> [max_len=<m>] seed=<s>` line per property; none, `examples=0` or no seed fails) | `ant evidence` (Property runs) |
+| A scenario tagged `@property` maps to a property-based test, or carries `# no-property: <reason>` | `ant spec lint` |
 | Dev-tool versions are pinned | judgment: requirements-dev.txt, exact devDependencies, rust-toolchain.toml |
 | The assurance boundary is stated | judgment: coverage and mutation target the subject, not every script around it |
+
+**Property runs in EVIDENCE.** A layer marked `# property` in `.ant/gauntlet.conf`
+prints one line per property, `property: <name> examples=<n> [max_len=<m>] seed=<s>`,
+from the test itself: count the runs in the property (or the state machine's
+teardown), and print the seed it used (`--hypothesis-seed`, fast-check's
+`seed`, rapid's `-rapid.seed`, proptest's `PROPTEST_RNG_SEED`). `ant evidence`
+lists the lines under Property runs and fails the layer when none is printed,
+when one says `examples=0`, or when one has no seed: a property that generated
+nothing is green and checked nothing, and one without a seed cannot be
+replayed. Tag the scenarios a tier 3-4 failure model names as invariants
+`@property`; `ant spec lint` then wants a test naming each that calls a
+property-based library between its tag comment and the next, or a
+`# no-property: <reason>` line in the scenario.
 
 ## Python
 

@@ -353,7 +353,7 @@ rm -rf "$logs"; mkdir -p "$logs"
 # day failed its specs layer on a stale index and had to start over.)
 bash "$ANT_HOME/libexec/ant-spec.sh" index >/dev/null 2>&1 || true
 before="$(source_tree)" || { echo "ant evidence: FAILED (cannot read the source state)"; exit 1; }
-rows="" ran=0 skipped=0 bad=0 recorded=0 na="" unavail="" subst=""
+rows="" ran=0 skipped=0 bad=0 recorded=0 na="" unavail="" subst="" prop_rows=""
 # S-evidence-024: one line per layer run, appended and never overwritten, so a
 # rerun on the same source tree (after a flaky red) is counted with its cost.
 runs_file="$dir/runs.tsv" run_id="$(date -u +%Y-%m-%dT%H:%M:%SZ)/$$" inflight="" start=$SECONDS
@@ -799,6 +799,20 @@ while IFS='|' read -r l_name l_tier l_expect l_cmd || [ -n "$l_name" ]; do
         result="FAIL: the control failed for another reason (rc $rc; its log does not match /$want/)"
       fi ;;
   esac
+  # S-evidence-031: a property layer says what it generated, reproducibly.
+  if [ "$result" = pass ] && grep -qE '#[[:space:]]*property([[:space:]]|$)' <<< "$l_cmd"; then
+    plines="$(grep -aE '^property: ' "$logs/$l_name.log")"
+    PROP_LINE='^property: [^[:space:]]+ examples=[0-9]+( max_len=[0-9]+)? seed=[^[:space:]]+'
+    if [ -z "$plines" ]; then
+      result="FAIL: a property layer printed no 'property: <name> examples=<n> seed=<s>' line -- nothing says it generated anything"
+    elif grep -qE '(^|[[:space:]])examples=0+([[:space:]]|$)' <<< "$plines"; then
+      result="FAIL: a property ran examples=0 -- it checked nothing: $(cell "$(grep -m1 -E '(^|[[:space:]])examples=0+([[:space:]]|$)' <<< "$plines" | cut -c1-200)")"
+    elif grep -vqE -- "$PROP_LINE" <<< "$plines"; then
+      result="FAIL: a property line without examples= and seed= cannot be reproduced: $(cell "$(grep -m1 -vE -- "$PROP_LINE" <<< "$plines" | cut -c1-200)")"
+    else
+      while IFS= read -r pl; do prop_rows="$prop_rows- $l_name: $(cell "${pl#property: }")"$'\n'; done <<< "$plines"
+    fi
+  fi
   if [ "$result" = pass ]; then
     echo "  ✓ $l_name (rc=$rc, ${secs}s)$required"
   else
@@ -876,6 +890,12 @@ if [ "$(evidence_mode)" = commit ]; then report="$(evidence_dir)/$(date -u +%Y-%
   echo "|---|---|---|---|---|---|---|"
   printf '%b' "$rows"
   echo
+  if [ -n "$prop_rows" ]; then
+    echo "## Property runs"
+    echo
+    printf '%s' "$prop_rows"
+    echo
+  fi
   echo "## Spec -> test"
   echo
   if [ -z "$map_rows" ]; then echo "No scenario was added or changed since ${base:0:12}."

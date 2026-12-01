@@ -1,0 +1,29 @@
+# Property layers and @property scenarios (0.11.0, salvage items 1-2).
+# Each must make test/property.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/property.list -- bash test/property.test.sh
+@@ libexec/ant-evidence.sh
+-   if [ "$result" = pass ] && grep -qE '#[[:space:]]*property([[:space:]]|$)' <<< "$l_cmd"; then
++   if [ "$result" = pass ] && grep -qE '#[[:space:]]*propertyX([[:space:]]|$)' <<< "$l_cmd"; then
+-     if [ -z "$plines" ]; then
++     if false; then
+-     elif grep -qE '(^|[[:space:]])examples=0+([[:space:]]|$)' <<< "$plines"; then
++     elif false; then
+-     PROP_LINE='^property: [^[:space:]]+ examples=[0-9]+( max_len=[0-9]+)? seed=[^[:space:]]+'
++     PROP_LINE='^property: [^[:space:]]+ examples=[0-9]+( max_len=[0-9]+)?'
+-       while IFS= read -r pl; do prop_rows="$prop_rows- $l_name: $(cell "${pl#property: }")"$'\n'; done <<< "$plines"
++       while IFS= read -r pl; do prop_rows="$prop_rows- $l_name: ${pl#property: }"$'\n'; done <<< "$plines"
+-   if [ -n "$prop_rows" ]; then
++   if false; then
+@@ libexec/ant-spec.sh
+-               on = 0
++               on = on
+-         empty) say_bad "$pid: '# no-property:' excuses nothing without a reason"; continue ;;
++         empty) npe=$((npe + 1)); continue ;;
+-     PBT='@given\(|RuleBasedStateMachine|
++     PBT='@givenX\(|RuleBasedStateMachine|
+-       if [ -n "$found" ]; then npt=$((npt + 1))
++       if true; then npt=$((npt + 1))
+-     [ "$np" -gt 0 ] || echo "  - no scenario is tagged @property: nothing to check for property-based tests"
++     [ "$np" -gt 0 ] || :
+-     pr=""; [ "$np" -eq 0 ] || pr=", $np property: $npt tested, $npe excused"
++     pr=""

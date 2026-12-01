@@ -193,6 +193,53 @@ case "$cmd" in
       awk -F'\t' -v i="$id" '$3 == i { found = 1 } END { exit !found }' "$scan" ||
         say_bad "$t names @$id, which no feature defines (a removed scenario's test?)"
     done < "$tests_ids"
+    # S-spec-lint-007: a scenario tagged @property maps to a test that calls a
+    # property-based library between its tag comment and the next one, or it
+    # says why not ("# no-property: <reason>").
+    np=0 npt=0 npe=0
+    PBT='@given\(|RuleBasedStateMachine|hypothesis\.stateful|fc\.assert\(|fc\.commands\(|fc\.(async)?[mM]odelRun\(|rapid\.Check\(|\.Repeat\(map\[string\]func|proptest!|prop_state_machine!|@Property|@antithesishq/bombadil'
+    PBT_SAID="hypothesis @given / RuleBasedStateMachine, fast-check fc.assert / fc.commands, rapid.Check / t.Repeat, proptest! / prop_state_machine!, jqwik @Property, a Bombadil spec"
+    while IFS="$(printf '\t')" read -r pid pstate; do
+      [ -n "$pid" ] || continue
+      np=$((np + 1))
+      case "$pstate" in
+        ok) npe=$((npe + 1)); continue ;;
+        empty) say_bad "$pid: '# no-property:' excuses nothing without a reason"; continue ;;
+      esac
+      found=""
+      while IFS= read -r t; do
+        [ -n "$t" ] || continue
+        # The window: from the tag comment naming the id to the next tag comment.
+        if grep -qE -- "$PBT" <<<"$(awk -v id="@$pid" '
+            /^[[:space:]]*(#|\/\/|--|;|\*|\/\*)[[:space:]]*@[SN]-/ {
+              on = 0
+              n = split($0, w, /[^A-Za-z0-9@-]+/)
+              for (i = 1; i <= n; i++) if (w[i] == id) on = 1
+              next
+            }
+            on' "$t")"; then found="$t"; break; fi
+      done < <(awk -F'\t' -v i="$pid" '$2 == i { print $1 }' "$tests_ids" | sort -u)
+      if [ -n "$found" ]; then npt=$((npt + 1))
+      else say_bad "$pid: tagged @property, and no test naming it calls a property-based library between its tag and the next (looked for: $PBT_SAID) -- or add '# no-property: <reason>' to the scenario"
+      fi
+    done < <(for f in $feats; do
+      awk 'function flush() { if (prop && id != "") print id "\t" st; prop = 0; id = "" }
+        /^```gherkin/ { inf = 1; next }
+        inf && /^```[[:space:]]*$/ { flush(); inf = 0; next }
+        inf {
+          line = $0; sub(/^[[:space:]]+/, "", line)
+          if (line ~ /^@/) {
+            flush(); st = "none"; n = split(line, w, /[[:space:]]+/)
+            for (i = 1; i <= n; i++) { if (w[i] ~ /^@S-/) id = substr(w[i], 2); if (w[i] == "@property") prop = 1 }
+            next
+          }
+          if (line ~ /^#[[:space:]]*no-property:/) {
+            r = line; sub(/^#[[:space:]]*no-property:[[:space:]]*/, "", r); st = (r == "" ? "empty" : "ok")
+          }
+        }
+        END { flush() }' "$f"
+    done)
+    [ "$np" -gt 0 ] || echo "  - no scenario is tagged @property: nothing to check for property-based tests"
     # Decisions name features that exist.
     if [ -d "$ddir" ]; then
       for d in "$ddir"/D-*.md; do
@@ -213,7 +260,8 @@ case "$cmd" in
     ns="$(awk -F'\t' '$2 == "S"' "$scan" | wc -l | tr -d ' ')"
     nt="$(cut -f1 "$tests_ids" | sort -u | grep -c '^')"
     rm -f "$scan" "$tests_ids"
-    if [ "$problems" -eq 0 ]; then echo "ant spec lint: OK ($nf features, $ns scenarios, $nt tests)"
+    pr=""; [ "$np" -eq 0 ] || pr=", $np property: $npt tested, $npe excused"
+    if [ "$problems" -eq 0 ]; then echo "ant spec lint: OK ($nf features, $ns scenarios, $nt tests$pr)"
     else echo "ant spec lint: $problems problem(s)"; exit 1; fi
     ;;
 
