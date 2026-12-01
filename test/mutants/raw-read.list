@@ -1,0 +1,51 @@
+# S-antchup-012 (ant011e-clone-exec, review E round 2 OE2-M4 / SE2-M2): test/raw-read.py, the raw-read
+# tripwire, flags the forms the round-2 reviews found passing. Each must make the suite red:
+#   kit/scripts/mutants.sh -f test/mutants/raw-read.list -- bash test/raw-read.test.sh
+# a line that also calls repo_file is exempt again (the round-2 hole)
+@@ test/raw-read.py
+-         for n, text in scan(os.path.join(root, rel)):
++         for n, text in [x for x in scan(os.path.join(root, rel)) if 'repo_file' not in x[1]]:
+# a wrapper's options and numbers are not skipped (timeout 5 cat f, nice -n 15 cat f)
+@@ test/raw-read.py
+-                 wrap = w[i] in ('env', 'nice', 'timeout', 'stdbuf', 'ionice', 'exec', 'command')
++                 wrap = False
+# an fd number before "<" is not a redirection (exec 3< f)
+@@ test/raw-read.py
+-     for m in re.finditer(r'(?<![<\\])(?:\b[0-9]+|\{[A-Za-z_]+\})?<>?(?![<(&])\s*([^\s;|&()<>]+)', s):
++     for m in re.finditer(r'(?<![<\\0-9])<>?(?![<(&])\s*([^\s;|&()<>]+)', s):
+# a quoted "$(...)" operand is not an operand (cat "$(dirname "$x")/p", tail -1 "$(logs_abs)/x")
+@@ test/raw-read.py
+-                     inner.append(body); buf.append('$_A' if INSTALL.search(body) else '$_C'); j = k; continue
++                     inner.append(body); j = k; continue
+# only $-, .ant/-, scripts/-, ... operands count again (grep -q x .gitignore)
+@@ test/raw-read.py
+-     return [a for a in files + rest if a not in ("''", '""', '0', ':') and not re.fullmatch(r'[0-9]+', a)]
++     return [a for a in files + rest if a not in ("''", '""', '0', ':') and re.match(r'^(\$|\.ant/|scripts/|\.claude/|docs/|specs/)', a)]
+# tac and nl are not read commands
+@@ test/raw-read.py
+- VERBS = {'cat', 'tac', 'nl', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'zgrep', 'rg', 'sed', 'awk', 'gawk', 'cmp',
++ VERBS = {'cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'zgrep', 'rg', 'sed', 'awk', 'gawk', 'cmp',
+# cp is not a read command
+@@ test/raw-read.py
+-          'hexdump', 'strings', 'base64', 'iconv', 'jq', 'dd', 'cp', 'source', '.', 'git'}
++          'hexdump', 'strings', 'base64', 'iconv', 'jq', 'dd', 'source', '.', 'git'}
+# git hash-object <file> is not a read
+@@ test/raw-read.py
+-         if not args or args[0] != 'hash-object' or '--stdin' in args:
++         if True:
+# grep -f <file>'s file is not a read
+@@ test/raw-read.py
+-                 files += args[i + n:i + n + 1]
++                 pass
+# cp's destination counts as a read (a false alarm on every copy out of the ant install)
+@@ test/raw-read.py
+-         rest = rest[:-1]                        # the destination
++         rest = rest
+# grep's pattern counts as a file (a false alarm on every grep of a variable)
+@@ test/raw-read.py
+-         rest = rest[1:]                         # the pattern or program, not a file
++         rest = rest
+# a here-string's word counts as a file (grep -q "$pat" <<<"$t")
+@@ test/raw-read.py
+-     s = re.sub(r'<<<?-?\s*[^\s;|&()<>]+', ' ', s)          # here-strings and here-documents: text, not a file
++     s = s
