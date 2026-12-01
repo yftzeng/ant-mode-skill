@@ -102,6 +102,21 @@ review_budget() {
   [[ "$b" =~ ^[1-9][0-9]{0,9}$ ]] || b="$(review_budget_default "$1")"
   echo "$b"
 }
+# S-review-budget-001 / N-review-budget-001: a repo opts into the budget
+# machinery (usage per round, park-and-ask, ant pending) with
+# review_budget_tier<N>= or review_budget_tier<N>_base=; with neither there is
+# no budget, and libexec/ant-review-budget.py (python3) is never run.
+review_budget_set() {
+  [[ "$(conf "review_budget_tier$1")" =~ ^[1-9][0-9]{0,9}$ ]] || [[ "$(conf "review_budget_tier${1}_base")" =~ ^[1-9][0-9]{0,9}$ ]]
+}
+# Anything parked or added to the backlog by a stop, for a reminder.
+review_pending_any() {
+  local f
+  [ -s "$ROOT/.ant/work/.backlog-auto" ] && return 0
+  for f in "$ROOT"/.ant/work/*/review-pending.md; do [ -f "$f" ] && return 0; done
+  return 1
+}
+review_budget_py() { (cd "$ROOT" && python3 "$ANT_HOME/libexec/ant-review-budget.py" "$@"); }
 # The reviewers in force for tier $1 as one reading for ant setup, ant review
 # setup and plan: review_tier<N> lower-cased, models it does not know dropped,
 # duplicates dropped, comma-separated. Dropped names go to stderr.

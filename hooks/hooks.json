@@ -15,6 +15,13 @@
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/bin/ant\" usage check", "timeout": 5 }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/stop-pending.sh\"", "timeout": 10 }
+        ]
+      }
     ]
   }
 }

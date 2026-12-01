@@ -1,0 +1,74 @@
+# The review budget, ant pending and the Stop hook (0.11.0, salvage items 8-9).
+# Each must make test/review-budget.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/review-budget.list -- bash test/review-budget.test.sh
+@@ libexec/lib.sh
+-   [[ "$(conf "review_budget_tier$1")" =~ ^[1-9][0-9]{0,9}$ ]] || [[ "$(conf "review_budget_tier${1}_base")" =~ ^[1-9][0-9]{0,9}$ ]]
++   [[ "$(conf "review_budget_tier$1")" =~ ^[1-9][0-9]{0,9}$ ]] || true
+@@ libexec/ant-review-budget.py
+-     if NUM_RE.fullmatch(explicit):
++     if False:
+-     total = base + kloc * per
++     total = base + kloc
+-            for r in range(1, rv.rounds + 1) if r not in rv.usage]
++            for r in range(1, rv.rounds + 1) if False]
+-     if used > b and not override and not rv.stop:
++     if used > b and not rv.stop:
+-     if used + e <= b:
++     if True:
+-         if last["critical"] + last["high"] > 0:
++         if False:
+-         if tier == 4 and last["medium"] > 0 and last["classes"] & RISK:
++         if last["medium"] > 0 and last["classes"] & RISK:
+-     if rv.unverified:
++     if False:
+-                 and counts[-3] > counts[-2] > counts[-1]:
++                 and True:
+-     if not m or rv.autos >= int(m.group(1)) or not rv.findings:
++     if not m or not rv.findings:
+-     if os.path.isabs(path) or not full.startswith(top + os.sep):
++     if os.path.isabs(path):
+-     full = os.path.realpath(os.path.join(top, path))
++     full = os.path.normpath(os.path.join(top, path))
+-     if NAME_RE.fullmatch(change) is None:
++     if False:
+-     if verb != "skip" and not by:
++     if False:
+-             by = clean(rest[i + 1]).strip(); i += 2
++             by = rest[i + 1].strip(); i += 2
+-     if f"- status: {RESUME}" not in t:
++     if False:
+-                 self.opens.append((m.group(1).lower(), clean(m.group(2)).strip()))
++                 self.opens.append((m.group(1).lower(), m.group(2).strip()))
+-  -‮
++  -‭
+-         return [[clean(x) for x in l.split("\t")] + ["", "", ""]
++         return [[x for x in l.split("\t")] + ["", "", ""]
+-     if conf("review_stop_hook") != "on":
++     if False:
+-         if read(os.path.join(".ant", "work", ".pending-reminded")).strip() == state_hash(items):
++         if False:
+-     if not isinstance(data, dict) or data.get("stop_hook_active"):
++     if not isinstance(data, dict):
+@@ libexec/ant-review.sh
+-     if repo_trusted; then
++     if true; then
+@@ libexec/ant-evidence.sh
+- if [ -f "$dir/review-pending.md" ]; then
++ if false; then
+-         rrows="$rrows| review budget | $tier | review.md | $bud_row | | | |\n"
++         :
+- if review_pending_any && command -v python3 >/dev/null 2>&1; then review_budget_py reminder; fi
++ if false; then review_budget_py reminder; fi
+@@ kit/scripts/commit.sh
+-   [[ ! -f "$W/review-pending.md" ]] || ch_fail
++   true || ch_fail
+- 's/^- budget stop: \(.*\)/Evidence-budget-stop: \1/p'
++ 's/^- budget stopx: \(.*\)/Evidence-budget-stop: \1/p'
+-   LC_ALL=C tr '\t' ' ' | LC_ALL=C tr -d '[:cntrl:]' |
++   LC_ALL=C tr '\t' ' ' |
+@@ libexec/ant-push-scope.sh
+-   [ -z "$bst" ] || note=
++   true || note=
+@@ hooks/stop-pending.sh
+- grep -qx 'review_stop_hook=on' "$top/.ant/config" 2>/dev/null || exit 0
++ true || exit 0

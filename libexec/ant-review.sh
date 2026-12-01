@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 # ant review setup --author <model> [--available claude,openai] [--yes] [--out <file>]
-# ant review plan --tier 1|2|3|4 --author <model> [--available claude,openai]
+# ant review plan --tier 1|2|3|4 --author <model> [--available claude,openai] [--change <name>]
 # ant review defaults --author <model> [--available ...]   (for ant setup --show)
+# ant review decide <name> continue [--rounds N] [--budget +N] --by "<words>" | stop --by "<words>" | skip
+# ant review resume <name>
+#
+# Where .ant/config sets a review budget (feature review-budget), plan
+# --change <name> computes it and, before a round that would cross it, stops
+# (low findings, falling) or parks the review for the operator (exit 3);
+# decide records the operator's answer and resume takes an approved round.
 #
 # setup asks, tier by tier, which models review that tier's changes, starting
 # from the tier's current review_tier<N> (the defaults when unset), and writes
@@ -123,7 +130,7 @@ nice() {  # <tier> <chosen, space-separated> -> "<label> -- another vendor|model
   done
 }
 
-OUT=""
+OUT="" CHANGE=""
 parse() {
   local tier_v="" yes=""
   while [ $# -gt 0 ]; do
@@ -136,6 +143,7 @@ parse() {
       --tier) tier_v="${2:-}"; shift 2 ;;
       --yes) yes=1; shift ;;
       --out) [ $# -ge 2 ] || { echo "ant review: --out needs a file" >&2; return 2; }; OUT="$2"; shift 2 ;;
+      --change) [[ "${2:-}" =~ $NAME_ERE ]] || { echo "ant review: --change needs a change name" >&2; return 2; }; CHANGE="$2"; shift 2 ;;
       *) echo "ant review: unknown argument '$1'" >&2; return 2 ;;
     esac
   done
@@ -148,7 +156,11 @@ csv() { tr ' ' '\n' <<<"$1" | grep . | paste -sd, -; }
 list() { tr ' ' '\n' <<<"$1" | grep . | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 }'; }
 
 sub="${1:-}"; shift || :
-case "$sub" in setup|plan|usage|defaults) ;; *) echo "ant review: setup|plan|usage|defaults" >&2; exit 2 ;; esac
+# S-review-budget-005 S-review-budget-006: the operator's decision on a parked
+# review, and the round it approved (libexec/ant-review-budget.py).
+case "$sub" in setup|plan|usage|defaults) ;;
+  decide|resume) review_budget_py "$sub" "$@"; exit $? ;;
+  *) echo "ant review: setup|plan|usage|defaults|decide|resume" >&2; exit 2 ;; esac
 
 # ant review usage <model> --codex-json <file> | --gemini-json <file> | --tokens <n>
 # Prints one "usage: ..." line for review.md: a cost when .ant/config has
@@ -359,10 +371,28 @@ if [ "$TIER" -ge 3 ]; then
   echo "  each round after the first sends only the change since the last round, with the findings it fixed"
   echo "  a behavioural fix made after the last round is unverified: review.md \"- unverified fixes: none\" or what it was"
   echo "  a finding of medium or higher carries a reproduction; a low or nit is one line, not explored"
-  if [ "$budget" = none ]; then
-    echo "  budget: none -- no token ceiling; the review ends when a round leads to no behavioural fix (review_budget_tier$TIER= sets one)"
+  if ! review_budget_set "$TIER"; then
+    echo "  budget: none -- no token ceiling; the review ends when a round leads to no behavioural fix (review_budget_tier$TIER= or review_budget_tier${TIER}_base= sets one)"
+  elif [ -n "$CHANGE" ]; then
+    # S-review-budget-001 S-review-budget-003 S-review-budget-012: the budget
+    # with its arithmetic, checked before the round. A stop writes its
+    # findings to the backlog: backlog= only in a repo you trusted (ant
+    # backlog's rule), at the scale's last priority.
+    [ -d "$ROOT/.ant/work/$CHANGE" ] || fail "no change $CHANGE -- ant change new $CHANGE"
+    bfile="" bprio=""
+    if repo_trusted; then
+      bfile="$(conf backlog)"
+      bprio="$(conf backlog_priorities | awk '{ print $NF }')"
+    fi
+    ANT_BACKLOG_FILE="${bfile:-docs/backlog.md}" ANT_BACKLOG_PRIO="${bprio:-P4}" review_budget_py plan "$CHANGE" "$TIER"; brc=$?
+    [ "$brc" -eq 0 ] || exit "$brc"
   else
-    echo "  budget: ~$budget tok for the change, reviewers and lens together -- the ceiling (estimate; review_budget_tier$TIER=)"
+    if [ "$budget" != none ]; then
+      echo "  budget: ~$budget tok for the change, reviewers and lens together -- the ceiling (estimate; review_budget_tier$TIER=)"
+    else
+      echo "  budget: review_budget_tier${TIER}_base= plus review_budget_per_kloc= per 1000 changed lines -- the ceiling"
+    fi
+    echo "  budget: before each round, ant review plan --tier $TIER --author $author --change <name> computes it and checks it (the review parks over it)"
   fi
 fi
 if [ -z "$(trim "$kept")" ]; then

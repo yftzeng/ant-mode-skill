@@ -99,6 +99,36 @@ fi
 
 ROOT="$(git rev-parse --show-toplevel)"
 GITDIR="$(git rev-parse --git-dir)"
+# S-review-budget-007: what waits for the operator (feature review-budget):
+# findings a stop added to the backlog, reviews parked over their budget. Read
+# only -- ant pending, ant evidence and the Stop hook mark what was asked --
+# and printed without control, C1, bidi or zero-width characters
+# (N-review-budget-002): the text comes from review.md.
+remind_clean(){
+  LC_ALL=C tr '\t' ' ' | LC_ALL=C tr -d '[:cntrl:]' |
+    LC_ALL=C sed -e $'s/\xc2[\x80-\x9f]//g' -e $'s/\xd8\x9c//g' -e $'s/\xe2\x80[\x8b-\x8f]//g' \
+      -e $'s/\xe2\x80[\xa8-\xae]//g' -e $'s/\xe2\x81[\xa0-\xa4\xa6-\xa9]//g' -e $'s/\xef\xbb\xbf//g' -e $'s/\xf3\xa0[\x80\x81][\x80-\xbf]//g'
+}
+remind(){
+  local f c sev line n=0 m=0 sec1="" sec2=""
+  if [[ -s "$ROOT/.ant/work/.backlog-auto" ]]; then
+    while IFS=$'\t' read -r c f sev; do
+      [[ -n "$c" ]] || continue
+      n=$((n + 1)); line="$(printf '%s: %s (%s)' "$c" "$f" "$sev" | remind_clean)"; sec1="$sec1  $n. $line"$'\n'
+    done < "$ROOT/.ant/work/.backlog-auto"
+  fi
+  for f in "$ROOT"/.ant/work/*/review-pending.md; do
+    [[ -f "$f" ]] && grep -q '^- status: awaiting decision' "$f" || continue
+    c="${f%/review-pending.md}"; c="${c##*/}"; [[ "$c" =~ ^[a-z0-9][a-z0-9-]*$ ]] || continue
+    m=$((m + 1)); line="$(sed -n 's/^- summary: //p' "$f" | head -1 | remind_clean)"; sec2="$sec2  $m. $c: $line"$'\n'
+  done
+  (( n + m )) || return 0
+  echo "Pending"
+  (( n == 0 )) || printf 'Added to the backlog (%s)\n%s' "$n" "$sec1"
+  (( m == 0 )) || printf 'Reviews recommended to continue (%s)\n%s' "$m" "$sec2"
+  echo 'Reply "continue 1" or "continue all"; if not needed, reply "skip".'
+}
+remind >&2
 conf_gate=""
 if [[ -f "$ROOT/.ant/config" ]]; then
   conf_gate="$(sed -n 's/^gate=//p' "$ROOT/.ant/config" | head -1)"
@@ -387,6 +417,8 @@ if [[ -n "$change" ]]; then
   [[ "$change" =~ ^[a-z0-9][a-z0-9-]*$ ]] || ch_fail "'$change' is not a change name"
   W="$ROOT/.ant/work/$change"
   [[ -f "$W/base" ]] || ch_fail "no change $change -- ant change new $change"
+  # S-review-budget-004
+  [[ ! -f "$W/review-pending.md" ]] || ch_fail "the review of $change is parked over its budget for the operator's decision (ant pending) -- the green commit waits; a --red commit does not"
   base="$(cat "$W/base")"
   # S-commit-013: the base the EVIDENCE ran against ("- base: <sha>", ant's
   # change_base), when it only moves the recorded one forward along HEAD's
@@ -523,6 +555,13 @@ $antline"
   usage="$(sed -n '1,/^## /p' "$E" | sed -n 's/^- review usage: \(.*\)/Evidence-review-usage: \1/p' | head -1)"
   [[ -z "$usage" ]] || trailers="$trailers
 $usage"
+  # S-review-budget-002 S-review-budget-005: the operator's words on the budget.
+  bo="$(sed -n '1,/^## /p' "$E" | sed -n 's/^- budget override: \(.*\)/Evidence-budget-override: \1/p' | head -1 | LC_ALL=C tr -d '[:cntrl:]')"
+  [[ -z "$bo" ]] || trailers="$trailers
+$bo"
+  bs="$(sed -n '1,/^## /p' "$E" | sed -n 's/^- budget stop: \(.*\)/Evidence-budget-stop: \1/p' | head -1 | LC_ALL=C tr -d '[:cntrl:]')"
+  [[ -z "$bs" ]] || trailers="$trailers
+$bs"
   # S-evidence-024: the earlier runs on the same source tree, header only.
   reruns="$(sed -n '/^- reruns: /{s//Evidence-reruns: /p;q;}' <<<"$hdr")"
   [[ -z "$reruns" ]] || trailers="$trailers

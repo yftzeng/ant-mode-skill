@@ -12,7 +12,8 @@
 # with auto approval this is where a human reviews the spec, after the fact.
 # It does not change the verdict. Nor does a Floor-override or
 # Evidence-tier-override trailer, nor UI walk debt (Evidence-walk-debt), each
-# named and counted the same way.
+# named and counted the same way, nor a review budget override or stop
+# (Evidence-budget-override, Evidence-budget-stop), each named.
 set -uo pipefail
 # shellcheck source=./lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -71,6 +72,12 @@ while IFS= read -r c; do
   # S-evidence-027: a UI journey not verified is debt, listed before it leaves.
   wd="$(sed -n 's/^Evidence-walk-debt: //p' <<<"$(git log -1 --format=%B "$c")" | tr -d '[:cntrl:]' | paste -sd ';' -)"
   if [ -n "$wd" ]; then note="$note  -- UI walk debt: $wd"; walkdebt=$((walkdebt + 1)); fi
+  # S-review-budget-002 S-review-budget-005: a review past its budget, on the
+  # operator's words, is named like an override.
+  bov="$(sed -n 's/^Evidence-budget-override: //p' <<<"$(git log -1 --format=%B "$c")" | head -1)"
+  [ -z "$bov" ] || note="$note  -- review budget override: $(strip_unsafe <<<"$bov")"
+  bst="$(sed -n 's/^Evidence-budget-stop: //p' <<<"$(git log -1 --format=%B "$c")" | head -1)"
+  [ -z "$bst" ] || note="$note  -- review budget stop: $(strip_unsafe <<<"$bst")"
   if [ "$cov_rc" -eq 1 ]; then
     if hotfix_open "$c"; then
       note="$note  -- hotfix: security review owed at ant hotfix clear ($why)"

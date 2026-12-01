@@ -48,7 +48,8 @@
 # approval, an added or changed scenario no test names, nothing to run,
 # changed dependency manifests with no deps layer, a tier 3-4 run without the
 # review its tier needs, or a source tree that changed during the run. Numbers come from this run only: the report is
-# overwritten, never merged with an earlier one.
+# overwritten, never merged with an earlier one. A review parked over its
+# budget (feature review-budget) runs nothing: PAUSED, exit 3.
 #
 # The base is the change's (change_base in lib.sh, S-evidence-029): the
 # recorded one, or on a branch the merge-base with the mainline (mainline= in
@@ -82,6 +83,17 @@ if [ "$because_set" = 1 ]; then
 fi
 dir="$ROOT/.ant/work/$name"
 [ -f "$dir/base" ] || { echo "ant evidence: no change $name -- ant change new $name" >&2; exit 2; }
+# S-review-budget-004: a review parked over its budget waits for the
+# operator (ant pending); nothing runs, and the report says so.
+if [ -f "$dir/review-pending.md" ]; then
+  { echo "# EVIDENCE: $name"; echo
+    echo "- run: $(date -u +%Y-%m-%dT%H:%M:%SZ), tier $tier, \`ant evidence $name --tier $tier\`"
+    echo "- review budget: parked for the operator's decision (.ant/work/$name/review-pending.md)"; echo
+    echo "verdict: PAUSED (review budget: operator decision pending -- ant pending)"; } > "$dir/EVIDENCE.md"
+  echo "  - the review of $name is parked over its budget: nothing ran"
+  echo "ant evidence: PAUSED (review budget: operator decision pending -- ant pending)"
+  exit 3
+fi
 conf_file="$ROOT/.ant/gauntlet.conf"
 [ -f "$conf_file" ] || { echo "ant evidence: no $conf_file" >&2; exit 2; }
 cd "$ROOT" || exit 2
@@ -559,7 +571,28 @@ review_items_ok() {  # <review.md text>
   done < <(bucket_items "$1" Dismissed)
   return 0
 }
-review_bad="" review_text="" review_usage=""
+review_bad="" review_text="" review_usage="" bud_row="" bud_override="" bud_stop=""
+# S-review-budget-002: where a budget is set, every round has a usage line and
+# the sum stays within the budget (plus raises) unless the operator's words
+# say otherwise. With none set (N-review-budget-001) python3 is not run.
+budget_ok() {  # <header>
+  local out l
+  bud_bad=""
+  bud_override="$(grep -iE '^- budget override:' <<<"$1" | head -1 | sed -E 's/^- [^:]*: *//')"
+  bud_override="$(cell "$(trim "$bud_override")")"
+  bud_stop="$(grep -iE '^- budget stop:' <<<"$1" | head -1 | sed -E 's/^- [^:]*: *//')"
+  bud_stop="$(cell "$(trim "$bud_stop")")"
+  review_budget_set "$tier" || return 0
+  out="$(review_budget_py evidence "$name" "$tier" 2>&1)"
+  while IFS= read -r l; do
+    case "$l" in
+      "row "*) bud_row="$(cell "${l#row }")" ;;
+      "bad "*) bud_bad="${bud_bad:+$bud_bad; }$(cell "${l#bad }")" ;;
+    esac
+  done <<<"$out"
+  [ -n "$bud_row$bud_bad" ] || bud_bad="the review budget could not be read (python3: $(cell "$(tail -1 <<<"$out")"))"
+  [ -z "$bud_bad" ]
+}
 if [ "$tier" -ge 3 ]; then
   rrow="| review | $tier | review.md |"
   need=1  # tier 3 and 4 alike (operator, 2026-10-27); another vendor recommended at 4
@@ -617,6 +650,8 @@ if [ "$tier" -ge 3 ]; then
       review_bad="$rd_bad"
     elif ! unverified_ok "$hdr"; then
       review_bad="$uv_bad"
+    elif ! budget_ok "$hdr"; then
+      review_bad="$bud_bad"
     elif ! security_lens "$hdr"; then
       review_bad="$sec_bad"
       [ -n "$(grep -iE '^- security:' <<<"$hdr")" ] || [ -z "$(grep -iE '^- security:' <<<"$text")" ] ||
@@ -649,6 +684,10 @@ if [ "$tier" -ge 3 ]; then
       if [ -n "$self_ok" ]; then
         u="$(awk -v a="- reviewer: $author (self, fresh context)" 'tolower(substr($0, 1, length(a))) == tolower(a) { print; exit }' <<<"$hdr" | sed -nE 's/.*usage: *//p' | sed 's/ (.*//')"
         review_usage="${review_usage:+$review_usage; }$author ${u:-unknown}"
+      fi
+      if [ -n "$bud_row" ]; then
+        echo "  ✓ review budget ($bud_row)"
+        rrows="$rrows| review budget | $tier | review.md | $bud_row | | | |\n"
       fi
       echo "  ✓ review ($models; author $author)"
       echo "  - review usage: $review_usage"
@@ -929,6 +968,8 @@ if [ "$(evidence_mode)" = commit ]; then report="$(evidence_dir)/$(date -u +%Y-%
   echo "- scenarios: ${scen_lines:-none}"
   [ "$floor" -eq 0 ] || echo "- tier floor: $floor by $floor_file"
   [ -z "$tier_override" ] || echo "- tier override: $tier_override"
+  [ -z "$bud_override" ] || echo "- budget override: $bud_override"
+  [ -z "$bud_stop" ] || echo "- budget stop: $bud_stop"
   [ -z "$report" ] || echo "- report: $report"
   [ -z "$review_usage" ] || echo "- review usage: $review_usage"
   [ -z "$reruns" ] || echo "- reruns: $reruns"
@@ -1009,5 +1050,7 @@ if [ -n "$report" ]; then
 fi
 
 echo "  report: $dir/EVIDENCE.md${report:+ (and $report)}"
+# S-review-budget-007: what waits for the operator, before the verdict line.
+if review_pending_any && command -v python3 >/dev/null 2>&1; then review_budget_py reminder; fi
 if [ -z "$reasons" ]; then echo "ant evidence: PASS ($ran run, $skipped not run${tier_override:+, tier override $tier<$floor})"
 else echo "ant evidence: FAILED ($reasons)"; exit 1; fi

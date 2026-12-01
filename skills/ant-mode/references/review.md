@@ -66,7 +66,7 @@ Not pstack's no-comments: a comment that states a constraint stays, but it is no
 
 ## What a review may cost
 
-`ant review plan` prints the round minimum and the budget. A round costs a reviewer about 200-350k tokens; there is no round cap, and no token ceiling unless `review_budget_tier<N>=` sets one -- the review ends when a round leads to no behavioural fix.
+`ant review plan` prints the round minimum and the budget. A round costs a reviewer about 200-350k tokens; there is no round cap, and no token ceiling unless the repo sets one (`review_budget_tier<N>=` or `review_budget_tier<N>_base=`, below) -- the review ends when a round leads to no behavioural fix.
 
 - **Reviewers**: one besides the author at tier 3 and 4 (any model; author opus, sonnet will do). The reviewers are `.ant/config`'s `review_tierN`, none added; another vendor counts at tier 4 only when the config names one, and without it evidence passes with a warning that the choice is the operator's.
 - **Round minimum**: default two at tier 3, three at tier 4; `.ant/config` `review_rounds_min_tier<N>=` overrides it. It binds only while a round led to a fix. review.md says `- rounds: <n>`; under the minimum with an unverified fix is a warning and an `Evidence-rounds` trailer.
@@ -75,6 +75,58 @@ Not pstack's no-comments: a comment that states a constraint stays, but it is no
 - **Delta rounds**: after the first, send only the change since the last round and the list of findings it fixed.
 - **Finding floor**: medium or higher carries a reproduction; a low or nit is one line, not explored.
 - **One pass when the reviewer is the author**: with no other model, the self review and the security lens are the same model in the same round, so run them as one agent in a fresh context: one prompt, the review section first, then the lens section with its checklists and `classes:`. The diff is read once; review.md keeps both lines (`- reviewer: <author> (self, fresh context)`, `- security by: <author> (fresh context, same pass)`). With another reviewer they stay apart: the lens is the author's model.
+- **A budget, where the repo sets one** (feature review-budget; none by default, operator 2026-11-20): `review_budget_tier<N>=` is a fixed ceiling; `review_budget_tier<N>_base=` grows with the change, plus `review_budget_per_kloc=` (default 100000) per 1000 changed lines. Then, before each round, run `ant review plan --tier N --author <you> --change <name>`: it prints the budget with its arithmetic, the usage so far and the next round's estimate. Each round writes to review.md's header one `- round <n>: <who> <tokens> tok` per reviewer and lens, and `- findings round <n>: critical=.. high=.. medium=.. low=.. nit=.. [classes=money,authz]`; open findings are `- open: <severity>: <one line>`. `ant evidence` fails a round without a usage line, and a review over budget without `- budget override: <the operator's words> (<date>)`.
+- **Over budget, before a round**: plan names a rule (CONTINUE: critical/high in the last round, at tier 4 a medium+ in money/authz/audit/data-loss/tenant-isolation, or unverified fixes; STOP: only low/nit left and the totals fell two rounds in a row; else one more round). STOP does not ask: the open findings go to the backlog (`backlog=` in a repo you trusted, else docs/backlog.md), review.md gets `- budget stop: auto (...)`, the work carries on. Otherwise the review parks: `.ant/work/<name>/review-pending.md`, plan exits 3, `ant evidence` says PAUSED, commit.sh holds the change's green commit (not its red one), and you carry on with other work. The operator answers through you: `ant review decide <name> continue [--rounds N] [--budget +N] --by "<their words>"`, `stop --by "<words>"` (open findings become known limits) or `skip` (no answer is skip). An approved round is taken with `ant review resume <name>` after the current task, from the delta. `review_autocontinue_tier<N>=<rounds>:<critical|high|medium|any>` pre-authorises rounds. `ant pending`, the lines before `ant evidence`'s verdict and commit.sh remind; with `review_stop_hook=on` the Stop hook asks once per decision state before the session ends.
+
+### The three messages (render them in the user's language; keep the fields)
+
+At an automatic stop, one line:
+
+```
+Review budget used up: <change> has N low-risk finding(s) left, added to the backlog (<file> L<line>); carrying on.
+審查預算已用完：〈改動〉剩 N 個低風險問題，已記入 backlog（〈檔案〉 L<行號>），照常繼續。
+```
+
+When a review parks:
+
+```
+⏸ Review budget used up: <change>
+Used Xk tok (US$a) / cap Yk; next round ~Zk (US$b)
+This round: high 1 · medium 2 · low 3   trend 7→4→3
+Most severe: <one line>
+Recommend 1 more round: <the rule that fired>
+Reply "continue", "continue until converged, cap N k" or "stop"; no reply = keep working on other tasks, asked again at the end.
+```
+
+```
+⏸ 審查預算已用完：〈改動〉
+已用 X 萬 token（US$a）／上限 Y 萬；下一輪約 Z 萬（US$b）
+本輪：高 1・中 2・低 3　趨勢 7→4→3
+最嚴重：〈一行〉
+建議繼續 1 輪：〈觸發的規則〉
+回覆「繼續」「繼續到收斂，上限 N 萬」或「停止」；不回覆就先做其他工作，最後再問。
+```
+
+At the end of the work (backlog additions first, then the reviews waiting; nothing when both are empty):
+
+```
+Pending
+Added to the backlog (N)
+  1. <change>: <finding> (low)
+Reviews recommended to continue (M)
+  1. <change>: this round high 1 · medium 2, next round ~Zk tok (US$b)
+Reply "continue 1" or "continue all"; if not needed, reply "skip".
+```
+
+```
+待辦一覽
+已記入 backlog（N）
+  1. 〈改動〉：〈問題一行〉（低）
+建議繼續審查（M）
+  1. 〈改動〉：本輪 高1・中2，下一輪約 Z 萬 token（US$b）
+回覆「繼續 1」或「全部繼續」；不需要就回「略過」。
+```
+
 
 ## Steps
 

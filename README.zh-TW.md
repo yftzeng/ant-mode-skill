@@ -93,11 +93,11 @@ claude --plugin-dir ./ant-mode-skill
 
 | 路徑 | 內容 |
 |---|---|
-| `hooks/` | SessionStart：`routing.md` + `ant` 的路徑，小於 2 KB；PreToolUse：每次工具呼叫都執行 `ant usage check` |
+| `hooks/` | SessionStart：`routing.md` + `ant` 的路徑，小於 2 KB；PreToolUse：每次工具呼叫都執行 `ant usage check`；Stop：暫停中的審查，`review_stop_hook=on` 才開 |
 | `skills/ant-mode/SKILL.md` | 迴圈、等級、規則，以及每條規則由什麼執行，小於 12.5 KB |
 | `skills/ant-mode/templates/` | 一份功能規格、gauntlet.conf、一份專案 CLAUDE.md |
 | `skills/ant-mode/references/workflow.md` | 迴圈的細節：目錄配置、一個變更從發現到 commit、原因不明的 bug、兩個開關 |
-| `bin/ant`, `libexec/` | init、doctor、spec、change、evidence、gauntlet（lint、suggest）、review（setup、plan、usage）、stale、post-deploy、push-scope、record、usage（report、check、ack、statusline-tap）、claude-batch、brief、verdict（tree、record、check、prune）、nightly（status、set、run、schedule、line）、backlog（show、table、timeline、check、config）、status、metrics |
+| `bin/ant`, `libexec/` | init、doctor、spec、change、evidence、gauntlet（lint、suggest）、review（setup、plan、usage、decide、resume）、stale、post-deploy、push-scope、record、usage（report、check、ack、statusline-tap）、claude-batch、brief、verdict（tree、record、check、prune）、nightly（status、set、run、schedule、line）、backlog（show、table、timeline、check、config）、status、metrics、pending |
 | `.ant/work/`（在你的 repo 中） | 會忽略自己（`ant init` 會寫入它的 `.gitignore`；你的 `.gitignore` 永遠不會被修改）。存放一個變更的 base、核准、略過項目、筆記與 EVIDENCE，以及 kit 寫出的所有紀錄檔（`.ant/work/logs/`，或 `.ant/config` 中的 `logs_dir=`）。功能規格與決策紀錄納入版本控制；`scripts/commit.sh --change <name>` 會把核准、情境、判決與決策附加為 trailer |
 | `specs/features/*.md` | ant-mode 自己的 Gherkin 功能規格；測試以 `# @S-<feature>-NNN` 註解標籤標出它們的情境。0.9.3（含）以前的修訂紀錄寫於 ant-mode 搬到這裡之前，它們所依據的決策紀錄沒有一起搬過來。這個 repo 自己的 `.ant/config` 讓 `ant spec lint` 檢查它們，`ci.sh` 會執行 |
 | `docs/backlog.md` | ant-mode 自己的 backlog，採 `ant backlog` 讀取的通用格式 |
@@ -127,6 +127,7 @@ kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼
 - 形式驗證只在其產物存在處建議：`ant gauntlet suggest` 只在 spec、harness 或相依存在時建議 TLC、Quint、Lean、Dafny、Kani、CBMC、JBMC、CrossHair、Gobra、Bombadil、Schemathesis、Porcupine、Elle。`scripts/modelcheck.sh` 在以 digest 固定的容器（jar 以 sha256 固定）中跑 TLC，分清 PASS、VIOLATION、DEADLOCK、TOO SMALL 與 BROKEN；`ant gauntlet lint` 要求狀態下限與同一 spec 的負向對照，spec 必須寫明其抽象。references/gauntlet.md 新增 Formal verification 一節。
 - UI walk 有了執行器：`scripts/ui-walk.sh` 以 base URL、角色與旅程執行 walk 腳本，保留截圖或影片，並寫入該旅程的 VERIFIED 或 INCONCLUSIVE 行。設定 `ui_paths=` 時，改到使用者可見檔案的變更需要一個引用其目錄的 walk，或一行 NOT VERIFIED（記錄下的豁免，以 walk debt 帶走）。nightly replay 可讀到 `ANT_NIGHTLY_DIR`。
 - `ant metrics`：視窗內的 revert（依 trailer 與主旨）、一週內 commit 的 fixup（估計）與 hotfix；唯讀，從不擋關。
+- 由 repo 自行開啟的審查預算（預設沒有）：`review_budget_tier<N>=`，或隨每 1000 行變更增加的 `review_budget_tier<N>_base=`。`ant review plan --change <名稱>` 在每輪前檢查；超出時，只剩低風險且遞減的問題就停止並記入 backlog，其他情況暫停等操作者決定（`ant evidence` 顯示 PAUSED，commit.sh 擋下綠燈 commit），直到 `ant review decide continue|stop|skip`。`ant pending` 列出等待中的項目；Stop hook 預設關閉（`review_stop_hook=on` 才開），每個決定狀態只問一次。
 - 教訓從第一次更正起就要指名執行它的檢查：`Enforced by: <路徑>` 或 `judgment: <理由>`（`ant record lint`）；`ant record grandfather` 列出規則之前寫的教訓，該清單只減不增。
 
 ## 0.10.0 的變更

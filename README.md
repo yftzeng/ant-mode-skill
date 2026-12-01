@@ -106,11 +106,11 @@ point).
 
 | Path | What |
 |---|---|
-| `hooks/` | SessionStart: `routing.md` + the `ant` path, under 2 KB; PreToolUse: `ant usage check` on every tool call |
+| `hooks/` | SessionStart: `routing.md` + the `ant` path, under 2 KB; PreToolUse: `ant usage check` on every tool call; Stop: parked reviews, off unless `review_stop_hook=on` |
 | `skills/ant-mode/SKILL.md` | the loop, tiers, rules and what enforces each, under 12.5 KB |
 | `skills/ant-mode/templates/` | a feature spec, gauntlet.conf, a project CLAUDE.md |
 | `skills/ant-mode/references/workflow.md` | the loop in detail: layout, one change from find to commit, a bug whose cause is unknown, UI walk outcomes, reusing a verdict, comments, the two switches |
-| `bin/ant`, `libexec/` | init, doctor, spec, change, evidence, gauntlet (lint, suggest), review (setup, plan, usage), stale, post-deploy, push-scope, record, usage (report, check, ack, statusline-tap), claude-batch, brief, verdict (tree, record, check, prune), nightly (status, set, run, schedule, line), backlog (show, table, timeline, check, config), status, metrics |
+| `bin/ant`, `libexec/` | init, doctor, spec, change, evidence, gauntlet (lint, suggest), review (setup, plan, usage, decide, resume), stale, post-deploy, push-scope, record, usage (report, check, ack, statusline-tap), claude-batch, brief, verdict (tree, record, check, prune), nightly (status, set, run, schedule, line), backlog (show, table, timeline, check, config), status, metrics, pending |
 | `.ant/work/` (in your repo) | ignores itself (`ant init` writes its `.gitignore`; yours is never edited). A change's base, approval, skips, notes and EVIDENCE, and every log the kit writes (`.ant/work/logs/`, or `logs_dir=` in `.ant/config`). The feature specs and decisions are versioned; `scripts/commit.sh --change <name>` appends the approval, scenarios, verdict and decisions as trailers |
 | `specs/features/*.md` | ant-mode's own Gherkin feature specs; the tests name their scenarios in `# @S-<feature>-NNN` comment tags. Revisions lines up to 0.9.3 were written before ant-mode moved here; the decision records they relied on were not carried over. Its own `.ant/config` lets `ant spec lint` check them, and `ci.sh` runs it |
 | `docs/backlog.md` | ant-mode's own backlog, in the generic layout `ant backlog` reads |
@@ -141,6 +141,7 @@ every caller the day the plugin is removed.
 - Formal verification only where its artefacts are: `ant gauntlet suggest` offers TLC, Quint, Lean, Dafny, Kani, CBMC, JBMC, CrossHair and Gobra, Bombadil, Schemathesis, Porcupine and Elle each only where its spec, harness or dependency exists. `scripts/modelcheck.sh` runs TLC in a digest-pinned container (sha256-pinned jar) and tells PASS, VIOLATION, DEADLOCK, TOO SMALL and BROKEN apart; `ant gauntlet lint` wants a state floor and a negative control on the same spec, and the spec states its abstraction. references/gauntlet.md has a Formal verification section.
 - UI walks have a runner: `scripts/ui-walk.sh` runs a walk script with the base URL, role and journey, keeps its screenshots or video, and writes the journey's VERIFIED or INCONCLUSIVE line. With `ui_paths=` a change to user-visible files needs a walk that cites its directory, or a NOT VERIFIED line (the recorded waiver, carried as walk debt). Nightly replays see `ANT_NIGHTLY_DIR`.
 - `ant metrics`: reverts (by trailer and by subject), fixups of the week's commits (an estimate) and hotfixes in a window; read-only, never a gate.
+- A review budget a repository opts into (none by default): `review_budget_tier<N>=`, or `review_budget_tier<N>_base=` that grows per 1000 changed lines. `ant review plan --change <name>` checks it before each round; over it, a review with only low findings left and falling stops and adds them to the backlog, any other parks for the operator (`ant evidence` says PAUSED, commit.sh holds the green commit) until `ant review decide continue|stop|skip`. `ant pending` lists what waits; a Stop hook, off unless `review_stop_hook=on`, asks once per decision state.
 - A lesson names the check that enforces it from the first correction: `Enforced by: <path>` or `judgment: <why>` (`ant record lint`); `ant record grandfather` lists the lessons written before the rule, and that list only shrinks.
 
 ## Changes in 0.10.0

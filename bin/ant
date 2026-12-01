@@ -14,6 +14,9 @@
 #   ant setup --author <model> | --show | --set <key>=<value>   the settings a person decides, one question each
 #   ant review setup|plan --author <model>  which models review each tier | who to spawn for one change
 #   ant review usage <model> --codex-json <f>|--tokens <n>   one reviewer's usage line for review.md
+#   ant review plan ... --change <name> | decide <name> continue|stop|skip --by "<words>" | resume <name>
+#                                           where a review budget is set: check it before a round, the operator's answer
+#   ant pending                             reviews parked over their budget, and what a stop added to the backlog
 #   ant stale <fix-string> [--deployed <sha>]   fixed? deployed?
 #   ant post-deploy [--expect <sha>]        the deployed commit is the one shipped, and post_deploy passes
 #   ant push-scope [<upstream>]             commits ahead that no green gate cleared
@@ -30,7 +33,8 @@
 #   ant metrics [--days N] [--fixup-days N] [--branch <ref>]   reverts, fixups and hotfixes in a window (read-only, never a gate)
 #   ant status [--since <hours>]            claims, detached jobs, the queue, the deploy stage: one fact a line (in a repo you trusted)
 #
-# Needs bash 3.2+, git and POSIX tools; ant usage and ant backlog also need python3.
+# Needs bash 3.2+, git and POSIX tools; ant usage, ant backlog, ant pending and a
+# review budget (where one is set) also need python3.
 set -uo pipefail
 ANT_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export ANT_HOME
@@ -39,7 +43,7 @@ usage() { sed -n '/^#   ant /p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; 
 
 cmd="${1:-}"
 case "$cmd" in
-  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|upstream|usage|claude-batch|brief|verdict|nightly|backlog|status|metrics)
+  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|upstream|usage|claude-batch|brief|verdict|nightly|backlog|status|metrics|pending)
     shift
     exec bash "$ANT_HOME/libexec/ant-$cmd.sh" "$@" ;;
   approval|evidence-mode)
