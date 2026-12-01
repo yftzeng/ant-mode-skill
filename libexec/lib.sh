@@ -25,6 +25,10 @@ conf() {
 # is the repository's own file. A linked worktree is trusted when its main
 # checkout is listed and that checkout's own git lists the worktree: its .git
 # file alone can name any repository's admin entry.
+# Threat boundary (git's): what a clone delivers -- committed files and links,
+# .ant/config, committed paths and keys -- is in scope. A .git directory the
+# user unpacked or copied from elsewhere is not: git runs its config for any
+# repository the user owns, and ant defends no further than git does there.
 # A directory's real path, or nothing: a path holding a newline is refused
 # (it would read as two names wherever it is compared, and $(...) drops a
 # trailing one).
