@@ -454,6 +454,10 @@ check "stale: a deployed_sha_cmd's output is printed with no control character" 
 # No history is "not found", and a shallow clone cannot say "not fixed" (review B r9).
 mkdir -p "$T/empty" && (cd "$T/empty" && git init -q .)
 check "stale: a repository with no commits: not found in history (exit 1)" '(cd "$T/empty" && "$ANT" stale ANYTHING) > "$T/t16" 2>&1; [ $? -eq 1 ] && grep -q "not found in history" "$T/t16"'
+mkdir -p "$T/unborn" && (cd "$T/unborn" && git init -q . && git config user.email t@example.invalid && git config user.name t &&
+  echo UNBORN_FIX > a && git add a && git commit -qm fix && git symbolic-ref HEAD refs/heads/missing)
+check "stale: HEAD on no commit while history sits on other refs is unknown (exit 4), never \"not fixed\" (review B r10)" \
+  '(cd "$T/unborn" && "$ANT" stale UNBORN_FIX) > "$T/t18" 2>&1; [ $? -eq 4 ] && grep -q "unknown" "$T/t18"'
 mkdir -p "$T/gone" && (cd "$T/gone" && git init -q . && git config user.email t@example.invalid && git config user.name t &&
   echo GONE_STRING > a && git add a && git commit -qm add && echo other > a && git commit -qam drop && echo more >> a && git commit -qam more)
 git clone -q --depth 1 "file://$T/gone" "$T/gone-shallow" 2>/dev/null

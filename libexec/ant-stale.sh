@@ -30,15 +30,23 @@ trusted=""; repo_trusted && trusted=1
 # (review B r8). In yours, a partial clone fetches what the search needs.
 [ -n "$trusted" ] || export GIT_NO_LAZY_FETCH=1
 if ! git rev-parse -q --verify HEAD > /dev/null 2>&1; then
-  echo "ant stale: not found in history -- not fixed (the repository has no commits)"
-  exit 1
+  # No commit anywhere is no history; HEAD on no commit while other refs hold
+  # history (an orphan branch, a remote HEAD naming a missing branch) is not
+  # searchable from HEAD: unknown, never "not fixed" (review B r10).
+  if [ -z "$(git for-each-ref --count=1 --format='%(refname)' 2>/dev/null)" ]; then
+    echo "ant stale: not found in history -- not fixed (the repository has no commits)"
+    exit 1
+  fi
+  echo "ant stale: HEAD names no commit while other refs hold history -- whether it is fixed is unknown (check out the branch first)"
+  exit 4
 fi
-# No textconv, no signature check, no order file, no mailmap: the search runs
+# No textconv, no signature check, no order file, no mailmap (--no-use-mailmap:
+# the spelling git has had since 1.8.2): the search runs
 # no program and reads no file a config names -- a gpg.program, a FIFO or
 # /dev/zero as diff.orderFile or mailmap.file (review B r7, r8, r9). git's own
 # status is read: a search git could not finish (a partial clone that may not
 # fetch, missing objects) is no answer, never "not fixed".
-found="$(git log --no-textconv --no-show-signature --no-mailmap -O/dev/null -S"$needle" --reverse --format=%H 2>/dev/null)"; src=$?
+found="$(git log --no-textconv --no-show-signature --no-use-mailmap -O/dev/null -S"$needle" --reverse --format=%H 2>/dev/null)"; src=$?
 fix="${found%%$'\n'*}"
 if [ "$src" -ne 0 ]; then
   note=""; [ -n "$trusted" ] || note="; in a repository not trusted git fetches nothing, so a partial clone cannot be searched"
@@ -48,14 +56,15 @@ fi
 if [ -z "$fix" ]; then
   # A shallow clone lacks the history before its cut: absent is unknown there.
   if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then
-    echo "ant stale: not found in this shallow clone's history -- whether it is fixed is unknown (the history before the cut is not here: git fetch --unshallow)"
+    hint=""; [ -z "$trusted" ] || hint=": git fetch --unshallow"
+    echo "ant stale: not found in this shallow clone's history -- whether it is fixed is unknown (the history before the cut is not here$hint)"
     exit 4
   fi
   echo "ant stale: not found in history -- not fixed (or fixed in other words: try another string)"
   exit 1
 fi
 # The subject is the repository's text: capped, through the filter ant status uses.
-echo "  fix: $(git log -1 --no-show-signature --no-mailmap --format='%h %cs %s' "$fix" | head -c 300 | strip_unsafe)"
+echo "  fix: $(git log -1 --no-show-signature --no-use-mailmap --format='%h %cs %s' "$fix" | head -c 300 | strip_unsafe)"
 
 why="no --deployed, no deployed_sha_cmd"
 if [ -z "$deployed" ]; then

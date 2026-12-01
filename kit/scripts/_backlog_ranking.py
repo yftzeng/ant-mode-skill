@@ -688,16 +688,30 @@ def _untracked(c: Config) -> str:
     return f"git could not say whether git tracks it (rc {t.returncode})"
 
 
+#: The backlog is read whole, so bounded as .ant/config is: a tarball's sparse
+#: file of any apparent size is refused, never allocated (review B r10).
+_BACKLOG_MAX = 8 << 20
+
+
+def _too_big(c: Config) -> bool:
+    try:
+        return c.backlog_file().stat().st_size > _BACKLOG_MAX
+    except OSError:
+        return False
+
+
 def _read(c: Config) -> tuple[str | None, str]:
     f = c.backlog_file()
     # A regular file only: a FIFO at the path (a tarball's) is no backlog, and
     # is never waited on (review B r9).
-    if not f.is_file() or _outside(c) or _untracked(c):
+    if not f.is_file() or _too_big(c) or _outside(c) or _untracked(c):
         return None, str(f)
     try:
-        return f.read_text(encoding="utf-8"), str(f)
+        with f.open(encoding="utf-8") as fh:
+            text = fh.read(_BACKLOG_MAX + 1)
     except OSError:
         return None, str(f)
+    return (None if len(text) > _BACKLOG_MAX else text), str(f)
 
 
 def _missing(c: Config, name: str, verb: str) -> int:
@@ -717,6 +731,10 @@ def _missing(c: Config, name: str, verb: str) -> int:
     if why:
         print(f"  ✗ backlog={c.path}: {why}: not read")
         print(f"{name}: FAILED (backlog={c.path} not read)")
+        return 1
+    if _too_big(c):
+        print(f"  ✗ backlog={c.path} is over {_BACKLOG_MAX >> 20} MiB: not read")
+        print(f"{name}: FAILED (backlog={c.path} over {_BACKLOG_MAX >> 20} MiB)")
         return 1
     if "backlog" in c.set_keys:
         print(f"  ✗ backlog={c.path} is set and there is no such file -- moved, or renamed?")

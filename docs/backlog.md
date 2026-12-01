@@ -2,7 +2,7 @@
 
 Not done yet. An entry is a shape seen once, not a fact: check it is still true before working on it, and delete it in the change that lands it. Ranked with `ant backlog` (`skills/ant-mode/references/backlog.md`); this file uses the generic layout, so no `backlog*` key is set.
 
-Open items: 53 -- `P0` 0 / `P1` 0 / `P2` 10 / `P3` 43 / `P4` 0
+Open items: 55 -- `P0` 0 / `P1` 0 / `P2` 10 / `P3` 45 / `P4` 0
 
 ## Evidence: the base and the tier floor
 
@@ -48,6 +48,8 @@ Open items: 53 -- `P0` 0 / `P1` 0 / `P2` 10 / `P3` 43 / `P4` 0
 - `P3` **link targets looked up in an untrusted clone** -- the counter resolves a committed link at the default backlog path (and `find_root()` stats paths) even with `--no-config`; where an automounter serves a path such as `/net` (macOS by default), that lookup can contact a host the clone names. Refuse a link at the default path with `lstat` before resolving it.
 - `P3` **ant stale's search cost** -- in a trusted partial clone the search starts one fetch per missing blob and downloads every historical blob it needs, with no bound, on "what next"; and git's pickaxe holds a whole blob in memory (about 1000 times its packed size), in any repository. Bound the search (a time and memory limit), or search only the paths the entry names.
 - `P3` **the citation module's import-time config** -- a lint that first imports `_backlog_dangling_shas` during an in-process `main(["--no-config", ...])` keeps the defaults it loaded then for the rest of the process. Load the module's config lazily.
+- `P3` **the fix commit a shallow clone names** -- ant stale names the shallow cut itself as the fix for a string older than the cut, so its date is wrong and a deployed release branch that holds the real fix can read "NOT deployed" (exit 3). Answer unknown when the commit found is a shallow boundary.
+- `P3` **the standalone citation script and a FIFO** -- `_backlog_dangling_shas.py` run by itself still opens a FIFO at the backlog path and waits; `ant backlog` does not. Share the counter's `_read`.
 - `P3` **ant post-deploy is not trust-gated** -- `ant stale`, `ant backlog` and `ant status` read a repository's `.ant/config` and run its commands only where the user's global git config trusts it (`ant.trustedRepo`); `ant post-deploy` still runs `deployed_sha_cmd=` and `post_deploy=` in any repository, when asked by name after a deploy (as `gate=` runs on commit). Gate it the same way if a skill ever runs it on a casual phrase.
 - `P3` **the kit's python imports through the repo's scripts/** -- the vendored counter finds its sibling and the standard library through `scripts/`, so a package directory, an extension module or a file named like a standard module there runs instead of the checked source while `ant doctor` reports the kit files equal. Load the sibling by its path and drop the script directory from the import path first.
 - `P3` **two premises for one citation check** -- a backlog whose only backticked hex runs are not commits passes `check` but fails the standalone `_backlog_dangling_shas.py`, and the standalone script reads a `backlog=` the counter refuses (outside the repo, or not tracked by git; it prints only counts and commit ids git resolves). Share one premise function and the counter's guard.

@@ -487,6 +487,12 @@ rm "$UB/docs/backlog.md"; mkfifo "$UB/docs/backlog.md"
 (cd "$UB" && timeout 20 "$ANT" backlog check) > "$T/u13" 2>&1; rc=$?
 check "an untrusted clone whose default backlog is a FIFO: check does not wait on it" '[ $rc -ne 124 ] && grep -q "SKIPPED\|not read\|no backlog" "$T/u13"'
 rm "$UB/docs/backlog.md"; (cd "$UB" && git checkout -q -- docs/backlog.md)
+# A sparse backlog (a tarball's: tiny on disk, huge to read) is refused by its
+# size, never read whole (review B r10). Memory capped.
+truncate -s 512M "$UB/docs/backlog.md"
+(cd "$UB" && ulimit -v 700000 && timeout 30 "$ANT" backlog check) > "$T/u14" 2>&1; rc=$?
+check "an untrusted clone whose backlog is a sparse 512 MiB file: refused by its size, not read" '[ $rc -eq 1 ] && grep -q "over 8 MiB" "$T/u14"'
+rm "$UB/docs/backlog.md"; (cd "$UB" && git checkout -q -- docs/backlog.md)
 # Each piece on its own (review B r8): run as ant backlog runs it, with
 # --no-config, the counter and the module it imports open no .ant/config at
 # all (an audit hook sees every open) ...
