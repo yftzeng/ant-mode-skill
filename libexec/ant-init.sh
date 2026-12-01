@@ -120,16 +120,24 @@ fi
 if repo_write_ok .ant/kit-version; then cp "$ANT_HOME/VERSION" .ant/kit-version; else notw .ant/kit-version; fi
 # S-lessons-007: the lessons written before a lesson had to name its check,
 # listed once; the list only shrinks.
+# A clone's config names both files: grandfather reads lessons= through
+# repo_file and writes the list only where repo_write_ok holds (review E r2,
+# OE2-H1: lessons_unenforced= through a committed link made a file of the
+# user's); a list it does not write is a problem named here.
 unenf="$(conf lessons_unenforced)"; unenf="${unenf:-.ant/lessons-unenforced}"
 if [ ! -e "$unenf" ] && ! git show "HEAD:$unenf" >/dev/null 2>&1; then
-  bash "$ANT_HOME/libexec/ant-record.sh" grandfather >/dev/null && echo "  + $unenf -- the lessons that name no check yet; the list only shrinks"
+  if gf_out="$(bash "$ANT_HOME/libexec/ant-record.sh" grandfather 2>&1)"; then
+    echo "  + $(strip_unsafe <<<"$unenf") -- the lessons that name no check yet; the list only shrinks"
+  else
+    echo "  ✗ $(tail -1 <<<"$gf_out" | strip_unsafe)"; problems=$((problems + 1))
+  fi
 fi
 
 # .ant/work/ holds a change's working files and, by default, every log the
 # kit writes. It ignores itself, the way .pytest_cache does: the repo's own
 # .gitignore is never edited, and a repo's own logs/ is never hidden.
-mkdir -p .ant/work
-if [ "$(repo_file .ant/work/.gitignore 64)" != "*" ]; then
+if ! repo_mkdir .ant/work; then notw .ant/work
+elif [ "$(repo_file .ant/work/.gitignore 64)" != "*" ]; then
   if repo_write_ok .ant/work/.gitignore; then echo '*' > .ant/work/.gitignore; echo "  + .ant/work/ ignores itself"; else notw .ant/work/.gitignore; fi
 fi
 

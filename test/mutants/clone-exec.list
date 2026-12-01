@@ -104,8 +104,8 @@
 -   [ ! -L "$f" ] || return 1
 +   :
 @@ libexec/ant-hotfix.sh
--     [ "$lrc" -ne 2 ] && ledger_writable || die "$(notread) -- nothing recorded"
-+     true || die "$(notread) -- nothing recorded"
+-       && ledger_writable || die "$(notread) -- nothing recorded"
++       && true || die "$(notread) -- nothing recorded"
 @@ libexec/ant-hotfix.sh
 -     lt="$(hotfix_ledger)" || lrc=$?
 +     lt="$(cat "$L")" || lrc=$?
@@ -169,3 +169,43 @@
 @@ libexec/ant-stale.sh
 - trusted=""; if repo_trusted; then conf_guard; trusted=1; fi
 + trusted=""; if repo_trusted; then trusted=1; fi
+
+# Review E r2 Part B (S-antchup-010, S-antchup-012; OE2-H1, OE2-M3, OE2-L1, SE2-M3 m1/m2): what ant init writes, and
+# the grandfather it runs, lands inside the checkout and makes no directory out of it; the kit's installer never reads
+# or writes the hook through a link or when it is not a regular file; repo_write_ok's directory half and
+# ledger_writable's directory and trust check are tested.
+@@ libexec/lib.sh
+-   case "$d/" in "$REPO_TOP"/*) return 0 ;; esac
++   return 0
+-     d="$(real_dir "$d")" && in_top "$d" || return 1
++     :
+@@ libexec/ant-hotfix.sh
+-   case "$d/" in "$REPO_TOP"/*) ;; *) repo_trusted || return 1 ;; esac
++   :
+-     [ "$lrc" -ne 2 ] && { [ -d "${L%/*}" ] || repo_mkdir "${L%/*}" || { repo_trusted && mkdir -p "${L%/*}"; }; } \
++     [ "$lrc" -ne 2 ] && { mkdir -p "${L%/*}"; } \
+-     [ "$lrc" -ne 2 ] && { [ -d "${L%/*}" ] || repo_mkdir "${L%/*}" || { repo_trusted && mkdir -p "${L%/*}"; }; } \
++     [ "$lrc" -ne 2 ] && { [ -d "${L%/*}" ] || repo_mkdir "${L%/*}" || { mkdir -p "${L%/*}"; }; } \
+@@ libexec/ant-init.sh
+- if ! repo_mkdir .ant/work; then notw .ant/work
++ if ! mkdir -p .ant/work; then notw .ant/work
+-     echo "  ✗ $(tail -1 <<<"$gf_out" | strip_unsafe)"; problems=$((problems + 1))
++     :
+@@ libexec/ant-record.sh
+-       grc=0; repo_file "${!v}" > "$w/in-$v" || grc=$?
++       grc=0; cat "${!v}" > "$w/in-$v" 2>/dev/null || grc=1
+-       [ "$grc" -ne 2 ] || { rm -rf "$w"; echo
++       true || { rm -rf "$w"; echo
+-     repo_mkdir "$(dirname "$unenf")" && repo_write_ok "$unenf" \
++     mkdir -p "$(dirname "$unenf")" && repo_write_ok "$unenf" \
+-     repo_mkdir "$(dirname "$unenf")" && repo_write_ok "$unenf" \
++     repo_mkdir "$(dirname "$unenf")" && true \
+@@ kit/scripts/install-hook.sh
+- if [ -L "$hook" ] || { [ -e "$hook" ] && [ ! -f "$hook" ]; }; then
++ if { [ -e "$hook" ] && [ ! -f "$hook" ]; }; then
+- if [ -L "$hook" ] || { [ -e "$hook" ] && [ ! -f "$hook" ]; }; then
++ if [ -L "$hook" ]; then
+-       *) echo "install-hook: FAIL ($dir is not a directory inside this work tree (a link out of it?) -- nothing written)"; exit 2 ;;
++       *) ;;
+-     case "/$hp/" in */../*) echo "install-hook: FAIL (core.hooksPath $hp leaves the work tree -- nothing written)"; exit 2 ;; esac
++     :

@@ -372,6 +372,29 @@ repo_write_ok() {  # <path> -> rc 0 a write lands in this checkout
   case "$d/" in "$REPO_TOP"/*) return 0 ;; esac
   return 1
 }
+# The directory such a write goes into, made one part at a time, each only
+# once the directory it goes in resolves inside this checkout: never through
+# a committed link out of it, never above it by "..". `mkdir -p` before the
+# checks made empty directories in a link's target -- lessons_unenforced=, the
+# hotfix ledger's, .ant/work (review E r2, OE2-L1). Whether a write then lands
+# inside the checkout is still repo_write_ok's call: a directory that was
+# there already may be a link out of it.
+in_top() { [ -n "$REPO_TOP" ] && case "$1/" in "$REPO_TOP"/*) true ;; *) false ;; esac; }
+repo_mkdir() {  # <dir> -> rc 0 a directory, any part of it made inside this checkout
+  local rest="$1" q="" c d
+  [ -n "$rest" ] || return 1
+  case "$rest" in /*) q=/ ;; esac
+  while [ -n "$rest" ]; do
+    c="${rest%%/*}"
+    if [ "$c" = "$rest" ]; then rest=""; else rest="${rest#*/}"; fi
+    [ -n "$c" ] || continue
+    q="${q:+${q%/}/}$c"
+    [ -d "$q" ] && continue
+    case "$q" in */*) d="${q%/*}"; d="${d:-/}" ;; *) d=. ;; esac
+    d="$(real_dir "$d")" && in_top "$d" || return 1
+    mkdir -- "$q" 2>/dev/null || return 1  # there and no directory (a file, a dangling link): refused
+  done
+}
 # A file under logs_dir: inside this checkout, or -- in a repository the user
 # trusted -- wherever its logs_dir= puts it (the user's config then).
 logs_file() {  # <name> [<max bytes>]

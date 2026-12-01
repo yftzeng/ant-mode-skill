@@ -354,6 +354,90 @@ check "during a run: the tier floor of a config not read is rc 2, and conf stops
   'grep -q "^! .ant/config not read" <<<"$nout" && grep -q "^floor-rc=2" <<<"$nout" && grep -q "$nmsg" <<<"$nout" && ! grep -q "^after" <<<"$nout" || { echo "$nout"; false; }'
 rm -f .ant/config; cp "$T/config.keep6" .ant/config; rm -rf cfgdir
 
+# @S-antchup-012
+# @N-antchup-005
+# What ant init writes, and the ant record grandfather it runs, lands inside
+# the checkout, and no directory is made for it out of the checkout (review E
+# r2, OE2-H1 / OE2-L1): lessons_unenforced= through a committed link made a
+# file of the user's; lessons= is read through repo_file.
+VIC="$OUT/victim"; mkdir -p "$VIC/xdg"; printf '## L-1 a note of the user'"'"'s\nUN-SECRET\n' > "$VIC/notes.md"
+ln -s "$VIC/xdg" xdg; ln -s "$VIC/notes.md" lnotes
+cp .ant/config "$T/config.keep7"; : > "$T/gf-all"
+gfi() { { printf '%s\n' "$@"; cat "$T/config.keep7"; } > .ant/config; "$ANT" init > "$T/gf" 2>&1; cat "$T/gf" >> "$T/gf-all"; }
+gfi lessons_unenforced=xdg/config
+gfi "lessons_unenforced=$VIC/abs/unenf"
+gfi lessons_unenforced=../up/unenf
+gfi lessons_unenforced=nd/../../dd/unenf
+check "init: a lessons_unenforced= through a committed link, absolute, or up by .. is not written, and no directory is made for it out of the repository" \
+  '[ -z "$(ls -A "$VIC/xdg")" ] && [ ! -e "$VIC/abs" ] && [ ! -e "$T/up" ] && [ ! -e "$T/dd" ] && [ "$(grep -c "✗ ant record grandfather: .* is a link, not a regular file, or outside this repository -- not written" "$T/gf-all")" = 4 ] || { cat "$T/gf-all"; ls -A "$VIC" "$VIC/xdg" "$T"; false; }'
+gfi lessons_unenforced=.ant/gf/unenf lessons=lnotes
+check "init: a lessons= through a link is not read -- no list is written from it, the file is named" \
+  '[ ! -e .ant/gf ] && grep -q "✗ ant record grandfather: lnotes not read: a link" "$T/gf" && tail -1 "$T/gf" | grep -q "^ant init: FAILED" || { cat "$T/gf"; false; }'
+gfi lessons_unenforced=.ant/gf/unenf
+check "control: a lessons_unenforced= in a new directory of the repository is made and written" \
+  'grep -q "^# Lessons written before" .ant/gf/unenf && grep -q "+ .ant/gf/unenf -- the lessons that name no check yet" "$T/gf" || { cat "$T/gf"; false; }'
+rm -rf .ant/gf nd xdg lnotes; cp "$T/config.keep7" .ant/config
+
+# A committed .ant that links out of the repository: only the link half of
+# repo_write_ok was tested (review E r2, SE2-M3 m1), and init made .ant/work in
+# the link's target (SE2-L2).
+mv .ant "$T/ant.keep"; mkdir -p "$OUT/a4"; ln -s "$OUT/a4" .ant
+"$ANT" init > "$T/a4-i" 2>&1
+rm -f .ant; mv "$T/ant.keep" .ant
+check "init, .ant a committed link out of the repository: nothing is written or made there, each path named" \
+  '[ -z "$(ls -A "$OUT/a4")" ] && grep -q "✗ .ant/config is a link, not a regular file, or outside this repository -- not written" "$T/a4-i" && grep -q "✗ .ant/work is a link, not a regular file, or outside this repository -- not written" "$T/a4-i" || { cat "$T/a4-i"; ls -A "$OUT/a4"; false; }'
+
+# ant hotfix start makes the ledger's directory only where the ledger may be
+# written (review E r2, SE2-L1 / OE2-L1), and an absent ledger in a directory
+# out of an untrusted repository is not created (SE2-M3 m2: ledger_writable's
+# directory and trust check).
+mv .ant/work "$T/work.keep"; mkdir -p "$OUT/w"; ln -s "$OUT/w" .ant/work
+"$ANT" hotfix start "outage" > "$T/hw1" 2>&1; hw1=$?
+hwmade=0; [ -e "$OUT/w/logs" ] && hwmade=1
+mkdir -p "$OUT/w/logs"
+"$ANT" hotfix start "outage" > "$T/hw2" 2>&1; hw2=$?
+hwlist="$(ls -A "$OUT/w/logs")"
+rm -rf "$OUT/w/logs"; trust "$C2"
+"$ANT" hotfix start "outage" > "$T/hw3" 2>&1; hw3=$?
+untrust
+check "ant hotfix start, .ant/work a committed link out of an untrusted repository: no directory made there, no ledger written there" \
+  '[ "$hw1" -ne 0 ] && [ "$hwmade" = 0 ] && [ "$hw2" -ne 0 ] && [ -z "$hwlist" ] && grep -q "nothing recorded" "$T/hw1" && grep -q "nothing recorded" "$T/hw2" || { cat "$T/hw1" "$T/hw2"; echo "made=$hwmade list=$hwlist"; false; }'
+check "control: in a trusted repository that directory is the user's own -- made, and the ledger written" \
+  '[ "$hw3" -eq 0 ] && grep -q "$(printf "\toutage\t\topen")\$" "$OUT/w/logs/hotfix.tsv" || { cat "$T/hw3"; false; }'
+rm -f .ant/work; mv "$T/work.keep" .ant/work; rm -rf "$OUT/w"
+
+# @S-antchup-010
+# A relative core.hooksPath (the user's own global setting) is a directory the
+# clone commits (review E r2, OE2-M3): the hook there is never read or written
+# through a link, nor read when it is not a regular file, so a FIFO never
+# blocks ant init; and the directory resolves inside the work tree before
+# anything is made in it.
+git config --global core.hooksPath .githooks
+mkdir -p .githooks; mkfifo "$T/hfifo"; ln -s "$T/hfifo" .githooks/pre-commit
+timeout 20 "$ANT" init > "$T/hp1" 2>&1; hp1=$?
+rm -f .githooks/pre-commit; mkfifo .githooks/pre-commit
+timeout 20 "$ANT" init > "$T/hp2" 2>&1; hp2=$?
+hpmsg='✗ the hook was not installed: install-hook: FAIL (.githooks/pre-commit is a link or not a regular file -- not read, nothing written'
+check "init: a hooks-path pre-commit that is a link to a FIFO, or a FIFO, never blocks it: named, not read" \
+  '[ "$hp1" -ne 124 ] && [ "$hp2" -ne 124 ] && grep -qF "$hpmsg" "$T/hp1" && grep -qF "$hpmsg" "$T/hp2" || { cat "$T/hp1" "$T/hp2"; false; }'
+rm -f .githooks/pre-commit
+printf '#!/bin/sh\n# ant-mode:install-hook\n# HK-KEEP\n' > "$OUT/user-hook"; cp "$OUT/user-hook" "$T/user-hook.keep"
+ln -s "$OUT/user-hook" .githooks/pre-commit
+"$ANT" init > "$T/hp3" 2>&1
+check "init: a hooks-path pre-commit linked to a file of the user's -- even one with the kit's mark -- is never written through" \
+  'cmp -s "$OUT/user-hook" "$T/user-hook.keep" && grep -qF "$hpmsg" "$T/hp3" || { cat "$T/hp3"; false; }'
+rm -rf .githooks; mkdir -p "$OUT/hk"; ln -s "$OUT/hk" .githooks
+"$ANT" init > "$T/hp4" 2>&1
+rm -f .githooks; git config --global core.hooksPath 'hk-new/../../hk-up'
+"$ANT" init > "$T/hp5" 2>&1
+check "init: a relative hooks directory that links out of the work tree, or leaves it by .., gets nothing made or written" \
+  '[ -z "$(ls -A "$OUT/hk")" ] && [ ! -e "$T/hk-up" ] && [ ! -e hk-new ] && grep -q "the hook was not installed: install-hook: FAIL (.githooks is not a directory inside this work tree" "$T/hp4" && grep -q "the hook was not installed: install-hook: FAIL (core.hooksPath hk-new/../../hk-up leaves the work tree" "$T/hp5" || { cat "$T/hp4" "$T/hp5"; ls -A "$OUT/hk" "$T"; false; }'
+rm -rf hk-new "$T/hk-up"; git config --global core.hooksPath .githooks
+"$ANT" init > "$T/hp6" 2>&1
+check "control: a relative hooks directory inside the work tree gets the kit's hook" \
+  'cmp -s .githooks/pre-commit "$KIT/pre-commit.hook" && [ -x .githooks/pre-commit ] || { cat "$T/hp6"; false; }'
+rm -rf .githooks; git config --global --unset core.hooksPath
+
 # repo_file itself, in a shell without pipefail (the hooks run without it):
 # a file it cannot read is "not read", never an empty one.
 : > .ant/work/unreadable && chmod 000 .ant/work/unreadable

@@ -36,9 +36,12 @@ case "$cmd" in
     if [ "${1:-}" = "--skipped" ]; then skipped="${2:-}"; fi
     case "$reason$skipped" in *$'\t'*|*$'\n'*) die "the reason and --skipped are one line without tabs" ;; esac
     sha="$(git rev-parse HEAD)" || die "no HEAD"
-    mkdir -p "$(dirname "$L")"
     lrc=0; hotfix_ledger > /dev/null || lrc=$?
-    [ "$lrc" -ne 2 ] && ledger_writable || die "$(notread) -- nothing recorded"
+    # Its directory is made only where the ledger may be written: inside the
+    # checkout (repo_mkdir), or anywhere in a repository the user trusted --
+    # never first, through a committed link (review E r2, OE2-L1).
+    [ "$lrc" -ne 2 ] && { [ -d "${L%/*}" ] || repo_mkdir "${L%/*}" || { repo_trusted && mkdir -p "${L%/*}"; }; } \
+      && ledger_writable || die "$(notread) -- nothing recorded"
     printf '%s\t%s\t%s\t%s\topen\n' "$sha" "$(now)" "$reason" "$skipped" >> "$L"
     echo "ant hotfix: ${sha:0:7} open"
     ;;

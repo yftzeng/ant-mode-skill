@@ -270,10 +270,21 @@ case "${1:-} ${2:-}" in
     fi
     ;;
   "grandfather "*)
-    # S-lessons-007
+    # S-lessons-007. ant init runs this in a clone, whose config names both
+    # files (S-antchup-012, review E r2 OE2-H1): the lessons are read through
+    # repo_file, and the list is written -- its directory made -- only where
+    # repo_write_ok holds; never through a link, never out of the checkout.
     if [ -e "$unenf" ]; then echo "ant record grandfather: refused -- $unenf exists; the list only shrinks"; exit 1; fi
-    w="$(mktemp -d)"; all_sections "$w"
-    mkdir -p "$(dirname "$unenf")"
+    w="$(mktemp -d)"
+    for v in lessons archive; do
+      [ -n "${!v}" ] || continue
+      grc=0; repo_file "${!v}" > "$w/in-$v" || grc=$?
+      [ "$grc" -ne 2 ] || { rm -rf "$w"; echo "ant record grandfather: ${!v} $REPO_FILE_NOTREAD -- $unenf not written"; exit 1; }
+      printf -v "$v" '%s' "$w/in-$v"
+    done
+    all_sections "$w"
+    repo_mkdir "$(dirname "$unenf")" && repo_write_ok "$unenf" \
+      || { rm -rf "$w"; echo "ant record grandfather: $unenf is a link, not a regular file, or outside this repository -- not written"; exit 1; }
     { echo "# Lessons written before a lesson had to name its check (ant record grandfather, $today)."
       echo "# One id per line. The list only shrinks: ant record lint fails an id added here."
       for f in "$w"/all/L-*; do [ -f "$f" ] || continue; [ -z "$(enforce_problem "$f")" ] || echo "${f##*/}"; done | sort -t- -k2,2n
