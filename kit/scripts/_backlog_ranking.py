@@ -644,10 +644,6 @@ def time_blocked(text: str, today: date, cfg: Config | None = None) -> list[tupl
 os.environ["GIT_NO_LAZY_FETCH"] = "1"
 
 
-def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)
-
-
 def _tally(c: Config, cnt: dict[str, int]) -> str:
     return " / ".join(f"{p} {cnt[p]}" for p in c.priorities)
 
@@ -852,53 +848,71 @@ def cmd_check(c: Config, name: str, deployed: str) -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import _backlog_dangling_shas as D  # noqa: E402  (the sibling kit file)
     toks = D.cited_tokens(text)
-    head = _git(root, "rev-parse", "-q", "--verify", "HEAD^{commit}")
-    shallow = _git(root, "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
     is_anc = D.git_is_ancestor(root)
-    # One git process resolves every id and one walk answers reachability: a
-    # process per id let a committed backlog hold check for minutes (review B r11).
-    ids = D.git_commits(root, toks) if toks and head.returncode == 0 and not shallow else {}
+    # Every git call from here on shares one deadline; one that fails, is cut
+    # short or runs past it leaves what it was asked unreadable -- FAILED,
+    # never "none" (review B r13).
+    D.start_scan()
     if not toks:
         print("  - the backlog cites no commit (`<7-40 hex>`): nothing to check")
-    elif head.returncode != 0 or shallow:
-        # The premise: git can resolve commits here. Without it every cited
-        # commit reads as "not a commit" and none is reported -- the words of
-        # a clean result over a scan that never looked.
-        why = "a shallow clone" if shallow else "git cannot resolve HEAD here"
-        print(f"  ✗ {why}: a cited commit would read as not a commit, and a dangling one would go unseen")
-        failed.append("citations unreadable")
     else:
-        reach = D.git_reach(root, list(ids), ["HEAD"])
-        bad = D.dangling(toks, lambda t: t in ids, lambda t: t in reach)
-        if len(bad) > c.baseline:
-            print(f"  ✗ {len(bad)} cited commit(s) HEAD cannot reach (baseline {c.baseline}): "
-                  "a staleness check on them answers \"not in\", which reads like \"not fixed\"")
-            for t in bad:
-                print(f"      {t}")
-            print("    point them at the commit that replaced them (git patch-id), or raise "
-                  "backlog_dangling_baseline= and say which and why")
-            failed.append(f"{len(bad)} dangling citation(s)")
-        else:
-            print(f"  ✓ {len(bad)} dangling of {len(toks)} candidate(s) (baseline {c.baseline})")
-            if bad:
-                print("      " + " ".join(bad))
+        try:
+            head_ok, shallow = D.head_state(root)
+            if not head_ok or shallow:
+                # The premise: git can resolve commits here. Without it every cited
+                # commit reads as "not a commit" and none is reported -- the words of
+                # a clean result over a scan that never looked.
+                why = "a shallow clone" if shallow else "git cannot resolve HEAD here"
+                print(f"  ✗ {why}: a cited commit would read as not a commit, and a dangling one would go unseen")
+                failed.append("citations unreadable")
+            else:
+                # A few git processes resolve every id and one walk answers reachability:
+                # a process per id let a committed backlog hold check for minutes (review B r11).
+                ids = D.git_commits(root, toks)
+                reach = D.git_reach(root, list(ids), ["HEAD"])
+                bad = D.dangling(toks, lambda t: t in ids, lambda t: t in reach)
+                if len(bad) > c.baseline:
+                    print(f"  ✗ {len(bad)} cited commit(s) HEAD cannot reach (baseline {c.baseline}): "
+                          "a staleness check on them answers \"not in\", which reads like \"not fixed\"")
+                    for t in bad:
+                        print(f"      {t}")
+                    print("    point them at the commit that replaced them (git patch-id), or raise "
+                          "backlog_dangling_baseline= and say which and why")
+                    failed.append(f"{len(bad)} dangling citation(s)")
+                else:
+                    print(f"  ✓ {len(bad)} dangling of {len(toks)} candidate(s) (baseline {c.baseline})")
+                    if bad:
+                        print("      " + " ".join(bad))
+        except D.Unreadable as e:
+            print(f"  ✗ the citations cannot be read: {e} -- a cited commit would read as none, "
+                  "and a dangling one would go unseen")
+            failed.append(f"citations unreadable: {e}")
 
     print("== \"not deployed\" claims ==")
     if deployed and not re.fullmatch(r"[0-9a-f]{7,40}", deployed):
         print(f"  ✗ --deployed '{deployed}' is not a commit id (7-40 hex)")
         failed.append("bad --deployed")
         deployed = ""
-    if deployed and _git(root, "cat-file", "-e", f"{deployed}^{{commit}}").returncode != 0:
-        print(f"  ✗ the deployed commit {deployed} is not in this clone -- fetch first")
-        failed.append("deployed commit unknown")
-        deployed = ""
     recorded = deployed_shas(text, c)
+    stale: list[tuple[int, list[str]]] | None = None
+    try:
+        if deployed:
+            full = D.git_commits(root, [deployed]).get(deployed, "")
+            if not full:
+                print(f"  ✗ the deployed commit {deployed} is not in this clone -- fetch first")
+                failed.append("deployed commit unknown")
+            deployed = full
+        stale = stale_deploy_markers(text, lambda s, b: is_anc(s, b), (deployed,) if deployed else (), c,
+                                     deployed_of=lambda shas, bases: D.git_reach(root, shas, bases))
+    except D.Unreadable as e:
+        print(f"  ✗ the \"not deployed\" claims cannot be judged: {e}")
+        failed.append(f"\"not deployed\" claims unreadable: {e}")
     base = (f"base {deployed[:12]}, deployed" if deployed else
             (f"base: the {len(recorded)} deploy(s) the file records; a later deploy is invisible "
              "without --deployed or deployed_sha_cmd=" if recorded else "no base"))
-    stale = stale_deploy_markers(text, lambda s, b: is_anc(s, b), (deployed,) if deployed else (), c,
-                                 deployed_of=lambda shas, bases: D.git_reach(root, shas, bases))
-    if stale:
+    if stale is None:
+        pass
+    elif stale:
         print(f"  ! {len(stale)} line(s) still say not deployed, and every commit they name is ({base}):")
         for ln, shas in stale[:12]:
             print(f"      L{ln} {' '.join(shas[:3])}  {lines[ln - 1].strip()[:60]}")

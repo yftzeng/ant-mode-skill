@@ -23,9 +23,12 @@ reports dates (20250101), file magic numbers (504b0304 is a ZIP header), hashes 
 eight-digit registration numbers: a predicate built from what a sha usually
 looks like, and a report that is mostly noise is one nobody finishes reading.
 So the regex proposes and git disposes: a token is a commit iff
-``git cat-file -e <tok>^{commit}`` would say so -- asked of git once for every
-token (git_commits), and reachability in one walk (git_reach), whose names and
-tips are hex commit ids (or HEAD): a ref name is no id here.
+``git cat-file -e <tok>^{commit}`` would say so of it as an id -- the objects
+this clone has whose id starts with it, never a ref named like it -- asked of
+git once for every token (git_commits), and reachability in one walk
+(git_reach), whose names and tips are hex commit ids (or HEAD). A git call
+that fails, is cut short or runs past the scan's deadline (SCAN_SECONDS)
+makes the citations unreadable, a failure, never "none".
 
 WHAT THIS DOES NOT SEE
 ----------------------
@@ -42,19 +45,22 @@ tolerated. Lower it whenever the file drops below; raising it is a decision,
 and the commit says which citation now points nowhere reachable and why.
 
 Library: cited_tokens, premise_holds, dangling, git_commits, git_reach,
-git_is_commit, git_is_ancestor; ROOT, BACKLOG and BASELINE from the repo's .ant/config.
+head_state, start_scan, Unreadable, git_is_commit, git_is_ancestor; ROOT,
+BACKLOG and BASELINE from the repo's .ant/config.
 Command: python3 scripts/_backlog_dangling_shas.py  (`ant backlog check`
 runs the same functions).
 """
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
 import subprocess
-import threading
 import sys
-from typing import Callable, Iterable
+import threading
+import time
+from typing import IO, Callable, Iterable, TypeVar
 
 # No __pycache__ beside the kit (an untracked directory in the repo).
 sys.dont_write_bytecode = True
@@ -70,6 +76,8 @@ ROOT = _CFG.root or pathlib.Path.cwd()
 BACKLOG = _CFG.backlog_file()
 #: Lower it whenever the file drops below; raising it is a decision.
 BASELINE = _CFG.baseline
+
+T = TypeVar("T")
 
 #: CANDIDATES only: this proposes, git disposes.
 _CANDIDATE = re.compile(r"`([0-9a-f]{7,40})`")
@@ -106,52 +114,87 @@ _FULL = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 #: git reads an annotated tag whole to say what it names: a larger one (a
 #: clone can carry one of any size that packs to KBs) is not followed (review B r13).
 _TAG_MAX = 1 << 20
+#: Bytes of names per `git rev-parse` call, well under any system's ARG_MAX.
+_ARGV_MAX = 100_000
+
+#: The whole scan's wall-clock bound, in seconds. A scan that runs past it
+#: leaves the citations unreadable (FAILED), whatever it had read by then:
+#: what a clone delivers must not hold "what next" for longer.
+SCAN_SECONDS = 120
+_deadline: float | None = None
+_limit: float = SCAN_SECONDS
 
 
-def _types(root: pathlib.Path, names: list[str]) -> dict[str, tuple[str, str, int]]:
-    """{name: (full id, type, size)} for each hex name git has an object for, from
-    `git cat-file --batch-check`, which reads each object's type and parses
-    nothing: peeling every id at once kept every cited commit in memory
-    (review B r12). A short id that also names a blob or tree is read as the
-    commit (core.disambiguate=committish, as `<id>^{commit}` reads it). A full
-    id is asked as a prefix one digit shorter: git looks a prefix up only in
-    the objects this clone has, where a full id of one a partial clone lacks
-    stops the whole batch (GIT_NO_LAZY_FETCH). Should git stop anyway, the
-    answers before stand, that name has none, and the rest are asked again,
-    up to 1000 times (then the rest have none, as `git cat-file -e` failing
-    on each would say). stderr is not kept: an ambiguous id's hints carry each
-    candidate's subject."""
-    out: dict[str, tuple[str, str, int]] = {}
-    tries = 0
-    while names and tries < 1000:
-        tries += 1
-        asks = [n[:-1] if len(n) in (40, 64) else n for n in names]
-        r = subprocess.run(["git", "-c", "core.disambiguate=committish", "cat-file",
-                            "--batch-check=%(objectname) %(objecttype) %(objectsize)"], cwd=root,
-                           input="".join(a + "\n" for a in asks).encode(),
-                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        got = r.stdout.decode("ascii", "replace").split("\n")[:-1]
-        for n, line in zip(names, got):
-            w = line.split()
-            if len(w) == 3 and _HEX.fullmatch(w[0]) and w[0].startswith(n) and w[2].isdigit():
-                out[n] = (w[0], w[1], int(w[2]))
-        if r.returncode == 0 or len(got) >= len(names):
-            break
-        names = names[len(got) + 1:]
-    return out
+class Unreadable(RuntimeError):
+    """A git call of the scan failed, was cut short or ran past the scan's
+    deadline: which citations are commits cannot be told, and "none" would
+    be that failure wearing the words of a clean result (review B r13)."""
 
 
-def _tag_targets(root: pathlib.Path, tags: list[str]) -> dict[str, tuple[str, str]]:
-    """{tag id: (id, type) it names}, from each annotated tag's own header,
-    read as a stream: neither a tag's message nor what it names is held by
-    this process (git reads each tag whole: callers pass none over _TAG_MAX).
-    A header git would not parse as a tag -- an id not full length, no "tag"
-    line -- names nothing (review B r13)."""
-    out: dict[str, tuple[str, str]] = {}
-    p = subprocess.Popen(["git", "cat-file", "--batch"], cwd=root, stdin=subprocess.PIPE,
-                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+def start_scan() -> None:
+    """Start the scan's clock: every git call from here on shares one
+    deadline, SCAN_SECONDS from now (ANT_TEST_SCAN_SECONDS shortens it, for
+    tests; it never lengthens it)."""
+    global _deadline, _limit
+    _limit = SCAN_SECONDS
+    try:
+        t = float(os.environ.get("ANT_TEST_SCAN_SECONDS", ""))
+        if 0 < t < SCAN_SECONDS:
+            _limit = t
+    except ValueError:
+        pass
+    _deadline = time.monotonic() + _limit
+
+
+def _left() -> float:
+    """Seconds left before the deadline (a call made outside a scan has the
+    whole bound to itself); none left raises Unreadable."""
+    if _deadline is None:
+        return float(SCAN_SECONDS)
+    left = _deadline - time.monotonic()
+    if left <= 0:
+        raise Unreadable(f"the scan ran past its {_limit:g} s deadline")
+    return left
+
+
+def _run(root: pathlib.Path, args: list[str], data: bytes = b"", what: str = "",
+         ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess:
+    """One git call of the scan, bounded by its deadline. stderr is not kept
+    (an ambiguous id's hint carries each candidate's subject). A git that
+    cannot start, exits with a code not in ok or runs past the deadline
+    raises Unreadable."""
+    what = what or f"git {args[0]}"
+    try:
+        r = subprocess.run(["git", *args], cwd=root, input=data, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, timeout=_left())
+    except subprocess.TimeoutExpired:
+        raise Unreadable(f"{what} ran past the scan's {_limit:g} s deadline") from None
+    except OSError as e:
+        raise Unreadable(f"git could not be run ({e.strerror})") from None
+    if r.returncode not in ok:
+        raise Unreadable(f"{what} failed (exit {r.returncode})")
+    return r
+
+
+def _stream(root: pathlib.Path, args: list[str], data: bytes, what: str,
+            read: Callable[[IO[bytes]], tuple[T, bool]]) -> T:
+    """One git call of the scan whose answer is read as a stream: data is fed
+    by a thread while read(stdout) takes the answer and returns (value,
+    stopped) -- stopped when it had all it needed before git was done. git
+    is killed at the deadline. A git that cannot start, fails, or whose
+    answer read() finds cut short (it raises Unreadable) raises Unreadable."""
+    left = _left()
+    try:
+        p = subprocess.Popen(["git", *args], cwd=root, stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        raise Unreadable(f"git could not be run ({e.strerror})") from None
     assert p.stdin is not None and p.stdout is not None
-    data = "".join(t + "\n" for t in tags).encode()
+    fired = threading.Event()
+
+    def expire() -> None:
+        fired.set()
+        p.kill()
 
     def feed() -> None:
         try:
@@ -159,95 +202,194 @@ def _tag_targets(root: pathlib.Path, tags: list[str]) -> dict[str, tuple[str, st
             p.stdin.close()
         except OSError:
             pass
+    timer = threading.Timer(left, expire)
+    timer.daemon = True
     th = threading.Thread(target=feed, daemon=True)
+    timer.start()
     th.start()
+    err = ""
     try:
+        try:
+            value, stopped = read(p.stdout)
+            rc = 0 if stopped else p.wait()
+            if rc != 0:
+                err = f"{what} failed (exit {rc})"
+        except Unreadable as e:
+            err = str(e)
+    finally:
+        timer.cancel()
+        p.kill()
+        p.wait()
+        th.join(5)
+        p.stdout.close()
+    if fired.is_set():
+        raise Unreadable(f"{what} ran past the scan's {_limit:g} s deadline")
+    if err:
+        raise Unreadable(err)
+    return value
+
+
+def _local(root: pathlib.Path, names: list[str]) -> dict[str, list[str]]:
+    """{name: [full id, ...]}: every object this clone has whose id starts
+    with name, from `git rev-parse --disambiguate=<name>` -- by id alone. No
+    ref is read (a tag named like a cited id hid it), no object is parsed,
+    peeled or fetched, and no ambiguity hint is built (git parsed and kept
+    every candidate to word one: 327 MB from a 16 KB pack), so a full id of an
+    object a partial clone lacks, or a tag of a tree a treeless clone lacks,
+    is simply not listed (review B r13)."""
+    found: set[str] = set()
+    chunk: list[str] = []
+    size = 0
+    for n in [*names, ""]:
+        if chunk and (not n or size + len(n) > _ARGV_MAX):
+            out = _run(root, ["rev-parse", *chunk], what="git rev-parse --disambiguate").stdout
+            found.update(w for w in out.decode("ascii", "replace").split() if _FULL.fullmatch(w))
+            chunk, size = [], 0
+        if n:
+            chunk.append("--disambiguate=" + n)
+            size += len(n) + 16
+    lens = sorted({len(n) for n in names})
+    want = set(names)
+    cands: dict[str, list[str]] = {}
+    for i in sorted(found):
+        for k in lens:
+            if i[:k] in want:
+                cands.setdefault(i[:k], []).append(i)
+    return cands
+
+
+def _info(root: pathlib.Path, ids: list[str]) -> dict[str, tuple[str, int]]:
+    """{full id: (type, size)} for objects this clone has, from one `git
+    cat-file --batch-check`: each object's header, nothing parsed. Each id
+    must come back as asked; anything else is an answer cut short."""
+    if not ids:
+        return {}
+    out = _run(root, ["cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"],
+               "".join(i + "\n" for i in ids).encode(), "git cat-file --batch-check").stdout
+    lines = out.decode("ascii", "replace").split("\n")
+    info: dict[str, tuple[str, int]] = {}
+    for k, i in enumerate(ids):
+        w = lines[k].split() if k < len(lines) else []
+        if len(w) != 3 or w[0] != i or not w[2].isdigit():
+            raise Unreadable(f"git cat-file --batch-check gave no type for {i[:12]}")
+        info[i] = (w[1], int(w[2]))
+    return info
+
+
+def _tag_targets(root: pathlib.Path, tags: list[str]) -> dict[str, tuple[str, str]]:
+    """{tag id: (id, type) it names}, from each annotated tag's own header,
+    read as a stream: neither a tag's message nor what it names is held by
+    this process (git reads each tag whole: callers pass none over _TAG_MAX).
+    A header git would not parse as a tag -- an id not full length, no "tag"
+    line -- names nothing (review B r13). An answer cut short raises."""
+    def read(out: IO[bytes]) -> tuple[dict[str, tuple[str, str]], bool]:
+        named: dict[str, tuple[str, str]] = {}
         for t in tags:
-            w = p.stdout.readline(200).split()
-            if len(w) != 3 or not w[2].isdigit():
-                if not w:
-                    break
-                continue  # "<id> missing": no content follows
+            w = out.readline(200).split()
+            if len(w) != 3 or w[0] != t.encode() or not w[2].isdigit():
+                raise Unreadable(f"git cat-file --batch stopped at {t[:12]}")
             left = int(w[2]) + 1
-            head = p.stdout.read(min(left, 256))
+            head = out.read(min(left, 256))
             left -= len(head)
             while left > 0:
-                b = p.stdout.read(min(left, 1 << 16))
+                b = out.read(min(left, 1 << 16))
                 if not b:
-                    break
+                    raise Unreadable(f"git cat-file --batch stopped inside {t[:12]}")
                 left -= len(b)
             lines = head.split(b"\n")
             if (len(lines) > 3 and lines[0].startswith(b"object ") and lines[1].startswith(b"type ")
                     and lines[2].startswith(b"tag ")):
                 tid, tty = lines[0][7:].decode("ascii", "replace"), lines[1][5:].decode("ascii", "replace")
                 if _FULL.fullmatch(tid):
-                    out[t] = (tid, tty)
-    finally:
-        p.kill()
-        p.wait()
-        th.join(5)
-        p.stdout.close()
-    return out
+                    named[t] = (tid, tty)
+        return named, False
+    return _stream(root, ["cat-file", "--batch"], "".join(t + "\n" for t in tags).encode(),
+                   "git cat-file --batch", read)
 
 
-def git_commits(root: pathlib.Path, names: Iterable[str]) -> dict[str, str]:
-    """{name: full commit id} for each name git resolves as a commit, as
-    `git cat-file -e <name>^{commit}` does, in a few git processes for all of
-    them: a process per id let a committed backlog hold check for minutes
-    (review B r11). An annotated tag counts as the commit it names, through
-    up to 8 tags of at most _TAG_MAX each. Only hex names reach git."""
-    names = [n for n in dict.fromkeys(names) if _HEX.fullmatch(n)]
-    typed = _types(root, names) if names else {}
-    out = {n: i for n, (i, ty, _) in typed.items() if ty == "commit"}
-    pending = {n: i for n, (i, ty, sz) in typed.items() if ty == "tag" and sz <= _TAG_MAX}
+def _peel(root: pathlib.Path, tags: list[str]) -> dict[str, str]:
+    """{tag id: commit id} for each annotated tag that names a commit, through
+    up to 8 tags of at most _TAG_MAX each. What a tag names must be an
+    object this clone has, of the type the tag says, as git's peel needs."""
+    out: dict[str, str] = {}
+    pending = {t: t for t in tags}
     for _ in range(8):
         if not pending:
             break
         named = _tag_targets(root, sorted(set(pending.values())))
-        heads = {n: named[i] for n, i in pending.items() if i in named}
-        # What a tag names must be an object this clone has, of the type the
-        # tag says, as git's peel needs; its full id is git's, not the header's.
-        have = _types(root, sorted({tid for tid, _ in heads.values()})) if heads else {}
+        heads = {s: named[c] for s, c in pending.items() if c in named}
+        local = _local(root, sorted({tid for tid, _ in heads.values()})) if heads else {}
+        have = _info(root, sorted({i for cs in local.values() for i in cs}))
         pending = {}
-        for n, (tid, tty) in heads.items():
-            i, ty, sz = have.get(tid, ("", "", 0))
+        for s, (tid, tty) in heads.items():
+            ty, sz = have.get(tid, ("", 0))
             if ty != tty:
                 continue
             if ty == "commit":
-                out[n] = i
+                out[s] = tid
             elif ty == "tag" and sz <= _TAG_MAX:
-                pending[n] = i
+                pending[s] = tid
     return out
+
+
+def git_commits(root: pathlib.Path, names: Iterable[str]) -> dict[str, str]:
+    """{name: full commit id} for each name that reads as a commit here, in a
+    few git processes for all of them: a process per id let a committed
+    backlog hold check for minutes (review B r11). A name is looked up as an
+    id, among the objects this clone has (_local): one is that object;
+    several are the one commit-ish among them, as `<name>^{commit}` reads a
+    short id (core.disambiguate=committish), else none. An annotated tag
+    counts as the commit it names, through up to 8 tags of at most _TAG_MAX
+    each. Only hex names reach git. A git call that fails, is cut short or
+    runs past the scan's deadline raises Unreadable: no name reads as none
+    because git could not answer (review B r13)."""
+    names = [n for n in dict.fromkeys(names) if _HEX.fullmatch(n)]
+    if not names:
+        return {}
+    cands = _local(root, names)
+    info = _info(root, sorted({i for cs in cands.values() for i in cs}))
+    peeled = _peel(root, sorted(i for i, (ty, sz) in info.items() if ty == "tag" and sz <= _TAG_MAX))
+    out: dict[str, str] = {}
+    for n, cs in cands.items():
+        ok = [i for i in cs if info[i][0] == "commit" or i in peeled]
+        pick = cs[0] if len(cs) == 1 else ok[0] if len(ok) == 1 else ""
+        if pick and info[pick][0] == "commit":
+            out[n] = pick
+        elif pick in peeled:
+            out[n] = peeled[pick]
+    return out
+
+
+def head_state(root: pathlib.Path) -> tuple[bool, bool]:
+    """(HEAD names a commit, the clone is shallow): the scan's premise. A git
+    that cannot say raises Unreadable."""
+    h = _run(root, ["rev-parse", "-q", "--verify", "HEAD^{commit}"], what="git rev-parse --verify HEAD", ok=(0, 1))
+    s = _run(root, ["rev-parse", "--is-shallow-repository"], what="git rev-parse --is-shallow-repository")
+    return h.returncode == 0, s.stdout.strip() == b"true"
+
 
 def git_reach(root: pathlib.Path, names: Iterable[str], tips: Iterable[str]) -> set[str]:
     """The names that are commits reachable from one of tips (hex ids, or
     HEAD), in one walk that stops once every candidate is seen: what
-    `git merge-base --is-ancestor` answers per pair, asked once."""
+    `git merge-base --is-ancestor` answers per pair, asked once. A walk git
+    does not finish raises Unreadable."""
     ids = git_commits(root, names)
     tips = list(tips)
     starts = [t for t in tips if t == "HEAD"] + list(git_commits(root, [t for t in tips if t != "HEAD"]).values())
     want = set(ids.values())
     if not want or not starts:
         return set()
-    seen: set[str] = set()
-    p = subprocess.Popen(["git", "rev-list", "--stdin"], cwd=root, stdin=subprocess.PIPE,
-                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    assert p.stdin is not None and p.stdout is not None
-    try:
-        p.stdin.write("".join(f"{s}\n" for s in starts))
-        p.stdin.close()
-        for line in p.stdout:
-            c = line.strip()
+
+    def read(out: IO[bytes]) -> tuple[set[str], bool]:
+        seen: set[str] = set()
+        for line in out:
+            c = line.strip().decode("ascii", "replace")
             if c in want:
                 seen.add(c)
                 if len(seen) == len(want):
-                    break
-    except BrokenPipeError:
-        pass
-    finally:
-        p.kill()
-        p.wait()
-        p.stdout.close()
+                    return seen, True
+        return seen, False
+    seen = _stream(root, ["rev-list", "--stdin"], "".join(f"{s}\n" for s in starts).encode(), "git rev-list", read)
     return {n for n, i in ids.items() if i in seen}
 
 
@@ -278,14 +420,20 @@ def main() -> int:
         print(f"  ✗ {BACKLOG} is not UTF-8: not read")
         print("backlog citations: FAILED (the backlog is not UTF-8)")
         return 1
-    # One git process for every id and one walk, as the counter's check asks.
-    ids = git_commits(ROOT, tokens)
-    if tokens and not premise_holds(tokens, lambda t: t in ids):
-        print(f"  ✗ git resolves none of {len(tokens)} candidate(s) as a commit -- the scan is broken "
-              "(shallow clone, git not on PATH, the file moved), not a backlog without dangling citations")
-        print("backlog citations: FAILED (scan broken)")
+    # A few git processes for every id and one walk, as the counter's check asks.
+    start_scan()
+    try:
+        ids = git_commits(ROOT, tokens)
+        if tokens and not premise_holds(tokens, lambda t: t in ids):
+            print(f"  ✗ git resolves none of {len(tokens)} candidate(s) as a commit -- the scan is broken "
+                  "(shallow clone, git not on PATH, the file moved), not a backlog without dangling citations")
+            print("backlog citations: FAILED (scan broken)")
+            return 1
+        reach = git_reach(ROOT, list(ids), ["HEAD"])
+    except Unreadable as e:
+        print(f"  ✗ the citations cannot be read: {e} -- a dangling one would go unseen")
+        print(f"backlog citations: FAILED (citations unreadable: {e})")
         return 1
-    reach = git_reach(ROOT, list(ids), ["HEAD"])
     bad = dangling(tokens, lambda t: t in ids, lambda t: t in reach)
     if len(bad) > BASELINE:
         print(f"  ✗ {len(bad)} cited commit(s) HEAD cannot reach, baseline {BASELINE}. A staleness check "

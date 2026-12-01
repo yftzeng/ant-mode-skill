@@ -34,6 +34,7 @@ ant backlog check [--deployed <sha>]          # drift, dangling citations, stale
 - An entry is the shape someone saw once, not a fact. A ranking that puts an item fixed the same day at the top sends the user to do it again.
 - **Fixed but not deployed is not fixed; deployed but not verified is not fixed.** Say the three states apart.
 - `ant backlog check` lists the commits the entries cite that HEAD cannot reach (a rebase or an amend left them behind). For those, `git merge-base --is-ancestor` answers "not in", which reads exactly like "not fixed yet". Only hex runs that git resolves as commits are reported; a date or a number that looks like a sha never is. Its findings go in the note under the table.
+- A check that says "citations unreadable" (a shallow clone, a git call that failed, or a scan past its 120 s deadline) has not looked: say "citations not verified", never "none dangling".
 - Give it the deployed commit (`--deployed`, or `deployed_sha_cmd=` in `.ant/config`): without it, the "not deployed" claims are judged only against the deploys the file itself records, and the latest deploy is invisible.
 - A candidate already fixed comes off the table, and the note under the table says "fixed in `<sha>`, dropped". If production cannot be reached, say so and check the code or the live data instead.
 
@@ -136,7 +137,7 @@ A backlog written in another language sets the words, for example `backlog_close
 
 **A repo that gates on `check`** sets `backlog=` and `backlog_summary_re=` explicitly, even to their defaults: set, a moved file or a reworded summary line fails the check; left to the defaults, they read as a repo without a backlog or without a summary (SKIPPED, or "not cross-checked"), which a gate cannot tell from clean. A configured top or bands table with open entries whose rows do not read fails too.
 
-`check` runs one command, `deployed_sha_cmd=`, bounded to 20 s and named in its output, as `ant stale` runs it.
+`check` runs one command, `deployed_sha_cmd=`, bounded to 20 s and named in its output, as `ant stale` runs it. Its git calls share one 120 s deadline; past it, or when one fails, the citations read unreadable and check fails.
 
 The counter is the kit's `scripts/_backlog_ranking.py` (vendored by `ant init`, drift-checked by `ant doctor`), so a repo's own lint can run `python3 scripts/_backlog_ranking.py check` without the plugin; `scripts/_backlog_dangling_shas.py` is the citation check on its own.
 

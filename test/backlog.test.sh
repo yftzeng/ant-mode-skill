@@ -258,6 +258,162 @@ check "a cited annotated tag of 200 MiB is not read whole: the small tag's dangl
 python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check > "$T/s4u" 2>&1; rc=$?
 check "a tag whose header names an abbreviated id names nothing: no dangling citation from it" \
   '[ $rc -eq 0 ] && grep -qF "0 dangling of 1 candidate(s)" "$T/s4u"'
+# Review B r13 (opus): a cited id is looked up as an id, among the objects the
+# clone has, and nothing else. A tag named like a cited short id hid that
+# citation -- git reads a name as a ref before it reads it as an id. The tag
+# names HEAD; the id is the dangling side commit's.
+mkdir -p "$T/rn/docs" && (cd "$T/rn" && git init -q . && git config user.email t@example.invalid && git config user.name t &&
+  git commit -q --allow-empty -m root && git checkout -q -b side && git commit -q --allow-empty -m side && s="$(git rev-parse HEAD)" &&
+  git checkout -q - && git tag "${s:0:7}" && printf -- '- `P2` **x** -- see `%s`\n' "${s:0:7}" > docs/backlog.md && git add -A && git commit -qm bl)
+python3 "$KIT/_backlog_ranking.py" --root "$T/rn" check > "$T/s4v" 2>&1; rc=$?
+check "a tag named like a cited short id hides nothing: the dangling commit with that id is found" \
+  '[ $rc -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4v"'
+# A treeless clone (--filter=tree:0) lacks the tree an annotated tag names. A
+# cited 7-hex id shared by such a tag and a commit made git die asking whether
+# the tag was a commit, so the commit read as none -- here it is the dangling
+# one -- and after 1000 such ids every later one did too. Nothing is fetched.
+mkdir -p "$T/tz/docs" && (cd "$T/tz" && git init -q . && git config uploadpack.allowfilter true && git config user.email t@example.invalid && git config user.name t &&
+  echo old > f && git add f && git commit -qm old && git rev-parse 'HEAD^{tree}' > "$T/tz.tree" && echo new > f && git commit -qam new &&
+  python3 - "$(cat "$T/tz.tree")" "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" "$T/tz" <<'PY' &&
+import hashlib, sys
+tree, parent, ptree, out = sys.argv[1:5]
+obj = lambda kind, b: hashlib.sha1(b"%s %d\0" % (kind, len(b)) + b).hexdigest()[:7]
+commits = {}
+for i in range(1 << 16):
+    b = (f"tree {ptree}\nparent {parent}\nauthor t <t@example.invalid> 1700000000 +0000\n"
+         f"committer t <t@example.invalid> 1700000000 +0000\n\nside {i}\n").encode()
+    commits[obj(b"commit", b)] = b
+for j in range(1 << 22):
+    b = f"object {tree}\ntype tree\ntag t\ntagger t <t@example.invalid> 1700000000 +0000\n\n{j}\n".encode()
+    if obj(b"tag", b) in commits:
+        open(out + ".commit", "wb").write(commits[obj(b"tag", b)]); open(out + ".tag", "wb").write(b); break
+PY
+  c="$(git hash-object -t commit -w --stdin < "$T/tz.commit")" && git update-ref refs/heads/side "$c" &&
+  git update-ref refs/tags/tt "$(git hash-object -t tag -w --stdin < "$T/tz.tag")" &&
+  printf -- '- `P2` **x** -- see `%s` and `%s`\n' "$(git rev-parse --short=12 HEAD)" "${c:0:7}" > docs/backlog.md && git add -A && git commit -qm bl)
+git clone -q --no-local --filter=tree:0 "file://$T/tz" "$T/tzc" 2>/dev/null
+python3 "$KIT/_backlog_ranking.py" --root "$T/tzc" check > "$T/s4w" 2>&1; rc=$?
+check "a treeless clone: a cited id shared by a commit and a tag of a tree it lacks is the commit -- found dangling, nothing fetched" \
+  '! GIT_NO_LAZY_FETCH=1 git -C "$T/tzc" cat-file -e "$(cat "$T/tz.tree")" 2>/dev/null && [ $rc -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4w" && ! grep -q unreadable "$T/s4w"'
+# 1100 cited full ids of blobs, one cited 7-hex id shared by a reachable
+# commit and a tag of a tree, then a dangling commit whose id sorts after all
+# of them -- in a blobless clone (it lacks the blobs; git died on each full
+# id) and a treeless one (it lacks the tree too; git died on the shared id).
+# None may cost an answer: the one-blob case above passed with either half of
+# round 12's fix gone (review B r13); here each half was needed -- full ids
+# asked as prefixes, and the batch asked again past the name git died on.
+mkdir -p "$T/pa" && (cd "$T/pa" && git init -q -b main . && git config uploadpack.allowfilter true && git config user.email t@example.invalid && git config user.name t &&
+  python3 -c 'import sys
+w = sys.stdout.write
+w("commit refs/heads/main\nmark :1\ncommitter t <t@example.invalid> 1700000000 +0000\ndata 2\nb\n")
+for i in range(1100):
+    d = "absent %d\n" % i; w("M 100644 inline b%d\ndata %d\n%s\n" % (i, len(d), d))
+w("\ncommit refs/heads/main\nmark :2\ncommitter t <t@example.invalid> 1700000001 +0000\ndata 2\nd\nfrom :1\ndeleteall\n\n")' | git fast-import --quiet &&
+  git reset -q --hard main && git rev-parse 'main~1^{tree}' > "$T/pa.tree" &&
+  python3 - "$(cat "$T/pa.tree")" "$(git rev-parse main)" "$(git rev-parse 'main^{tree}')" "$T/pa" <<'PY' &&
+import hashlib, sys
+tree, parent, ptree, out = sys.argv[1:5]
+sha = lambda kind, b: hashlib.sha1(b"%s %d\0" % (kind, len(b)) + b).hexdigest()
+commit = lambda parent, i: (f"tree {ptree}\nparent {parent}\nauthor t <t@example.invalid> 1700000000 +0000\n"
+                            f"committer t <t@example.invalid> 1700000000 +0000\n\nc {i}\n").encode()
+commits = {}
+for i in range(1 << 16):
+    b = commit(parent, i)
+    if not sha(b"commit", b).startswith("ff"):
+        commits[sha(b"commit", b)[:7]] = b
+for j in range(1 << 22):
+    t = f"object {tree}\ntype tree\ntag t\ntagger t <t@example.invalid> 1700000000 +0000\n\n{j}\n".encode()
+    if sha(b"tag", t)[:7] in commits:
+        c = commits[sha(b"tag", t)[:7]]; break
+side = next(b for b in (commit(sha(b"commit", c), i) for i in range(1 << 20)) if sha(b"commit", b).startswith("ff"))
+for name, b in (("commit", c), ("tag", t), ("side", side)):
+    open(f"{out}.{name}", "wb").write(b)
+PY
+  c="$(git hash-object -t commit -w --stdin < "$T/pa.commit")" && git update-ref refs/heads/main "$c" && git reset -q --hard main &&
+  git update-ref refs/tags/tt "$(git hash-object -t tag -w --stdin < "$T/pa.tag")" &&
+  s="$(git hash-object -t commit -w --stdin < "$T/pa.side")" && git update-ref refs/heads/side "$s" && mkdir -p docs &&
+  python3 -c 'import hashlib, sys
+ids = [hashlib.sha1(b"blob %d\0" % len(d) + d).hexdigest() for d in (b"absent %d\n" % i for i in range(1100))]
+open(sys.argv[3], "w").write(ids[0])
+sys.stdout.write("- `P2` **x** -- see " + " ".join("`%s`" % i for i in ids) + " `%s` and `%s`\n" % (sys.argv[1][:7], sys.argv[2][:12]))' "$c" "$s" "$T/pa.blob" > docs/backlog.md &&
+  git add docs && git commit -qm bl)
+git clone -q --no-local --filter=blob:none "file://$T/pa" "$T/pab" 2>/dev/null
+git clone -q --no-local --filter=tree:0 "file://$T/pa" "$T/pac" 2>/dev/null
+python3 "$KIT/_backlog_ranking.py" --root "$T/pab" check > "$T/s4y" 2>&1; rb=$?
+python3 "$KIT/_backlog_ranking.py" --root "$T/pac" check > "$T/s4z" 2>&1; rc=$?
+check "a blobless and a treeless clone: 1100 cited full ids they lack and a commit/tag-of-a-tree id stop no answer -- the dangling commit after them is found in both, nothing fetched" \
+  '! GIT_NO_LAZY_FETCH=1 git -C "$T/pab" cat-file -e "$(cat "$T/pa.blob")" 2>/dev/null && ! GIT_NO_LAZY_FETCH=1 git -C "$T/pac" cat-file -e "$(cat "$T/pa.tree")" 2>/dev/null &&
+   [ $rb -eq 1 ] && [ $rc -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4y" && grep -qF "1 dangling citation(s)" "$T/s4z" && ! grep -q unreadable "$T/s4y" "$T/s4z"'
+# 8 short ids, each shared by two commits of an 8 MiB message (a pack of a few
+# KB): to word the ambiguity git parsed and kept every candidate, 16 MiB more
+# with each id (review B r13). Candidates are listed by id, never parsed: the
+# largest process stays small. The octopus over them is the dangling citation.
+mkdir -p "$T/am/docs" && (cd "$T/am" && git init -q . && git config user.email t@example.invalid && git config user.name t &&
+  git commit -q --allow-empty -m root && python3 - "$(git rev-parse 'HEAD^{tree}')" "$(git rev-parse HEAD)" > "$T/am.ids" <<'PY' &&
+import hashlib, subprocess, sys
+tree, parent = sys.argv[1:3]
+head = (f"tree {tree}\nparent {parent}\nauthor t <t@example.invalid> 1700000000 +0000\n"
+        f"committer t <t@example.invalid> 1700000000 +0000\n\n").encode() + b"fix " * (2 << 20) + b"\n\n"
+h0 = hashlib.sha1(b"commit %d\0" % (len(head) + 9) + head)
+seen, pairs, i = {}, [], 0
+while len(pairs) < 8:
+    h = h0.copy(); h.update(b"%08x\n" % i); p = h.hexdigest()[:7]
+    j = seen.setdefault(p, i)
+    if j != i and j >= 0:
+        pairs.append((j, i)); seen[p] = -1
+    i += 1
+for a, b in pairs:
+    for k in (a, b):
+        sys.stdout.write(subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], input=head + b"%08x\n" % k,
+                                        capture_output=True, check=True).stdout.decode())
+PY
+  ps=() && while read -r i; do ps+=(-p "$i"); done < "$T/am.ids" &&
+  o="$(git commit-tree "$(git rev-parse 'HEAD^{tree}')" "${ps[@]}" -m octopus)" && git update-ref refs/heads/amb "$o" &&
+  { printf -- '- `P2` **x** -- see'; cut -c1-7 "$T/am.ids" | sort -u | sed 's/.*/ `&`/' | tr -d '\n'; printf ' and `%s`\n' "${o:0:12}"; } > docs/backlog.md &&
+  git add -A && git commit -qm bl)
+git clone -q --no-local "file://$T/am" "$T/amc" 2>/dev/null
+python3 -c 'import resource, subprocess, sys
+rc = subprocess.run(sys.argv[2:], stdout=open(sys.argv[1], "w"), stderr=subprocess.STDOUT).returncode
+print(rc, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss >> 10)' "$T/s4x" python3 "$KIT/_backlog_ranking.py" --root "$T/amc" check > "$T/s4x.rss"
+read -r rc mib < "$T/s4x.rss"
+check "8 short ids each shared by two commits of 8 MiB: no candidate is parsed -- the largest process stays under 100 MiB ($mib), the octopus is found dangling" \
+  '[ "$rc" -eq 1 ] && [ "$mib" -lt 100 ] && grep -qF "1 dangling citation(s)" "$T/s4x"'
+# Fail closed (review B r13): a git call of the scan that fails, is cut short
+# or runs past the scan's deadline leaves the citations unreadable -- FAILED,
+# never "0 dangling" or OK. A git that fails one kind of call, chosen by argv.
+REALGIT="$(command -v git)"
+mkdir -p "$T/shim" && cat > "$T/shim/git" <<EOF
+#!/usr/bin/env bash
+case " \$* " in *"\${SHIM_FAIL:-@none@}"*)
+  [ -z "\${SHIM_SLEEP:-}" ] || { echo \$\$ > "$T/shim.pid"; exec sleep "\$SHIM_SLEEP"; }
+  exit 128 ;; esac
+exec "$REALGIT" "\$@"
+EOF
+chmod +x "$T/shim/git"
+mkdir -p "$T/fc/docs" && (cd "$T/fc" && git init -q . && git config user.email t@example.invalid && git config user.name t &&
+  git commit -q --allow-empty -m root && git tag -a -m t tg && git checkout -q -b side && git commit -q --allow-empty -m side &&
+  s="$(git rev-parse --short=12 HEAD)" && git checkout -q - && mkdir -p .ant && printf 'backlog_dangling_baseline=1\n' > .ant/config &&
+  printf -- '- `P2` **x** -- see `%s`, `%s` and `%s`\n' "$(git rev-parse --short=12 HEAD)" "$(git rev-parse tg)" "$s" > docs/backlog.md &&
+  git add -A && git commit -qm bl)
+PATH="$T/shim:$PATH" python3 "$KIT/_backlog_ranking.py" --root "$T/fc" check > "$T/s5a" 2>&1; rc=$?
+check "fail closed: with git answering, the three citations read (1 dangling, within the baseline)" \
+  '[ $rc -eq 0 ] && grep -qF "1 dangling of 3 candidate(s)" "$T/s5a"'
+for f in " --is-shallow-repository " " --disambiguate=" " --batch-check=" " --batch " " rev-list "; do
+  SHIM_FAIL="$f" PATH="$T/shim:$PATH" python3 "$KIT/_backlog_ranking.py" --root "$T/fc" check > "$T/s5b" 2>&1; rc=$?
+  check "fail closed: git failing on '${f// /}' leaves the citations unreadable -- FAILED, not OK" \
+    '[ $rc -eq 1 ] && last "$T/s5b" | grep -qF "citations unreadable" && ! grep -q Traceback "$T/s5b"'
+done
+(cd "$T/fc" && SHIM_FAIL=" --batch " PATH="$T/shim:$PATH" python3 "$KIT/_backlog_dangling_shas.py") > "$T/s5c" 2>&1; rc=$?
+check "fail closed: the citation script run by itself says unreadable too" \
+  '[ $rc -eq 1 ] && last "$T/s5c" | grep -qF "citations unreadable"'
+for f in " --disambiguate=" " rev-list "; do
+  rm -f "$T/shim.pid"; s=$(date +%s)
+  SHIM_FAIL="$f" SHIM_SLEEP=40 ANT_TEST_SCAN_SECONDS=2 PATH="$T/shim:$PATH" timeout 90 python3 "$KIT/_backlog_ranking.py" --root "$T/fc" check > "$T/s5d" 2>&1; rc=$?
+  e=$(( $(date +%s) - s ))
+  check "fail closed: a git that hangs on '${f// /}' ends at the scan's deadline (${e}s), killed, and the citations read unreadable" \
+    '[ $rc -eq 1 ] && [ "$e" -lt 20 ] && last "$T/s5d" | grep -qF "citations unreadable" && grep -q deadline "$T/s5d" && [ -s "$T/shim.pid" ] && ! kill -0 "$(cat "$T/shim.pid")" 2>/dev/null'
+  [ -s "$T/shim.pid" ] && kill "$(cat "$T/shim.pid")" 2>/dev/null
+done
 
 # @S-backlog-005
 mkdir -p notes
