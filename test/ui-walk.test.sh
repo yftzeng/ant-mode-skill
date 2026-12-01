@@ -37,7 +37,14 @@ printf '#!/bin/sh\necho "route: /login"\necho "step: open"\nexit 3\n' > "$W/exit
 printf '#!/bin/sh\necho "route: /login"\necho "step: open"\n' > "$W/noshot.sh"
 printf '#!/bin/sh\nprintf PNG > "$UI_WALK_DIR/a.png"\n' > "$W/nolines.sh"
 printf '#!/bin/sh\nprintf "route: /a\\033]52;c;eA==\\007b -- c\\n"\necho "step: open"\nprintf WEBM > "$UI_WALK_DIR/v.webm"\n' > "$W/esc.sh"
+# S-evidence-035: what the walk printed is not read for the reason -- only its
+# exit status and whether a step began.
+printf '#!/bin/sh\necho "route: /login"\necho "Error: no browser installed"\nexit 77\n' > "$W/cannot77.sh"
+printf '#!/bin/sh\necho "assertion failed at step 3: the total is wrong"\nexit 1\n' > "$W/beforestep.sh"
+printf '#!/bin/sh\necho "step: open the cart"\necho "Error: no browser installed (connect ECONNREFUSED)"\nexit 1\n' > "$W/afterstep.sh"
+printf 'echo "step: open"\n' > "$W/noexec.sh"
 chmod +x "$W"/*.sh
+chmod -x "$W/noexec.sh"
 walk() {  # <journey> <script> [more ui-walk args before --]
   local j="$1" s="$2"; shift 2
   echo "typed" | "$UW" --change walk --journey "$j" --base-url http://localhost:3000 --role member "$@" -- "$W/$s" > "$T/w" 2>&1
@@ -60,13 +67,14 @@ check "ui-walk: the journey's line in the walk file is VERIFIED and cites the di
   'grep -qx "VERIFIED login -- 2 step(s) on /login as member: $d/ (1 screenshot(s), 0 video(s))" .ant/work/walk/walk'
 walk login exit3.sh
 d3="$(wdir login)"
-check "ui-walk: a walk that exits non-zero fails, and the journey's line becomes INCONCLUSIVE with what it needs" \
-  'rc 1 && last "$T/w" | grep -q "^ui-walk: FAILED (the walk exited 3)" && grep -qx "INCONCLUSIVE login -- needs: a passing walk (the walk exited 3; $d3/run.log)" .ant/work/walk/walk && grep -qx -- "- result: fail (the walk exited 3)" "$d3/walk.md"'
+# @S-evidence-035
+check "ui-walk: a walk that exits non-zero after a step ran and failed: FAILED, and the journey's line is FAILED citing the walk" \
+  'rc 1 && last "$T/w" | grep -q "^ui-walk: FAILED (the walk exited 3 after 1 step(s))" && grep -qx "FAILED login -- the walk exited 3 after 1 step(s): $d3/ (run.log)" .ant/work/walk/walk && grep -qx -- "- result: fail (the walk exited 3 after 1 step(s))" "$d3/walk.md" || { cat "$T/w"; false; }'
 check "ui-walk: one line per journey: the earlier line is replaced" '[ "$(grep -c " login -- " .ant/work/walk/walk)" = 1 ]'
 walk signup noshot.sh
-check "ui-walk: a walk that saved no screenshot or video fails" 'rc 1 && last "$T/w" | grep -q "no screenshot or video" && grep -q "^INCONCLUSIVE signup -- needs: a passing walk (no screenshot or video" .ant/work/walk/walk'
+check "ui-walk: a walk that exited 0 and saved no screenshot or video ran and failed" 'rc 1 && last "$T/w" | grep -q "no screenshot or video" && grep -q "^FAILED signup -- no screenshot or video" .ant/work/walk/walk'
 walk search nolines.sh
-check "ui-walk: a walk that printed no route or step fails" 'rc 1 && last "$T/w" | grep -q "no \"route: <path>\" or no \"step: <text>\" line"'
+check "ui-walk: a walk that exited 0 and printed no route or step ran and failed" 'rc 1 && last "$T/w" | grep -q "no \"route: <path>\" or no \"step: <text>\" line" && grep -q "^FAILED search -- " .ant/work/walk/walk'
 walk upload esc.sh
 de="$(wdir upload)"
 check "ui-walk: what the command printed reaches walk.md and the walk file without control characters or the line separator" \
@@ -76,8 +84,26 @@ cp .ant/work/walk/walk "$T/walk.keep"
 "$UW" --out "$T/night/ui" --journey login --base-url http://localhost:3000 --role member -- "$W/good.sh" > "$T/w" 2>&1
 check "ui-walk: --out keeps the walk under that directory and writes no walk file" \
   'ls "$T"/night/ui/*-login/login.png >/dev/null 2>&1 && cmp -s .ant/work/walk/walk "$T/walk.keep"'
+cp "$T/walk.keep" .ant/work/walk/walk
+walk cart cannot77.sh
+dn="$(wdir cart)"
+check "ui-walk: a walk that exits 77 could not run: NOT RUN (exit 2), INCONCLUSIVE debt naming what it needs, \"- result: not run\"" \
+  'rc 2 && last "$T/w" | grep -q "^ui-walk: NOT RUN (the walk could not start (exit 77))" && grep -qx "INCONCLUSIVE cart -- needs: a walk that runs (the walk could not start (exit 77); $dn/run.log)" .ant/work/walk/walk && grep -qx -- "- result: not run (the walk could not start (exit 77))" "$dn/walk.md" || { cat "$T/w"; false; }'
+walk cart beforestep.sh
+dn="$(wdir cart)"
+check "ui-walk: a walk that exits non-zero before its first step could not run, whatever its output says" \
+  'rc 2 && grep -qx "INCONCLUSIVE cart -- needs: a walk that runs (the walk exited 1 before its first step; $dn/run.log)" .ant/work/walk/walk || { cat "$T/w"; false; }'
+walk cart afterstep.sh
+dn="$(wdir cart)"
+check "ui-walk: a walk that exits non-zero after a step began ran and failed, whatever its output says" \
+  'rc 1 && grep -qx "FAILED cart -- the walk exited 1 after 1 step(s): $dn/ (run.log)" .ant/work/walk/walk || { cat "$T/w"; false; }'
+walk cart noexec.sh
+check "ui-walk: a command that cannot be executed could not run" 'rc 2 && grep -q "^INCONCLUSIVE cart -- needs: a walk that runs (the command could not be executed (exit 126); " .ant/work/walk/walk || { cat "$T/w"; false; }'
+walk cart nosuch-walk.sh
+check "ui-walk: a command that is not found could not run" 'rc 2 && grep -q "^INCONCLUSIVE cart -- needs: a walk that runs (the command was not found (exit 127); " .ant/work/walk/walk || { cat "$T/w"; false; }'
+check "ui-walk: still one line per journey" '[ "$(grep -c "^[A-Z ]* cart -- " .ant/work/walk/walk)" = 1 ]'
 "$UW" --change nosuch --journey login --base-url u --role r -- true > "$T/w" 2>&1; echo $? > "$T/w.rc"
-check "ui-walk: an unknown change exits 2" 'rc 2 && grep -q "no change nosuch" "$T/w"'
+check "ui-walk: an unknown change exits 2 and creates nothing" 'rc 2 && grep -q "no change nosuch" "$T/w" && [ ! -e .ant/work/nosuch ]'
 "$UW" --change walk --journey "a b" --base-url u --role r -- true > "$T/w" 2>&1; echo $? > "$T/w.rc"
 check "ui-walk: a journey that is not a plain name exits 2" 'rc 2'
 "$UW" --change walk --journey login --base-url u -- true > "$T/w" 2>&1; echo $? > "$T/w.rc"
@@ -87,7 +113,7 @@ check "ui-walk: --change and --out together exit 2" 'rc 2'
 
 # @S-evidence-032
 ev() { "$ANT" change approve walk >/dev/null 2>&1; "$ANT" evidence walk --tier 1 > "$T/e" 2>&1; }
-rm -f .ant/work/walk/walk
+rm -rf .ant/work/walk/walk .ant/work/walk/ui
 mkdir -p web/app docs
 echo page > web/app/page.tsx
 check "evidence: without ui_paths= a UI file needs no walk" 'ev || { cat "$T/e"; false; }'
@@ -127,6 +153,35 @@ rm -rf "$d"
 check "evidence: a cited walk directory that does not exist fails" '! ev && grep -q "login: .*no walk.md" "$T/e" || { cat "$T/e"; false; }'
 sed -i.bak '/^ui_paths=/d' .ant/config && rm -f .ant/config.bak
 check "evidence: without ui_paths= a cited walk is still checked" '! ev && grep -q "login: .*no walk.md" "$T/e" || { cat "$T/e"; false; }'
+
+# @S-evidence-035
+rm -rf .ant/work/walk/walk .ant/work/walk/ui
+walk login exit3.sh
+check "evidence: a walk that ran and failed fails the run before any layer runs: the journey is broken" \
+  '! ev && grep -q "UI walk failed: login" "$T/e" && grep -q "nothing ran" "$T/e" || { cat "$T/e"; false; }'
+echo "NOT VERIFIED login -- needs: a seeded tenant" > .ant/work/walk/walk
+check "evidence: the newest walk of a journey failed fails the run whatever the walk file says of it" \
+  '! ev && grep -q "UI walk failed: login" "$T/e" || { cat "$T/e"; false; }'
+walk login good.sh
+check "evidence: walked again and passed, the journey is verified" 'ev || { cat "$T/e"; false; }'
+walk cart cannot77.sh
+check "evidence: a walk that could not run is INCONCLUSIVE debt: the run passes and lists it" \
+  'ev && grep -q "INCONCLUSIVE: cart -- needs: a walk that runs (the walk could not start (exit 77)" .ant/work/walk/EVIDENCE.md || { cat "$T/e"; false; }'
+# Two walks of one journey in one second: <stamp>-<journey>, then -2.
+fake() {  # <dir name> <result>
+  mkdir -p ".ant/work/walk/ui/$1"; printf 'PNG' > ".ant/work/walk/ui/$1/a.png"
+  printf -- '- journey: login\n- result: %s\n' "$2" > ".ant/work/walk/ui/$1/walk.md"
+}
+rm -rf .ant/work/walk/ui; echo "NOT VERIFIED login -- needs: a seeded tenant" > .ant/work/walk/walk
+fake 20250101T000000Z-login "fail (the walk exited 1 after 2 step(s))"; fake 20250101T000000Z-login-2 pass
+check "evidence: the newest walk decides: the second walk of a journey in one second (-2) passed" 'ev || { cat "$T/e"; false; }'
+rm -rf .ant/work/walk/ui
+fake 20250101T000000Z-login pass; fake 20250101T000000Z-login-2 "fail (the walk exited 1 after 2 step(s))"
+fake 20241231T235959Z-login pass
+check "evidence: the newest walk decides: the second walk of a journey in one second (-2) failed" '! ev && grep -q "UI walk failed: login -- the newest walk (.ant/work/walk/ui/20250101T000000Z-login-2/)" "$T/e" || { cat "$T/e"; false; }'
+rm -rf .ant/work/walk/ui
+printf 'FAILED checkout -- the total was wrong\n' > .ant/work/walk/walk
+check "evidence: a FAILED line in the walk file fails the run" '! ev && grep -q "UI walk failed: checkout" "$T/e" || { cat "$T/e"; false; }'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

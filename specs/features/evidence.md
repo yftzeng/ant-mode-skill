@@ -136,7 +136,7 @@ Feature: evidence per old-coder's report
   @S-evidence-027
   Scenario: a UI walk's outcome is one of three words, and what is not verified is listed debt
     Given .ant/work/<change>/walk, one journey per line: "VERIFIED <journey> -- <what was seen>", "NOT VERIFIED <journey> -- needs: <the concrete prerequisite>", "INCONCLUSIVE <journey> -- needs: <what would decide it>"
-    Then  each is a row "| walk | N | walk | <outcome>: <journey> -- <text> |" and the run still passes; a line outside the three, a NOT VERIFIED or INCONCLUSIVE without "needs:", or a vague one (none, tbd, unknown, later) fails before anything runs
+    Then  each is a row "| walk | N | walk | <outcome>: <journey> -- <text> |" and the run still passes; a line outside the three, a NOT VERIFIED or INCONCLUSIVE without "needs:", or a vague one (none, tbd, unknown, later) fails before anything runs, and so does "FAILED <journey> -- ..." (a walk that ran and failed, S-evidence-035)
     And   scripts/commit.sh --change carries "Evidence-walk: <v> verified, <n> not verified, <i> inconclusive" and one "Evidence-walk-debt: <journey> -- needs: ... (<outcome>)" per journey not verified, from the layer table only; ant push-scope names and counts every commit carrying UI walk debt, without changing its verdict
   @S-evidence-028
   Scenario: the report names the ant that judged it
@@ -179,8 +179,15 @@ Feature: evidence per old-coder's report
   Scenario: the kit runs a UI walk and records what it saw
     When  scripts/ui-walk.sh --change <name> --journey <journey> --base-url <url> --role <role> -- <command> runs
     Then  it creates .ant/work/<name>/ui/<UTC stamp>-<journey>/, runs the command there from the repository root with UI_WALK_BASE_URL, UI_WALK_DIR, UI_WALK_ROLE and UI_WALK_JOURNEY set and stdin closed, and writes walk.md from the "route: <path>" and "step: <text>" lines it printed (control characters removed), the role, the base URL, the times and "- result: pass" or "- result: fail (<why>)"
-    And   a pass (exit 0, a screenshot or video saved into UI_WALK_DIR, a route and a step printed) writes "VERIFIED <journey> -- <n> step(s) on <routes> as <role>: <dir>/ (...)" into .ant/work/<name>/walk, replacing that journey's earlier line; anything else writes "INCONCLUSIVE <journey> -- needs: a passing walk (<why>; <dir>/run.log)" and exits 1
-    And   --out <dir> in place of --change keeps the walk under <dir> and writes no walk file (a nightly replay); bad usage or an unknown change exits 2; the last line is the verdict
+    And   a pass (exit 0, a screenshot or video saved into UI_WALK_DIR, a route and a step printed) writes "VERIFIED <journey> -- <n> step(s) on <routes> as <role>: <dir>/ (...)" into .ant/work/<name>/walk, replacing that journey's earlier line
+    And   a walk that ran and did not pass writes "FAILED <journey> -- <why>: <dir>/ (run.log)" and "- result: fail (<why>)" and exits 1; a walk that could not run writes "INCONCLUSIVE <journey> -- needs: a walk that runs (<why>; <dir>/run.log)" and "- result: not run (<why>)" and exits 2 (S-evidence-035)
+    And   --out <dir> in place of --change keeps the walk under <dir> and writes no walk file (a nightly replay); bad usage or an unknown change exits 2 and creates nothing; the last line is the verdict
+  @S-evidence-035
+  Scenario: a walk that ran and failed fails the change; a walk that could not run is debt
+    Given scripts/ui-walk.sh ran a walk command
+    Then  the walk could not run when the command exited 77 (the walk's own "cannot start": no browser, the app not up, no account), 126 or 127 (not executable, not found), or exited non-zero before printing its first "step:" line; otherwise it ran -- told from the exit status and the walk's own step lines, never from the wording of its output
+    And   a walk that ran and did not pass (a non-zero exit after a step began; exit 0 without a screenshot or video, a route or a step) is FAILED: the journey is broken, and ant evidence fails before any layer runs with "UI walk failed: <journey> ..." when the walk file has a FAILED line, or when the newest walk of a journey under .ant/work/<name>/ui/ says "- result: fail", whatever the walk file says of it
+    And   a walk that could not run is INCONCLUSIVE walk debt: the run may pass, as S-evidence-027 says of the non-VERIFIED words
 ```
 
 ## Revisions
@@ -223,3 +230,4 @@ Feature: evidence per old-coder's report
 - 2026-12-01 · ~S-evidence-029 · decision: none -- review A round 3 (opus security lens): the round-2 check read only HEAD's first-parent line, so a change's commit that came in through a second parent (a topic branch, a pull merge) and that main also took dropped out once the branch merged main; and git-flow's back-merge done with a plain git merge fast-forwarded develop to the release, past the change's commits. The walk now follows every parent, and the recorded base must be on the mainline's first-parent line -- chosen fail-closed over moving a stacked branch's base, which the same check now holds; each hold says which check held it
 - 2026-12-01 · +S-evidence-031 · decision: none -- a property test that ran zero examples is green and checked nothing; the seed makes a failure reproducible, and the max sequence length says how deep a stateful test went (salvaged from an earlier in-repo branch)
 - 2026-12-01 · +S-evidence-032 +S-evidence-033 +S-evidence-034 · decision: none -- "done" for a UI change meant the gate was green, never that anyone used the page; the walk outcomes of S-evidence-027 had no runner and nothing asked for them. Under ui_paths= a change is walked by a script that keeps screenshots or a video, or the walk file says why not (NOT VERIFIED / INCONCLUSIVE: the recorded waiver, carried as walk debt); a failed walk verifies nothing and is recorded INCONCLUSIVE (salvaged from an earlier in-repo branch)
+- 2026-12-01 · ~S-evidence-027 ~S-evidence-034 +S-evidence-035 · decision: none -- operator (2026-12-01, "two cases"): a UI walk that ran and failed a step was recorded INCONCLUSIVE and the change passed with debt, so a broken journey could ship; a walk that ran and failed now fails ant evidence, and only a walk that could not run (no browser, the app not up, a runner error before the first step) stays debt -- the runner tells the two apart from the exit status and the step lines, not from log text

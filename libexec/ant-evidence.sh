@@ -746,7 +746,8 @@ fi
 # tier: "VERIFIED <journey> -- <what was seen>", "NOT VERIFIED <journey> --
 # needs: <the concrete prerequisite>", "INCONCLUSIVE <journey> -- needs: <what
 # would decide it>". The last two are debt the commit carries and push-scope
-# lists; they do not fail the run.
+# lists; they do not fail the run. "FAILED <journey> -- ..." (a walk that ran
+# and failed, S-evidence-035) does: the journey is broken.
 walk_rows=""
 if [ -z "$review_bad" ] && [ -f "$dir/walk" ]; then
   wn=0
@@ -754,9 +755,11 @@ if [ -z "$review_bad" ] && [ -f "$dir/walk" ]; then
     wl="$(trim "${wl%$'\r'}")"; [ -n "$wl" ] || continue
     case "$wl" in '#'*) continue ;; esac
     wn=$((wn + 1))
-    if [[ "$wl" =~ ^(VERIFIED|NOT\ VERIFIED|INCONCLUSIVE)\ (.+[^[:space:]])\ --\ (.*[^[:space:]])$ ]]; then
+    if [[ "$wl" =~ ^(VERIFIED|NOT\ VERIFIED|INCONCLUSIVE|FAILED)\ (.+[^[:space:]])\ --\ (.*[^[:space:]])$ ]]; then
       wv="${BASH_REMATCH[1]}" wj="$(trim "${BASH_REMATCH[2]}")" wt="$(trim "${BASH_REMATCH[3]}")"
-      if [ "$wv" != VERIFIED ]; then
+      if [ "$wv" = FAILED ]; then
+        review_bad="UI walk failed: $(cell "${wj:0:80}") -- $(cell "${wt:0:160}") -- the journey is broken: fix it and walk it again (scripts/ui-walk.sh)"; break
+      elif [ "$wv" != VERIFIED ]; then
         case "$(tr '[:upper:]' '[:lower:]' <<<"$wt")" in "needs: "*) ;; *)
           review_bad="walk: a $wv journey names its concrete prerequisite -- \"$wv <journey> -- needs: <what would make it verifiable>\": '$(cell "${wl:0:80}")'"; break ;; esac
         if none_word "${wt#*: }"; then review_bad="walk: \"needs:\" names a concrete prerequisite, not '$(cell "${wt#*: }")'"; break; fi
@@ -830,6 +833,25 @@ if [ -z "$review_bad" ] && [ -f "$dir/walk" ]; then
 fi
 if [ -z "$review_bad" ] && [ -n "$ui_files" ] && [ ! -f "$dir/walk" ]; then
   review_bad="UI unverified: $(grep -c . <<<"$ui_files") changed UI file(s) ($(cell "$(head -1 <<<"$ui_files" | cut -c1-120)")) under ui_paths= and no walk -- walk each journey (scripts/ui-walk.sh --change $name --journey <journey> --base-url <url> --role <role> -- <command>), or write \"NOT VERIFIED <journey> -- needs: <what it would take>\" in .ant/work/$name/walk"
+fi
+# S-evidence-035: the newest walk of each journey under ui/ decides whether it
+# ran and failed, whatever the walk file says of it (a FAILED line edited into
+# NOT VERIFIED is still a broken journey). A walk's directory is
+# <UTC stamp>-<journey>, or <UTC stamp>-<journey>-<n> for the n-th walk of it
+# in one second: the stamp, then n, is the order the walks ran in.
+if [ -z "$review_bad" ] && [ -d "$dir/ui" ]; then
+  wfail="$(find "$dir/ui" -mindepth 2 -maxdepth 2 -name walk.md -type f 2>/dev/null | while IFS= read -r wm; do
+      j="$(sed -n 's/^- journey: //p' "$wm" | head -1)"; r="$(sed -n 's/^- result: //p' "$wm" | tail -1)"
+      wd="${wm%/walk.md}"; wb="${wd##*/}"; ws="${wb%%-*}"; wx="${wb#"$ws-$j"}"; wx="${wx#-}"
+      [[ "$wx" =~ ^[0-9]+$ ]] || wx=1
+      [ -n "$j" ] && printf '%s\t%s\t%s\t%s\t%s\n' "$ws" "$wx" "$j" "$r" "$wd"
+    done | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n | awk -F'\t' '{ r[$3] = $4; d[$3] = $5; if (!($3 in o)) { o[$3] = ++n; k[n] = $3 } }
+      END { for (i = 1; i <= n; i++) if (r[k[i]] ~ /^fail/) { print k[i] "\t" r[k[i]] "\t" d[k[i]]; exit } }')"
+  if [ -n "$wfail" ]; then
+    IFS=$'\t' read -r wj wr wd <<<"$wfail"
+    review_bad="UI walk failed: $(cell "${wj:0:80}") -- the newest walk (.ant/work/$name/ui/${wd##*/}/) ran and $(cell "${wr:0:160}") -- the journey is broken: fix it and walk it again (scripts/ui-walk.sh)"
+    echo "  ✗ $review_bad"
+  fi
 fi
 case "$review_bad" in "UI unverified: "*) echo "  ✗ $review_bad" ;; esac
 if [ -n "$review_bad" ]; then

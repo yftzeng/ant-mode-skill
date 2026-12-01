@@ -1,10 +1,10 @@
-# The UI walk runner and what ant evidence asks of a UI change (0.11.0, salvage item 6).
+# The UI walk runner and what ant evidence asks of a UI change (0.11.0, salvage item 6; S-evidence-035 in phase D).
 # Each must make test/ui-walk.test.sh red:
 #   kit/scripts/mutants.sh -f test/mutants/ui-walk.list -- bash test/ui-walk.test.sh
 # (S-nightly-015's one mutant is in nightly-dir.list, run with test/nightly.test.sh.)
 @@ kit/scripts/ui-walk.sh
-- if [ "$rc" -ne 0 ]; then why="the walk exited $rc"
-+ if false; then why="the walk exited $rc"
+- if [ "$rc" -ne 0 ]; then why="the walk exited $rc after
++ if false; then why="the walk exited $rc after
 - elif [ "$((shots + videos))" -eq 0 ]; then why=
 + elif false; then why=
 - elif [ -z "$routes" ] || [ "$nsteps" -eq 0 ]; then why=
@@ -19,7 +19,30 @@
 +   true || {
 - UI_WALK_ROLE="$role" UI_WALK_JOURNEY
 + UI_WALK_ROLE="" UI_WALK_JOURNEY
+# S-evidence-035: a walk that ran and failed vs one that could not run (0.11.0 phase D).
+-   *) [ "$nsteps" -gt 0 ] || ran=no why=
++   *) [ "$nsteps" -eq 0 ] || ran=no why=
+-   elif [ "$ran" = yes ]; then line="FAILED
++   elif [ "$ran" = no ]; then line="FAILED
+-   77) ran=no why="the walk could not start (exit 77)" ;;
++   77) ;;
+-   126) ran=no why="the command could not be executed (exit 126)" ;;
++   126) ;;
+-   127) ran=no why="the command was not found (exit 127)" ;;
++   127) ;;
+-   [ "$ran" = yes ] || { echo "ui-walk: NOT RUN ($why) -> $dir"; exit 2; }
++   [ "$ran" = yes ] || { echo "ui-walk: NOT RUN ($why) -> $dir"; exit 1; }
+-   elif [ "$ran" = yes ]; then echo "- result: fail ($why)"
++   elif [ "$ran" = no ]; then echo "- result: fail ($why)"
 @@ libexec/ant-evidence.sh
+-       if [ "$wv" = FAILED ]; then
++       if false; then
+-     done | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n |
++     done | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2nr |
+-     done | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n |
++     done | LC_ALL=C sort -t "$(printf '\t')" -k1,1r -k2,2n |
+-       END { for (i = 1; i <= n; i++) if (r[k[i]] ~ /^fail/)
++       END { for (i = 1; i <= n; i++) if (0)
 -              e="${e}[^/]*" ;;
 +              e="${e}.*" ;;
 -         '*') if [ "${g:$i:3}" = '**/' ]; then e="$e(.*/)?"; i=$((i + 3)); continue

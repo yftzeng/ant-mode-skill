@@ -83,7 +83,9 @@ A walk of a user-visible change ends in one of three words per journey, written 
 
 - `VERIFIED <journey> -- <what was seen>`: walked through the real UI as the target role, the outcome observed;
 - `NOT VERIFIED <journey> -- needs: <the concrete prerequisite>`: not reachable here -- a role account, a seed company, a mail sink; "no time" is not a prerequisite;
-- `INCONCLUSIVE <journey> -- needs: <what would decide it>`: walked, but what was seen does not settle it.
+- `INCONCLUSIVE <journey> -- needs: <what would decide it>`: walked, but what was seen does not settle it -- or the walk could not run (no browser, the app not up, a runner error before its first step).
+
+A walk that ran and failed is none of these: the runner writes `FAILED <journey> -- <why>: <dir>/ (run.log)`, the journey is broken, and `ant evidence` fails until it is fixed and walked again -- also when the newest walk of a journey under `.ant/work/<name>/ui/` failed and the walk file says otherwise. A journey that no longer exists: delete its walk directories.
 
 `ant evidence` refuses any other line and a vague `needs:`; the last two are not failures but debt: they leave as `Evidence-walk-debt` trailers, and `ant push-scope` lists them before the push and the deploy. "UI unverified" written in the notes is no longer an outcome.
 
@@ -93,7 +95,7 @@ A walk of a user-visible change ends in one of three words per journey, written 
 scripts/ui-walk.sh --change <name> --journey login --base-url http://localhost:3000 --role member -- npx playwright test e2e/walks/login.spec.ts
 ```
 
-It runs the command with `UI_WALK_BASE_URL`, `UI_WALK_DIR`, `UI_WALK_ROLE` and `UI_WALK_JOURNEY` set; the script saves its screenshots or video into `$UI_WALK_DIR` and prints `route: <path>` and `step: <text>` lines. Everything lands in `.ant/work/<name>/ui/<stamp>-<journey>/` (`walk.md`, `run.log`, the images), and the journey's line in the walk file is written for you: `VERIFIED login -- 2 step(s) on /login as member: .ant/work/<name>/ui/<dir>/ (...)` on a pass, `INCONCLUSIVE login -- needs: a passing walk (...)` otherwise -- a failed walk verifies nothing. Walk against a disposable stack and tenant, never a shared one.
+It runs the command with `UI_WALK_BASE_URL`, `UI_WALK_DIR`, `UI_WALK_ROLE` and `UI_WALK_JOURNEY` set; the script saves its screenshots or video into `$UI_WALK_DIR` and prints `route: <path>` and `step: <text>` lines. Everything lands in `.ant/work/<name>/ui/<stamp>-<journey>/` (`walk.md`, `run.log`, the images), and the journey's line in the walk file is written for you: `VERIFIED login -- 2 step(s) on /login as member: .ant/work/<name>/ui/<dir>/ (...)` on a pass. The runner tells a failed walk from one that could not run by the command's own result, never by what it printed: exit 77 (the script's "cannot start": check the browser and the app before the first step and exit 77), 126/127 (not executable, not found), or a non-zero exit before the first `step:` line (print each `step:` as it begins) is "could not run" -- `INCONCLUSIVE login -- needs: a walk that runs (...)`, exit 2, walk debt; any other non-pass -- a non-zero exit after a step began, or exit 0 with no screenshot, route or step -- is `FAILED`, exit 1. Walk against a disposable stack and tenant, never a shared one.
 
 **Which changes must be walked: `ui_paths=`.** With `ui_paths=frontend/** web/**/*.tsx` in `.ant/config` (space separated; `**` any depth, `*` within one directory), `ant evidence` wants a walk file for a change that touches a matching file, and every VERIFIED line in it to cite the ui-walk directory that shows it; the cited walk must have passed, hold a screenshot or video, and be newer than the changed UI files. A journey you cannot walk here is `NOT VERIFIED <journey> -- needs: ...`: that is the recorded waiver, and it leaves as walk debt. Without `ui_paths=` nothing is required, and a cited walk is still checked.
 

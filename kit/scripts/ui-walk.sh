@@ -14,19 +14,26 @@
 #   UI_WALK_ROLE      the role it signs in as
 #   UI_WALK_JOURNEY   the journey's name
 # and prints one "route: <path>" line per page it opens and one "step: <text>"
-# line per action, which walk.md lists. The directory is
+# line as each action begins, which walk.md lists. The directory is
 # .ant/work/<name>/ui/<UTC stamp>-<journey>/ (with --out, <dir>/<stamp>-<journey>/).
 #
-# A walk passes when the command exits 0, saved a screenshot or a video, and
-# printed a route and a step. With --change the journey's line in
-# .ant/work/<name>/walk is written (an earlier line for the same journey is
-# replaced): "VERIFIED <journey> -- <n> step(s) on <routes> as <role>: <dir>/
-# (<k> screenshot(s), <v> video(s))" on a pass, "INCONCLUSIVE <journey> --
-# needs: a passing walk (<why>; <dir>/run.log)" otherwise -- a failed walk
-# verifies nothing, and ant evidence lists it as debt (S-evidence-034).
+# Three outcomes (S-evidence-034, S-evidence-035), told apart by the command's
+# exit status and its step lines -- never by the wording of its output:
+#   pass         exit 0, a screenshot or a video saved, a route and a step printed
+#   could not run  exit 77 (the walk's own "cannot start": no browser, the app
+#                not up, no account), 126/127 (not executable, not found), or a
+#                non-zero exit before the first "step:" line
+#   ran, failed  anything else: a non-zero exit after a step began, or exit 0
+#                without a screenshot or video, a route or a step
+# With --change the journey's line in .ant/work/<name>/walk is written (an
+# earlier line for the same journey is replaced): "VERIFIED <journey> -- <n>
+# step(s) on <routes> as <role>: <dir>/ (<k> screenshot(s), <v> video(s))",
+# "FAILED <journey> -- <why>: <dir>/ (run.log)" -- the journey is broken and
+# ant evidence fails -- or "INCONCLUSIVE <journey> -- needs: a walk that runs
+# (<why>; <dir>/run.log)", walk debt ant evidence lists.
 #
-# Exit 0 PASS, 1 FAILED (the walk ran and did not pass), 2 not run (usage, no
-# such change, no repository).
+# Exit 0 PASS, 1 FAILED (the walk ran and did not pass), 2 not run (the walk
+# could not run; or usage, no such change, no repository: nothing created).
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "ui-walk: not run (not in a git repository)"; exit 2; }
 cd "$ROOT" || exit 2
@@ -77,10 +84,22 @@ steps="$(sed -n 's/^step: *//p' "$dir/run.log" | clean | awk 'NF' | head -50 | p
 nsteps="$(grep -c '^step: ' "$dir/run.log")"
 shots="$(find "$dir" -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) | wc -l | tr -d ' ')"
 videos="$(find "$dir" -maxdepth 1 -type f \( -iname '*.webm' -o -iname '*.mp4' \) | wc -l | tr -d ' ')"
-why=""
-if [ "$rc" -ne 0 ]; then why="the walk exited $rc"
-elif [ "$((shots + videos))" -eq 0 ]; then why="no screenshot or video in UI_WALK_DIR"
-elif [ -z "$routes" ] || [ "$nsteps" -eq 0 ]; then why="no \"route: <path>\" or no \"step: <text>\" line"
+# Could it run? The command's own result: its exit status, and whether it
+# began a step.
+ran=yes
+case "$rc" in
+  77) ran=no why="the walk could not start (exit 77)" ;;
+  126) ran=no why="the command could not be executed (exit 126)" ;;
+  127) ran=no why="the command was not found (exit 127)" ;;
+  0) ;;
+  *) [ "$nsteps" -gt 0 ] || ran=no why="the walk exited $rc before its first step" ;;
+esac
+if [ "$ran" = yes ]; then
+  why=""
+  if [ "$rc" -ne 0 ]; then why="the walk exited $rc after $nsteps step(s)"
+  elif [ "$((shots + videos))" -eq 0 ]; then why="no screenshot or video in UI_WALK_DIR"
+  elif [ -z "$routes" ] || [ "$nsteps" -eq 0 ]; then why="no \"route: <path>\" or no \"step: <text>\" line"
+  fi
 fi
 {
   echo "# UI walk: $journey ($stamp)"
@@ -94,19 +113,23 @@ fi
   echo "- finished: $finished"
   printf -- '- command:'; printf ' %q' "$@"; echo
   echo "- artifacts: $shots screenshot(s), $videos video(s)"
-  if [ -z "$why" ]; then echo "- result: pass"; else echo "- result: fail ($why)"; fi
+  if [ -z "$why" ]; then echo "- result: pass"
+  elif [ "$ran" = yes ]; then echo "- result: fail ($why)"
+  else echo "- result: not run ($why)"; fi
 } > "$dir/walk.md"
 
 if [ -n "$change" ]; then
   wf=".ant/work/$change/walk"
   if [ -z "$why" ]; then line="VERIFIED $journey -- $nsteps step(s) on $routes as $(printf '%s' "$role" | clean): $dir/ ($shots screenshot(s), $videos video(s))"
-  else line="INCONCLUSIVE $journey -- needs: a passing walk ($why; $dir/run.log)"; fi
+  elif [ "$ran" = yes ]; then line="FAILED $journey -- $why: $dir/ (run.log)"
+  else line="INCONCLUSIVE $journey -- needs: a walk that runs ($why; $dir/run.log)"; fi
   # One line per journey: an earlier line for it is replaced.
-  { [ -f "$wf" ] && awk -v j="$journey" '{ s = $0; sub(/^(VERIFIED|NOT VERIFIED|INCONCLUSIVE) /, "", s); if (index(s, j " -- ") == 1) next; print }' "$wf"
+  { [ -f "$wf" ] && awk -v j="$journey" '{ s = $0; sub(/^(VERIFIED|NOT VERIFIED|INCONCLUSIVE|FAILED) /, "", s); if (index(s, j " -- ") == 1) next; print }' "$wf"
     printf '%s\n' "$line"; } > "$wf.tmp" && mv "$wf.tmp" "$wf"
 fi
 if [ -n "$why" ]; then
   tail -n 10 "$dir/run.log" | LC_ALL=C tr -d '\000-\010\013-\037\177' | sed 's/^/  /'
+  [ "$ran" = yes ] || { echo "ui-walk: NOT RUN ($why) -> $dir"; exit 2; }
   echo "ui-walk: FAILED ($why) -> $dir"; exit 1
 fi
 echo "ui-walk: PASS ($shots screenshot(s), $videos video(s), $nsteps step(s)) -> $dir"
