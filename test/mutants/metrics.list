@@ -1,0 +1,25 @@
+# ant metrics (0.11.0, salvage item 7). Each must make test/metrics.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/metrics.list -- bash test/metrics.test.sh
+@@ libexec/ant-metrics.sh
+-       if ($4 ~ /This reverts commit [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]/) kind = "trailer"
++       if (0) kind = "trailer"
+-       else if ($3 ~ /^([Rr]evert(\([^)]*\))?!?:|Revert ")/) kind = "subject"
++       else if ($3 ~ /^([Rr]evert(\([^)]*\))?!?:)/) kind = "subject"
+-     { sub(/^\n+/, "") } NF >= 3 && $2 + 0 >= cut {
++     { sub(/^\n+/, "") } NF >= 3 {
+- git log --no-merges --format=
++ git log --format=
+-     if [ $(( ct - pct )) -le $(( fixdays * 86400 )) ] && [ "$pct" -gt "$best_ct" ]; then best="$prev" best_ct="$pct"; fi
++     if [ "$pct" -gt "$best_ct" ]; then best="$prev" best_ct="$pct"; fi
+-   [[ "$subj" =~ ^fix(\([^\)]*\))?!?: ]] || continue
++   [[ "$subj" =~ ^fix ]] || continue
+-   hot="$(awk -F'\t' -v s="$since" 'NF >= 5 && $2 >= s' "$ledger" | wc -l | tr -d ' ')"
++   hot="$(awk -F'\t' -v s="$since" 'NF >= 5' "$ledger" | wc -l | tr -d ' ')"
+-   hot_open="$(awk -F'\t' -v s="$since" 'NF >= 5 && $2 >= s && $5 ~ /^open/' "$ledger" | wc -l | tr -d ' ')"
++   hot_open="$(awk -F'\t' -v s="$since" 'NF >= 5 && $2 >= s' "$ledger" | wc -l | tr -d ' ')"
+- awk -F'\t' '$3 != "-" { printf "    %s %s\n", substr($1, 1, 12), $4 }' "$w/commits" | strip_unsafe
++ awk -F'\t' '$3 != "-" { printf "    %s %s\n", substr($1, 1, 12), $4 }' "$w/commits"
+- [[ "$days" =~ ^[1-9][0-9]{0,4}$ ]] ||
++ [[ "$days" =~ ^[0-9a-z]+$ ]] ||
+- git rev-parse -q --verify "$branch^{commit}" >/dev/null ||
++ true ||
