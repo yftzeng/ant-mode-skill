@@ -482,6 +482,11 @@ printf -- '- `P1` **ESC-ENTRY** %s]0;owned%s\\ %s[2J\n' "$E" "$E" "$E" > "$UB/do
 check "an untrusted clone's backlog text reaches the terminal with no control character" \
   'grep -q "ESC-ENTRY" "$T/u9" && ! LC_ALL=C grep -q "$E" "$T/u9"'
 (cd "$UB" && git checkout -q -- .ant/config docs/backlog.md)
+# A FIFO at the default backlog path (a tarball's) is no backlog: never waited on (review B r9).
+rm "$UB/docs/backlog.md"; mkfifo "$UB/docs/backlog.md"
+(cd "$UB" && timeout 20 "$ANT" backlog check) > "$T/u13" 2>&1; rc=$?
+check "an untrusted clone whose default backlog is a FIFO: check does not wait on it" '[ $rc -ne 124 ] && grep -q "SKIPPED\|not read\|no backlog" "$T/u13"'
+rm "$UB/docs/backlog.md"; (cd "$UB" && git checkout -q -- docs/backlog.md)
 # Each piece on its own (review B r8): run as ant backlog runs it, with
 # --no-config, the counter and the module it imports open no .ant/config at
 # all (an audit hook sees every open) ...

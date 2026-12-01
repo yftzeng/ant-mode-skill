@@ -436,6 +436,29 @@ check "stale: untrusted, a partial clone fetches nothing, and a search git could
 GIT_CONFIG_GLOBAL="$T/gc-stale" git config --global --add ant.trustedRepo "$(cd -P "$T/stale-pc" && pwd -P)"
 check "stale: trusted, a partial clone finds the fix as a full clone does (exit 0)" \
   '(cd "$T/stale-pc" && GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale THE_FIX_STRING --deployed "$(git -C "$S" rev-parse HEAD)") > "$T/t12" 2>&1'
+# Nor a file a config names for the search to read (a FIFO would hold it
+# forever, /dev/zero would fill memory): no order file, no mailmap (review B r9).
+mkfifo "$T/cfg-fifo"
+git config diff.orderFile "$T/cfg-fifo"; git config mailmap.file "$T/cfg-fifo"
+check "stale: the search reads no order file or mailmap a config names (a FIFO there holds nothing)" \
+  'timeout 20 "$ANT" stale THE_FIX_STRING --deployed "$(git rev-parse HEAD)" > "$T/t13" 2>&1; [ $? -eq 0 ]'
+git config --unset diff.orderFile; git config --unset mailmap.file
+# Its own text, capped and filtered: a long subject, a deployed_sha_cmd's output.
+echo "LONG_FIX_STRING" >> f; git add f; git commit -q --no-verify -m "$(head -c 20000 /dev/zero | tr '\0' x)"
+check "stale: the fix line is capped" '"$ANT" stale LONG_FIX_STRING --deployed "$(git rev-parse HEAD)" > "$T/t14" 2>&1 && [ "$(wc -c < "$T/t14")" -lt 2000 ]'
+mkdir -p "$T/esc" && (cd "$T/esc" && git init -q . && git config user.email t@example.invalid && git config user.name t && echo ESC_DEP > a && git add a && git commit -qm a &&
+  mkdir -p .ant && printf 'deployed_sha_cmd=printf "\\033]0;owned\\007dev"\n' > .ant/config)
+GIT_CONFIG_GLOBAL="$T/gc-stale" git config --global --add ant.trustedRepo "$(cd -P "$T/esc" && pwd -P)"
+check "stale: a deployed_sha_cmd's output is printed with no control character" \
+  '(cd "$T/esc" && GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale ESC_DEP) > "$T/t15" 2>&1; [ $? -eq 4 ] && grep -q "not a commit id" "$T/t15" && ! LC_ALL=C grep -q $'"'"'\033'"'"' "$T/t15"'
+# No history is "not found", and a shallow clone cannot say "not fixed" (review B r9).
+mkdir -p "$T/empty" && (cd "$T/empty" && git init -q .)
+check "stale: a repository with no commits: not found in history (exit 1)" '(cd "$T/empty" && "$ANT" stale ANYTHING) > "$T/t16" 2>&1; [ $? -eq 1 ] && grep -q "not found in history" "$T/t16"'
+mkdir -p "$T/gone" && (cd "$T/gone" && git init -q . && git config user.email t@example.invalid && git config user.name t &&
+  echo GONE_STRING > a && git add a && git commit -qm add && echo other > a && git commit -qam drop && echo more >> a && git commit -qam more)
+git clone -q --depth 1 "file://$T/gone" "$T/gone-shallow" 2>/dev/null
+check "stale: in a shallow clone a string not found is unknown (exit 4), never \"not fixed\"" \
+  '(cd "$T/gone-shallow" && "$ANT" stale GONE_STRING) > "$T/t17" 2>&1; [ $? -eq 4 ] && grep -q "shallow" "$T/t17"'
 # Untrusted, a lookup of --deployed fetches nothing either: a promisor remote
 # whose fetch would run the repository's core.sshCommand.
 mkdir -p "$T/lz" && (cd "$T/lz" && git init -q . && git config user.email t@example.invalid && git config user.name t &&

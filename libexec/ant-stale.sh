@@ -29,23 +29,33 @@ trusted=""; repo_trusted && trusted=1
 # the repository's git config (a tarball's) names, such as core.sshCommand
 # (review B r8). In yours, a partial clone fetches what the search needs.
 [ -n "$trusted" ] || export GIT_NO_LAZY_FETCH=1
-# No textconv and no signature check: the search runs no program a config
-# names (review B r7, r8). git's own status is read: a search git could not
-# finish (a partial clone that may not fetch, missing objects) is no answer,
-# never "not fixed".
-found="$(git log --no-textconv --no-show-signature -S"$needle" --reverse --format=%H 2>/dev/null)"; src=$?
+if ! git rev-parse -q --verify HEAD > /dev/null 2>&1; then
+  echo "ant stale: not found in history -- not fixed (the repository has no commits)"
+  exit 1
+fi
+# No textconv, no signature check, no order file, no mailmap: the search runs
+# no program and reads no file a config names -- a gpg.program, a FIFO or
+# /dev/zero as diff.orderFile or mailmap.file (review B r7, r8, r9). git's own
+# status is read: a search git could not finish (a partial clone that may not
+# fetch, missing objects) is no answer, never "not fixed".
+found="$(git log --no-textconv --no-show-signature --no-mailmap -O/dev/null -S"$needle" --reverse --format=%H 2>/dev/null)"; src=$?
 fix="${found%%$'\n'*}"
 if [ "$src" -ne 0 ]; then
-  note=""; [ -n "$trusted" ] || note="; a partial clone of a repository not trusted fetches nothing"
+  note=""; [ -n "$trusted" ] || note="; in a repository not trusted git fetches nothing, so a partial clone cannot be searched"
   echo "ant stale: the history could not be searched (git log exit $src$note) -- whether it is fixed is unknown"
   exit 4
 fi
 if [ -z "$fix" ]; then
+  # A shallow clone lacks the history before its cut: absent is unknown there.
+  if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then
+    echo "ant stale: not found in this shallow clone's history -- whether it is fixed is unknown (the history before the cut is not here: git fetch --unshallow)"
+    exit 4
+  fi
   echo "ant stale: not found in history -- not fixed (or fixed in other words: try another string)"
   exit 1
 fi
-# The subject is the repository's text: through the filter ant status uses.
-echo "  fix: $(git log -1 --no-show-signature --format='%h %cs %s' "$fix" | strip_unsafe)"
+# The subject is the repository's text: capped, through the filter ant status uses.
+echo "  fix: $(git log -1 --no-show-signature --no-mailmap --format='%h %cs %s' "$fix" | head -c 300 | strip_unsafe)"
 
 why="no --deployed, no deployed_sha_cmd"
 if [ -z "$deployed" ]; then
@@ -66,7 +76,7 @@ if [ -z "$deployed" ]; then
   exit 4
 fi
 if ! [[ "$deployed" =~ ^[0-9a-f]{7,40}$ ]]; then
-  echo "ant stale: fixed in ${fix:0:12}, deployed state unknown ('$deployed' is not a commit id: a ref name would resolve to this clone, not the deploy)"
+  echo "ant stale: fixed in ${fix:0:12}, deployed state unknown ('$(printf '%s' "${deployed:0:40}" | LC_ALL=C tr -cd '[:alnum:] ._/:-')' is not a commit id: a ref name would resolve to this clone, not the deploy)"
   exit 4
 fi
 if ! git cat-file -e "$deployed^{commit}" 2>/dev/null; then

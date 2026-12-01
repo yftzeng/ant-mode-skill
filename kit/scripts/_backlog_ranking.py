@@ -243,9 +243,10 @@ def find_root(start: str | None = None) -> Path | None:
     return None
 
 
-# --no-config clears it for the whole process: the sibling citation module
-# loads a config when it is imported, and must not open an untrusted one
-# either (review B r7).
+# --no-config clears it for the length of main()'s call: the sibling citation
+# module loads a config when it is first imported, and must not open an
+# untrusted one either (review B r7). A sibling first imported during such a
+# call keeps the defaults it loaded then.
 _READ_CONFIG = True
 
 
@@ -689,7 +690,9 @@ def _untracked(c: Config) -> str:
 
 def _read(c: Config) -> tuple[str | None, str]:
     f = c.backlog_file()
-    if _outside(c) or _untracked(c):
+    # A regular file only: a FIFO at the path (a tarball's) is no backlog, and
+    # is never waited on (review B r9).
+    if not f.is_file() or _outside(c) or _untracked(c):
         return None, str(f)
     try:
         return f.read_text(encoding="utf-8"), str(f)
