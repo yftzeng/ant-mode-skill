@@ -289,6 +289,24 @@ check "a cited tag naming its commit in upper-case hex names it, as git reads it
   '[ "$(cat "$T/s4hup.rc")" -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4hup"'
 check "a cited tag whose tag line has no LF inside it names nothing, as git refuses it: no dangling citation" \
   '[ "$(cat "$T/s4hnolf.rc")" -eq 0 ] && grep -qF "0 dangling of 2 candidate(s)" "$T/s4hnolf"'
+# Review B r15 (opus): git's tag parser ends the type at a NUL (a type line
+# under 20 bytes), so "type commit<NUL>x" names a commit; and it refuses a tag
+# shorter than the id length + 24 bytes. The reader follows git both ways.
+(cd "$T/bt" && sc="$(git rev-parse 'small^{commit}')" &&
+ printf 'object %s\ntype commit\0x\ntag nul\ntagger t <t@example.invalid> 1700000000 +0000\n\nnul\n' "$sc" | git hash-object -t tag -w --stdin --literally > "$T/bt.nul" &&
+ printf 'object %s\ntype tag\ntag \n' "$(git rev-parse small)" | git hash-object -t tag -w --stdin --literally > "$T/bt.tiny" &&
+ [ "$(git cat-file -s "$(cat "$T/bt.tiny")")" -lt 64 ])
+(cd "$T/bt" && printf 'object %s\ntype commit\0xxxxxxxxxxxxx\ntag nul20\n\nn\n' "$(git rev-parse 'small^{commit}')" | git hash-object -t tag -w --stdin --literally > "$T/bt.nul20")
+for n in nul tiny nul20; do
+  printf -- '- `P2` **x** -- see `%s` and `%s`\n' "$(git -C "$T/bt" rev-parse --short=12 HEAD)" "$(cat "$T/bt.$n")" > "$T/bt/docs/backlog.md"
+  python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check > "$T/s4h$n" 2>&1; echo $? > "$T/s4h$n.rc"
+done
+check "a cited tag whose type line is commit, a NUL and more names its commit, as git reads it: the dangling commit is found" \
+  '[ "$(cat "$T/s4hnul.rc")" -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4hnul"'
+check "a cited tag shorter than git's floor (id length + 24 bytes) names nothing, as git refuses it: no dangling citation" \
+  '[ "$(cat "$T/s4htiny.rc")" -eq 0 ] && grep -qF "0 dangling of 2 candidate(s)" "$T/s4htiny"'
+check "a cited tag whose type line is 20 bytes or more names nothing, as git refuses it, NUL or not: no dangling citation" \
+  '[ "$(cat "$T/s4hnul20.rc")" -eq 0 ] && grep -qF "0 dangling of 2 candidate(s)" "$T/s4hnul20"'
 # A tag header naming its commit by an abbreviated id is no tag git reads
 # (review B r13): it names nothing, so it is no dangling citation either.
 (cd "$T/bt" && c="$(git rev-parse HEAD)" &&

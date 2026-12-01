@@ -284,9 +284,11 @@ def _tag_targets(root: pathlib.Path, tags: list[str]) -> dict[str, tuple[str, st
     read as a stream: what a tag names is not held by this process, and of a
     tag only its header (git reads each tag whole: callers pass none over
     _TAG_MAX). The header is read as git's tag parser reads it, inside the
-    tag's own bytes: "object <full id>" (either case), "type <type>" and
-    "tag <name>", each ending in an LF of the tag; one git would not parse
-    names nothing (review B r13, r14). An answer cut short raises."""
+    tag's own bytes: "object <full id>" (either case), "type <type>" (under
+    20 bytes, ending at a NUL as git's strcmp does) and "tag <name>", each
+    ending in an LF of the tag, in a tag of at least the id length + 24
+    bytes; one git would not parse names nothing (review B r13, r14, r15).
+    An answer cut short raises."""
     def read(out: IO[bytes]) -> tuple[dict[str, tuple[str, str]], bool]:
         named: dict[str, tuple[str, str]] = {}
         for t in tags:
@@ -308,10 +310,11 @@ def _tag_targets(root: pathlib.Path, tags: list[str]) -> dict[str, tuple[str, st
                     raise Unreadable(f"git cat-file --batch stopped inside {t[:12]}")
                 left -= len(b)
             if (len(lines) == 3 and all(ln.endswith(b"\n") for ln in lines)
+                    and int(w[2]) >= len(t) + 24 and len(lines[1]) - 6 < 20
                     and lines[0].startswith(b"object ") and lines[1].startswith(b"type ")
                     and lines[2].startswith(b"tag ")):
                 tid = lines[0][7:-1].decode("ascii", "replace").lower()
-                tty = lines[1][5:-1].decode("ascii", "replace")
+                tty = lines[1][5:-1].split(b"\0", 1)[0].decode("ascii", "replace")
                 if _FULL.fullmatch(tid):
                     named[t] = (tid, tty)
         return named, False
