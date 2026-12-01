@@ -29,6 +29,8 @@ conf() {
 # .ant/config, committed paths and keys -- is in scope. A .git directory the
 # user unpacked or copied from elsewhere is not: git runs its config for any
 # repository the user owns, and ant defends no further than git does there.
+# Trusting is another matter: it makes the repository's .ant/config the
+# user's own (its commands run), so trust only one whose config you would run.
 # A directory's real path, or nothing: a path holding a newline is refused
 # (it would read as two names wherever it is compared, and $(...) drops a
 # trailing one).

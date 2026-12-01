@@ -6,7 +6,10 @@
 #   exit 1  the string was never committed: not fixed (or fixed in other words)
 #   exit 3  fixed, NOT deployed -- fixed but not deployed is not fixed
 #   exit 4  fixed, deployed state unknown -- said, not assumed; or the history
-#           could not be searched (fixed or not is unknown)
+#           could not be searched (fixed or not is unknown): a search git
+#           could not finish, HEAD on no commit while some ref exists, or a
+#           string a shallow clone does not find (a repository with no ref at
+#           all is exit 1)
 #
 # The deployed commit comes from --deployed, else `deployed_sha_cmd` in
 # .ant/config (for example a curl of the service's version endpoint) -- run

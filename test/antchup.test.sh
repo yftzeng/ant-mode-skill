@@ -287,6 +287,10 @@ st9
 # @N-antchup-003
 check "ant status never trusts a repository itself, and the skill never runs the trust command for the user" \
   '! grep -qF "$UCR" "$GIT_CONFIG_GLOBAL" && grep -q "never run the trust command" "$HOME_DIR/skills/antchup/SKILL.md"'
+# What trusting risks is the repository's own config running, not where its
+# .git came from: "you cloned it" is no reason to trust (review B r11).
+check "the skill names what trusting risks -- its .ant/config chooses what is read and runs its command -- and never takes \"cloned\" as a reason" \
+  'grep -qF "choose what ant reads and run its" "$HOME_DIR/skills/antchup/SKILL.md" && grep -qF "never because they cloned it" "$HOME_DIR/skills/antchup/SKILL.md"'
 check "a glob or a parent directory in ant.trustedRepo trusts nothing: the match is exact" 'grep -q "^trust  not trusted" "$T/out9" && [ ! -e "$T/ran-local-stage" ]'
 NL=$'\n'
 mkdir -p "$T/tp"; git config --global --add ant.trustedRepo "$(cd -P "$T/tp" && pwd -P)"

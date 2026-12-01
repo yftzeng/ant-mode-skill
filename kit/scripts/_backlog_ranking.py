@@ -85,7 +85,7 @@ KEYS: list[tuple[str, str, str]] = [
      "a deploy record in the file: group 1 the commit deployed"),
     ("backlog_undeployed_re", r"(?i)\b(?:not (?:yet )?deployed|never deployed|undeployed)\b",
      "a claim that a fix is not deployed yet"),
-    ("backlog_quote_re", r'"[^"\n]*"|“[^”\n]*”',
+    ("backlog_quote_re", r'"[^"\n]*"|“[^“”\n]*”',
      "quoted text: a claim inside quotes is talk about the words, not a claim "
      "(empty: no quotes)"),
     ("backlog_dangling_baseline", "0",
@@ -525,10 +525,11 @@ def _bodies(text: str, c: Config):
     """(line number, body lines) of every open entry."""
     lines = text.split("\n")
     starts = [i + 1 for i, line in enumerate(lines) if c.item.match(line)]
+    # The next entry's line by a lookup: a list search per entry was quadratic
+    # in the entries (review B r11: 100k entries held show for half a minute).
+    after = dict(zip(starts, [*starts[1:], None]))
     for ln, _pri, _head in open_items(text, c):
-        i = starts.index(ln)
-        nxt = starts[i + 1] if i + 1 < len(starts) else None
-        yield ln, _item_body(lines, ln, nxt).split("\n")
+        yield ln, _item_body(lines, ln, after[ln]).split("\n")
 
 
 def _claims_undeployed(line: str, c: Config) -> bool:
@@ -540,7 +541,9 @@ def _claims_undeployed(line: str, c: Config) -> bool:
 
 def stale_deploy_markers(text: str, is_ancestor: Callable[[str, str], bool],
                          extra_bases: Iterable[str] = (),
-                         cfg: Config | None = None) -> list[tuple[int, list[str]]]:
+                         cfg: Config | None = None,
+                         deployed_of: Callable[[list[str], list[str]], set[str]] | None = None
+                         ) -> list[tuple[int, list[str]]]:
     """Lines of open entries whose "not deployed" no longer holds:
     [(line number, [sha, ...]), ...].
 
@@ -552,20 +555,29 @@ def stale_deploy_markers(text: str, is_ancestor: Callable[[str, str], bool],
     The bases are the commits the file records as deployed plus extra_bases:
     pass the commit running in production, or the latest deploy is invisible
     until someone writes it down.
+
+    deployed_of(shas, bases) answers for every claim at once -- the shas
+    reachable from any base -- as check passes git's batch; without it,
+    is_ancestor is asked per pair, which a file of many records and claims
+    makes a git process per pair (review B r11).
     """
     c = cfg or active()
     bases = list(dict.fromkeys([*deployed_shas(text, c), *extra_bases]))
     if not bases:
         return []
-    out: list[tuple[int, list[str]]] = []
+    claims: list[tuple[int, list[str]]] = []
     for ln, body in _bodies(text, c):
         for k, line in enumerate(body):
             if not _claims_undeployed(line, c):
                 continue
             shas = list(dict.fromkeys(SHA.findall(line)))
-            if shas and all(any(is_ancestor(sh, b) for b in bases) for sh in shas):
-                out.append((ln + k, shas))
-    return out
+            if shas:
+                claims.append((ln + k, shas))
+    if deployed_of is not None:
+        dep = deployed_of(list(dict.fromkeys(s for _, ss in claims for s in ss)), bases)
+        return [(ln, shas) for ln, shas in claims if all(s in dep for s in shas)]
+    return [(ln, shas) for ln, shas in claims
+            if all(any(is_ancestor(sh, b) for b in bases) for sh in shas)]
 
 
 def unjudgeable_deploy_claims(text: str, cfg: Config | None = None) -> list[tuple[int, str]]:
@@ -688,8 +700,9 @@ def _untracked(c: Config) -> str:
     return f"git could not say whether git tracks it (rc {t.returncode})"
 
 
-#: The backlog is read whole, so bounded as .ant/config is: a tarball's sparse
-#: file of any apparent size is refused, never allocated (review B r10).
+#: The backlog is read whole, so bounded as .ant/config is: a committed file
+#: of any size (a few KB packed) or a sparse one is refused, never allocated
+#: (review B r10).
 _BACKLOG_MAX = 8 << 20
 
 
@@ -709,9 +722,20 @@ def _read(c: Config) -> tuple[str | None, str]:
     try:
         with f.open(encoding="utf-8") as fh:
             text = fh.read(_BACKLOG_MAX + 1)
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None, str(f)
     return (None if len(text) > _BACKLOG_MAX else text), str(f)
+
+
+def _not_utf8(c: Config) -> bool:
+    try:
+        with c.backlog_file().open("rb") as fh:
+            fh.read(_BACKLOG_MAX).decode("utf-8")
+        return False
+    except UnicodeDecodeError:
+        return True
+    except OSError:
+        return False
 
 
 def _missing(c: Config, name: str, verb: str) -> int:
@@ -735,6 +759,10 @@ def _missing(c: Config, name: str, verb: str) -> int:
     if _too_big(c):
         print(f"  ✗ backlog={c.path} is over {_BACKLOG_MAX >> 20} MiB: not read")
         print(f"{name}: FAILED (backlog={c.path} over {_BACKLOG_MAX >> 20} MiB)")
+        return 1
+    if c.backlog_file().is_file() and _not_utf8(c):
+        print(f"  ✗ backlog={c.path} is not UTF-8: not read")
+        print(f"{name}: FAILED (backlog={c.path} not UTF-8)")
         return 1
     if "backlog" in c.set_keys:
         print(f"  ✗ backlog={c.path} is set and there is no such file -- moved, or renamed?")
@@ -822,8 +850,10 @@ def cmd_check(c: Config, name: str, deployed: str) -> int:
     toks = D.cited_tokens(text)
     head = _git(root, "rev-parse", "-q", "--verify", "HEAD^{commit}")
     shallow = _git(root, "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
-    is_commit = D.git_is_commit(root)
     is_anc = D.git_is_ancestor(root)
+    # One git process resolves every id and one walk answers reachability: a
+    # process per id let a committed backlog hold check for minutes (review B r11).
+    ids = D.git_commits(root, toks) if toks and head.returncode == 0 and not shallow else {}
     if not toks:
         print("  - the backlog cites no commit (`<7-40 hex>`): nothing to check")
     elif head.returncode != 0 or shallow:
@@ -834,7 +864,8 @@ def cmd_check(c: Config, name: str, deployed: str) -> int:
         print(f"  ✗ {why}: a cited commit would read as not a commit, and a dangling one would go unseen")
         failed.append("citations unreadable")
     else:
-        bad = D.dangling(toks, is_commit, lambda t: is_anc(t))
+        reach = D.git_reach(root, list(ids), ["HEAD"])
+        bad = D.dangling(toks, lambda t: t in ids, lambda t: t in reach)
         if len(bad) > c.baseline:
             print(f"  ✗ {len(bad)} cited commit(s) HEAD cannot reach (baseline {c.baseline}): "
                   "a staleness check on them answers \"not in\", which reads like \"not fixed\"")
@@ -861,7 +892,8 @@ def cmd_check(c: Config, name: str, deployed: str) -> int:
     base = (f"base {deployed[:12]}, deployed" if deployed else
             (f"base: the {len(recorded)} deploy(s) the file records; a later deploy is invisible "
              "without --deployed or deployed_sha_cmd=" if recorded else "no base"))
-    stale = stale_deploy_markers(text, lambda s, b: is_anc(s, b), (deployed,) if deployed else (), c)
+    stale = stale_deploy_markers(text, lambda s, b: is_anc(s, b), (deployed,) if deployed else (), c,
+                                 deployed_of=lambda shas, bases: D.git_reach(root, shas, bases))
     if stale:
         print(f"  ! {len(stale)} line(s) still say not deployed, and every commit they name is ({base}):")
         for ln, shas in stale[:12]:

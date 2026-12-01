@@ -493,6 +493,27 @@ truncate -s 512M "$UB/docs/backlog.md"
 (cd "$UB" && ulimit -v 700000 && timeout 30 "$ANT" backlog check) > "$T/u14" 2>&1; rc=$?
 check "an untrusted clone whose backlog is a sparse 512 MiB file: refused by its size, not read" '[ $rc -eq 1 ] && grep -q "over 8 MiB" "$T/u14"'
 rm "$UB/docs/backlog.md"; (cd "$UB" && git checkout -q -- docs/backlog.md)
+# Committed content under 8 MiB holds "what next" for no time that grows
+# faster than the file (review B r11): each shape below took minutes or hours
+# before. A minute of slack for a loaded host; linear, each takes seconds.
+ubl() { python3 -c "$1" > "$UB/docs/backlog.md"; }
+ubl 'import sys; sys.stdout.write("".join("- `P1` **e%d** -- x\n" % i for i in range(200000)))'
+(cd "$UB" && timeout 60 "$ANT" backlog show) > "$T/u15" 2>&1; rc=$?
+check "an untrusted clone's backlog of 200k entries: show reads each entry's body once (not quadratic)" '[ $rc -eq 1 ] || [ $rc -eq 0 ] && grep -q "200000 open" "$T/u15"'
+ubl 'import sys; sys.stdout.write("- `P1` **q** -- " + "“" * 400000 + "\n")'
+(cd "$UB" && timeout 60 "$ANT" backlog check) > "$T/u16" 2>&1; rc=$?
+check "an untrusted clone's line of 400k opening curly quotes: the default quote pattern is linear" '[ $rc -eq 0 ] && last "$T/u16" | grep -qxF "ant backlog check: OK (1 open)"'
+ubl 'import sys; sys.stdout.write("- `P1` **c** -- " + " ".join("`%07x`" % (0xf000000 + i) for i in range(60000)) + "\n")'
+(cd "$UB" && timeout 60 "$ANT" backlog check) > "$T/u17" 2>&1; rc=$?
+check "an untrusted clone's 60k cited ids: git resolves them in one go, not one process each" '[ $rc -eq 0 ] && grep -qF "0 dangling of 60000 candidate(s)" "$T/u17"'
+ubl 'import sys; w = sys.stdout.write; w("- `P1` **d** -- " + " ".join("deployed `%07x`" % (0xe000000 + i) for i in range(400)) + "\n"); w("".join("  not deployed `%07x`\n" % (0xd000000 + i) for i in range(400)))'
+(cd "$UB" && timeout 60 "$ANT" backlog check) > "$T/u18" 2>&1; rc=$?
+check "an untrusted clone's 400 deploy records x 400 claims: no git process per pair" '[ $rc -eq 0 ] && grep -qF "no stale \"not deployed\" claim" "$T/u18"'
+printf -- '- `P1` **bad** -- \377\n' > "$UB/docs/backlog.md"
+(cd "$UB" && "$ANT" backlog check) > "$T/u19" 2>&1; rc=$?
+check "an untrusted clone's backlog that is not UTF-8: check fails saying so, not with a traceback" \
+  '[ $rc -eq 1 ] && ! grep -q Traceback "$T/u19" && grep -q "not UTF-8" "$T/u19"'
+(cd "$UB" && git checkout -q -- docs/backlog.md)
 # Each piece on its own (review B r8): run as ant backlog runs it, with
 # --no-config, the counter and the module it imports open no .ant/config at
 # all (an audit hook sees every open) ...

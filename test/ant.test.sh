@@ -409,7 +409,13 @@ chmod 644 .ant/config
 printf 'f diff=ev\n' > .gitattributes; git config diff.ev.textconv "touch '$T/textconv-ran'; cat"
 check "stale: its history search runs no textconv a config names" \
   '"$ANT" stale THE_FIX_STRING --deployed "$(git rev-parse HEAD)" > /dev/null 2>&1; [ ! -e "$T/textconv-ran" ]'
-rm -f .gitattributes; git config --unset diff.ev.textconv
+git config --unset diff.ev.textconv
+# In scope as well: a committed .gitattributes choosing a driver of the user's
+# own global config, in a plain clone -- the flag is a promise (review B r11).
+git config -f "$T/gc-user" diff.ev.textconv "touch '$T/textconv-user-ran'; cat"
+check "stale: a committed .gitattributes reaches no textconv driver of the user's own global config" \
+  'GIT_CONFIG_GLOBAL="$T/gc-user" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale THE_FIX_STRING --deployed "$(git rev-parse HEAD)" > /dev/null 2>&1; [ ! -e "$T/textconv-user-ran" ]'
+rm -f .gitattributes
 # Nor a signature check: a signed commit with log.showSignature and a
 # gpg.program in that config (review B r8).
 echo "SIGNED_FIX_STRING" >> f; git add f
@@ -420,6 +426,12 @@ git config log.showSignature true; git config gpg.program "$T/fakegpg"
 check "stale: its history search and its fix line run no gpg.program a config names" \
   '"$ANT" stale SIGNED_FIX_STRING --deployed "$(git rev-parse HEAD)" > /dev/null 2>&1; [ ! -e "$T/gpg-ran" ]'
 git config --unset log.showSignature; git config --unset gpg.program
+# ... and the clone's signed commits under the user's own log.showSignature
+# and gpg (review B r11).
+printf '#!/bin/sh\ntouch "%s/gpg-user-ran"\nexit 1\n' "$T" > "$T/fakegpg-user"; chmod +x "$T/fakegpg-user"
+git config -f "$T/gc-user" log.showSignature true; git config -f "$T/gc-user" gpg.program "$T/fakegpg-user"
+check "stale: a clone's signed commits run no gpg of the user's own global config" \
+  'GIT_CONFIG_GLOBAL="$T/gc-user" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale SIGNED_FIX_STRING --deployed "$(git rev-parse HEAD)" > /dev/null 2>&1; [ ! -e "$T/gpg-user-ran" ]'
 # A commit subject is the repository's text: printed through the filter.
 echo "ESC_FIX_STRING" >> f; git add f; git commit -q --no-verify -m "$(printf 'fix \033]0;owned\007 \033[2J it')"
 check "stale: a commit subject reaches the output with no control character (review B r8)" \

@@ -44,6 +44,7 @@
 #
 # Keys in .ant/config (each optional; `ant backlog config` prints them):
 #   backlog=                    the file (default docs/backlog.md); a file git tracks
+#                               (read up to 8 MiB, UTF-8)
 #   backlog_priorities=         the scale, highest first (default P0 P1 P2 P3 P4)
 #   backlog_item_re=            an entry line: group 1 priority, group 2 the rest
 #                               (default: "- `P1` ..." from the scale)

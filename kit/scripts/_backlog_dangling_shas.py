@@ -98,6 +98,60 @@ def git_is_commit(root: pathlib.Path) -> Callable[[str], bool]:
     return f
 
 
+_HEX = re.compile(r"[0-9a-f]{4,64}")
+
+
+def git_commits(root: pathlib.Path, names: Iterable[str]) -> dict[str, str]:
+    """{name: full commit id} for each name git resolves as a commit, in one
+    `git cat-file --batch-check` for all of them: a process per id let a
+    committed backlog hold check for minutes (review B r11). Only hex names
+    reach git."""
+    names = [n for n in dict.fromkeys(names) if _HEX.fullmatch(n)]
+    if not names:
+        return {}
+    r = subprocess.run(["git", "cat-file", "--batch-check=%(objectname) %(objecttype)"], cwd=root,
+                       input="".join(f"{n}^{{commit}}\n" for n in names), capture_output=True, text=True)
+    out: dict[str, str] = {}
+    got = r.stdout.split("\n") if r.returncode == 0 else []
+    for n, line in zip(names, got):
+        w = line.split()
+        if len(w) == 2 and w[1] == "commit" and _HEX.fullmatch(w[0]):
+            out[n] = w[0]
+    return out
+
+
+def git_reach(root: pathlib.Path, names: Iterable[str], tips: Iterable[str]) -> set[str]:
+    """The names that are commits reachable from one of tips (hex ids, or
+    HEAD), in one walk that stops once every candidate is seen: what
+    `git merge-base --is-ancestor` answers per pair, asked once."""
+    ids = git_commits(root, names)
+    tips = list(tips)
+    starts = [t for t in tips if t == "HEAD"] + list(git_commits(root, [t for t in tips if t != "HEAD"]).values())
+    want = set(ids.values())
+    if not want or not starts:
+        return set()
+    seen: set[str] = set()
+    p = subprocess.Popen(["git", "rev-list", "--stdin"], cwd=root, stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    assert p.stdin is not None and p.stdout is not None
+    try:
+        p.stdin.write("".join(f"{s}\n" for s in starts))
+        p.stdin.close()
+        for line in p.stdout:
+            c = line.strip()
+            if c in want:
+                seen.add(c)
+                if len(seen) == len(want):
+                    break
+    except BrokenPipeError:
+        pass
+    finally:
+        p.kill()
+        p.wait()
+        p.stdout.close()
+    return {n for n, i in ids.items() if i in seen}
+
+
 def git_is_ancestor(root: pathlib.Path) -> Callable[..., bool]:
     def f(tok: str, base: str = "HEAD") -> bool:
         return subprocess.run(["git", "merge-base", "--is-ancestor", tok, base],
@@ -120,12 +174,15 @@ def main() -> int:
         print("backlog citations: SKIPPED -- no backlog")
         return 0
     tokens = cited_tokens(BACKLOG.read_text(encoding="utf-8"))
-    if tokens and not premise_holds(tokens, _git_is_commit):
+    # One git process for every id and one walk, as the counter's check asks.
+    ids = git_commits(ROOT, tokens)
+    if tokens and not premise_holds(tokens, lambda t: t in ids):
         print(f"  ✗ git resolves none of {len(tokens)} candidate(s) as a commit -- the scan is broken "
               "(shallow clone, git not on PATH, the file moved), not a backlog without dangling citations")
         print("backlog citations: FAILED (scan broken)")
         return 1
-    bad = dangling(tokens, _git_is_commit, _git_is_ancestor)
+    reach = git_reach(ROOT, list(ids), ["HEAD"])
+    bad = dangling(tokens, lambda t: t in ids, lambda t: t in reach)
     if len(bad) > BASELINE:
         print(f"  ✗ {len(bad)} cited commit(s) HEAD cannot reach, baseline {BASELINE}. A staleness check "
               "on them answers \"not in\", which reads like \"not fixed\" -- a finished item gets ranked again.")
