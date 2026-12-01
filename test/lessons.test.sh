@@ -223,5 +223,34 @@ printf '# kept\n' > .ant/lessons-unenforced
 "$ANT" init > "$T/e20" 2>&1
 check "enforce: ant init never writes over a list" '[ "$(cat .ant/lessons-unenforced)" = "# kept" ]'
 
+# ---------------------------------------------------------------- index only (lessons_loaded=index)
+# @S-lessons-008
+X=$(mkrepo indexonly)
+cd "$X" || exit 2
+mkdir -p .ant docs/lessons
+printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\nlessons_loaded=index\n' > .ant/config
+printf '# LESSONS\n\n| ID | Rule | Full text |\n|---|---|---|\n| **L-001** | one | archived |\n' > "$L"
+printf '# Archive\n\n## L-001 one\n\nBody of one.\n' > "$A"
+git add -A; git commit -q --no-verify -m lessons
+"$ANT" record new lesson "Gates must be one command" > "$T/x1" 2>&1; rc=$?
+check "index only: new writes the full text to the archive and only an index row, archived, to the loaded file" \
+  '[ "$rc" = 0 ] && ! grep -q "^## L-002" "$L" && [ "$(grep "^| \*\*L-" "$L" | tail -1)" = "| **L-002** | Gates must be one command | archived |" ] && section "$A" L-002 | head -1 | grep -q "^## L-002 Gates must be one command (" && section "$A" L-002 | grep -q "^\*\*Enforced by\*\*:" || { cat "$T/x1" "$L" "$A"; false; }'
+check "index only: new says where the full text went" 'grep -q "^ant record: L-002 -> $A (full text; index row in $L)" "$T/x1"'
+check "index only: lint is green right after" '"$ANT" record lint > "$T/x2" 2>&1 || { cat "$T/x2"; false; }'
+printf '\n## L-003 loaded\n\nBody.\n' >> "$L"
+"$ANT" record sync >/dev/null 2>&1
+check "index only: lint names a full text in the loaded file, and the way out" \
+  '! "$ANT" record lint > "$T/x3" 2>&1 && grep -q "L-003: lessons_loaded=index, and its full text is in $L -- ant record archive L-003" "$T/x3" || { cat "$T/x3"; false; }'
+"$ANT" record archive L-003 >/dev/null 2>&1
+check "index only: archived, lint is green again" '"$ANT" record lint > "$T/x4" 2>&1 || { cat "$T/x4"; false; }'
+printf 'lessons=docs/LESSONS.md\nlessons_loaded=index\n' > .ant/config
+check "index only: lint names lessons_loaded=index without lessons_archive=" \
+  '! "$ANT" record lint > "$T/x5" 2>&1 && grep -q "lessons_loaded=index needs lessons_archive=" "$T/x5" || { cat "$T/x5"; false; }'
+check "index only: new refuses without lessons_archive=, and writes nothing" \
+  'cp "$L" "$T/L.before"; ! "$ANT" record new lesson "Three" > "$T/x6" 2>&1 && grep -q "lessons_loaded=index needs lessons_archive=" "$T/x6" && cmp -s "$L" "$T/L.before"'
+printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\nlessons_loaded=some\n' > .ant/config
+check "index only: lint names a lessons_loaded= that is neither full nor index" \
+  '! "$ANT" record lint > "$T/x7" 2>&1 && grep -q "lessons_loaded=some: full or index" "$T/x7" || { cat "$T/x7"; false; }'
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

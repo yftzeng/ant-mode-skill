@@ -41,6 +41,12 @@ Feature: lessons
     Then  it writes the list: one id per line for every lesson that fails the Enforced-by rule now, and refuses (exit 1) when the list exists
     And   ant record lint fails for an id in the list that HEAD's committed list does not hold, for a list HEAD holds and the working tree deleted, for an id no lesson has, and for a listed lesson that now names its check ("remove it from the list")
     And   with no list in the working tree or HEAD, lint says Enforced-by is not checked and names ant record grandfather; ant init writes the list when there is none
+  @S-lessons-008
+  Scenario: a loaded file kept index-only gets only an index row from a new lesson
+    Given lessons_archive=<path> and lessons_loaded=index (default full: the behaviour above)
+    When  ant record new lesson "<title>"
+    Then  the full text "## L-<n> <title> (<date>)" with its Cause, Rule and Enforced by lines is appended to the archive, and the loaded file gets only the index row "| **L-<n>** | <title> | archived |" after the last row; it says "ant record: L-<n> -> <archive> (full text; index row in <lessons>)"
+    And   ant record lint fails for a full text in the loaded file and for an index row that says here ("lessons_loaded=index ... -- ant record archive L-<n>"), for lessons_loaded=index without lessons_archive=, and for a value that is neither full nor index; new refuses without lessons_archive= and writes nothing
 ```
 
 ## Must NOT
@@ -53,3 +59,4 @@ Feature: lessons
 - 2026-10-22 · +S-lessons-001 +S-lessons-002 +S-lessons-003 +S-lessons-004 +S-lessons-005 · decision: none -- recorded before ant-mode-skill
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
 - 2026-12-01 · +S-lessons-006 +S-lessons-007 ~N-lessons-001 +N-lessons-003 · decision: none -- a correction becomes a check the first time it is made, not the second; a lessons file of prose loaded every session enforces nothing by itself, so each lesson names its check, and the lessons written before the rule are listed by id so the list can only shrink (salvaged from an earlier in-repo branch)
+- 2026-12-01 · +S-lessons-008 · decision: none -- a repo that keeps its loaded lessons file index-only (a small lessons_max_kb) still got the full text of every new lesson in the loaded file from ant record new lesson, to be archived by hand; lessons_loaded=index writes it straight to the archive

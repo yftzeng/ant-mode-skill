@@ -21,6 +21,11 @@
 # which gain the path from the archive's directory back. Without
 # lessons_archive= there is one file and none of this applies.
 #
+# lessons_loaded=index (with lessons_archive=; default full) keeps the loaded
+# file index-only: new writes the full text straight to the archive and only
+# an index row, archived, to the loaded file, and lint fails a full text or a
+# "here" row in the loaded file (S-lessons-008).
+#
 # Ids are assigned in creation order and never reused: the next id is one past
 # the highest ever seen -- in the files now AND in the lessons file's history,
 # so an id whose text was removed stays taken. Reused ids shadow each other in
@@ -43,6 +48,7 @@ row_max="$(conf glossary_row_max)"; row_max="${row_max:-400}"
 drop="$(conf glossary_measure_drop)"
 archive="$(conf lessons_archive)"
 labels="$(conf lessons_labels)"; labels="${labels:-here archived}"
+loaded="$(conf lessons_loaded)"; loaded="${loaded:-full}"
 here_l="${labels%% *}"; arch_l="${labels##* }"
 unenf="$(conf lessons_unenforced)"; unenf="${unenf:-.ant/lessons-unenforced}"
 
@@ -179,17 +185,23 @@ sync_lessons() {
     grep -qx "$id" "$w/indexed" && continue
     printf '| **%s** | %s | %s |\n' "$id" "$(grep -m1 -E "^## $id([^0-9]|\$)" "$lessons" | heading_title "$id")" "$here_l" >> "$w/rows"
   done < "$w/order"
-  if [ -s "$w/rows" ]; then
-    awk -v rows="$w/rows" -v last="$(grep -nE '^\| \*\*L-[0-9]+\*\* \|' "$lessons" | tail -1 | cut -d: -f1)" '
-      function put(  line) { while ((getline line < rows) > 0) print line; close(rows); put_done = 1 }
-      last == "" && !put_done && /^## L-[0-9]+/ { print "| ID | Rule | Full text |"; print "|---|---|---|"; put(); print "" }
-      { print }
-      last != "" && NR == last + 0 { put() }
-      END { if (!put_done) { print ""; print "| ID | Rule | Full text |"; print "|---|---|---|"; put() } }' \
-      "$lessons" > "$w/lessons"
-    cat "$w/lessons" > "$lessons"
-  fi
+  [ ! -s "$w/rows" ] || insert_index_rows "$w/rows"
   rm -rf "$w"
+}
+# Index rows (a file of them) after the last index row of the loaded file, or
+# in a new table before its first lesson (at its end when it has none).
+insert_index_rows() {  # <rows file>
+  local tmp
+  tmp="$(mktemp)"
+  awk -v rows="$1" -v last="$(grep -nE '^\| \*\*L-[0-9]+\*\* \|' "$lessons" | tail -1 | cut -d: -f1)" '
+    function put(  line) { while ((getline line < rows) > 0) print line; close(rows); put_done = 1 }
+    last == "" && !put_done && /^## L-[0-9]+/ { print "| ID | Rule | Full text |"; print "|---|---|---|"; put(); print "" }
+    { print }
+    last != "" && NR == last + 0 { put() }
+    END { if (!put_done) { print ""; print "| ID | Rule | Full text |"; print "|---|---|---|"; put() } }' \
+    "$lessons" > "$tmp"
+  cat "$tmp" > "$lessons"
+  rm -f "$tmp"
 }
 # S-lessons-006: every lesson, loaded or archived, one file per id in <dir>/all
 # (the loaded copy wins).
@@ -234,6 +246,18 @@ need_archive() {
 case "${1:-} ${2:-}" in
   "new lesson")
     title="${3:-}"; [ -n "$title" ] || { echo "ant record: a title is required" >&2; exit 2; }
+    if [ "$loaded" = index ]; then  # S-lessons-008: the full text to the archive, a row to the loaded file
+      [ -n "$archive" ] || { echo "ant record: lessons_loaded=index needs lessons_archive= in .ant/config (the full texts go there)" >&2; exit 2; }
+      id="$(next_id L "$lessons")"
+      if [ ! -f "$archive" ]; then mkdir -p "$(dirname "$archive")"; printf '# %s archive\n' "$(basename "$lessons")" > "$archive"; fi
+      printf '\n## %s %s (%s)\n\n**Cause**: \n\n**Rule**: \n\n**Enforced by**: \n' "$id" "$title" "$today" >> "$archive"
+      mkdir -p "$(dirname "$lessons")"; [ -f "$lessons" ] || printf '# %s\n' "$(basename "$lessons" .md)" > "$lessons"
+      rows="$(mktemp)"
+      printf '| **%s** | %s | %s |\n' "$id" "$(printf '%s' "$title" | tr '|' '/')" "$arch_l" > "$rows"
+      insert_index_rows "$rows"; rm -f "$rows"
+      echo "ant record: $id -> $archive (full text; index row in $lessons)"
+      exit 0
+    fi
     id="$(next_id L "$lessons")"
     mkdir -p "$(dirname "$lessons")"
     printf '\n## %s %s (%s)\n\n**Cause**: \n\n**Rule**: \n\n**Enforced by**: \n' \
@@ -308,6 +332,19 @@ case "${1:-} ${2:-}" in
       [ -z "$dup" ] || say_bad "$lessons: lesson id used twice: $dup"
       kb=$(( $(wc -c < "$lessons") / 1024 ))
       [ "$kb" -le "$max_kb" ] || say_bad "$lessons is ${kb} KB, cap ${max_kb} KB -- archive the entries that only bite in one subsystem"
+    fi
+    # S-lessons-008
+    case "$loaded" in full|index) ;; *) say_bad "lessons_loaded=$loaded: full or index" ;; esac
+    if [ "$loaded" = index ]; then
+      if [ -z "$archive" ]; then say_bad "lessons_loaded=index needs lessons_archive= (the full texts go there)"
+      elif [ -f "$lessons" ]; then
+        for id in $(grep -oE '^## L-[0-9]+' "$lessons" | sed 's/^## //' | awk '!s[$0]++'); do
+          say_bad "$id: lessons_loaded=index, and its full text is in $lessons -- ant record archive $id"
+        done
+        while read -r id where; do
+          [ "$where" != "$here_l" ] || say_bad "$id: lessons_loaded=index, and its index row says $here_l -- ant record archive $id"
+        done < <(index_rows)
+      fi
     fi
     if [ -n "$archive" ] && [ -f "$lessons" ]; then
       w="$(mktemp -d)"

@@ -1,0 +1,16 @@
+# lessons_loaded=index: a new lesson's full text goes to the archive (0.11.0
+# phase D, S-lessons-008). Each must make test/lessons.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/lessons-index.list -- bash test/lessons.test.sh
+@@ libexec/ant-record.sh
+-     if [ "$loaded" = index ]; then  # S-lessons-008
++     if false; then  # S-lessons-008
+-       [ -n "$archive" ] || { echo "ant record: lessons_loaded=index needs
++       true || { echo "ant record: lessons_loaded=index needs
+-       printf '| **%s** | %s | %s |\n' "$id" "$(printf '%s' "$title" | tr '|' '/')" "$arch_l" > "$rows"
++       printf '| **%s** | %s | %s |\n' "$id" "$(printf '%s' "$title" | tr '|' '/')" "$here_l" > "$rows"
+-     case "$loaded" in full|index) ;; *) say_bad
++     case "$loaded" in *) ;; *) say_bad
+-           say_bad "$id: lessons_loaded=index, and its full text is in $lessons
++           : "$id: lessons_loaded=index, and its full text is in $lessons
+-       if [ -z "$archive" ]; then say_bad "lessons_loaded=index needs lessons_archive=
++       if false; then say_bad "lessons_loaded=index needs lessons_archive=
