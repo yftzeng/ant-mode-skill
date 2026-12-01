@@ -117,6 +117,16 @@ _FULL = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 #: more than _TAG_DEPTH tags.
 _TAG_MAX = 1 << 20
 _TAG_DEPTH = 8
+#: The one tag header the scan follows: the form git itself writes (git
+#: mktag, fsck --strict) -- "object <full lower-case id>", "type <commit|tree|
+#: blob|tag>", "tag <name>", "tagger <...>", then a blank line or the tag's
+#: end. A cited tag in any other shape is not followed and not skipped: the
+#: citations are unreadable. git's own parser is laxer, and each gap between
+#: it and a copy of it was a dangling commit read "OK" (review B r14, r15);
+#: git writes no other shape, so only a crafted tag fails (coordinator
+#: 2026-12-01).
+_TAG_HEAD = re.compile(rb"object ([0-9a-f]+)\ntype (commit|tree|blob|tag)\ntag [\x21-\x7e\x80-\xff]+\n"
+                       rb"tagger [^\x00\r\n]+\n\n?")
 #: Bytes of names per `git rev-parse` call, well under any system's ARG_MAX.
 _ARGV_MAX = 100_000
 
@@ -279,44 +289,37 @@ def _info(root: pathlib.Path, ids: list[str]) -> dict[str, tuple[str, int]]:
     return info
 
 
-def _tag_targets(root: pathlib.Path, tags: list[str]) -> dict[str, tuple[str, str]]:
-    """{tag id: (id, type) it names}, from each annotated tag's own header,
-    read as a stream: what a tag names is not held by this process, and of a
-    tag only its header (git reads each tag whole: callers pass none over
-    _TAG_MAX). The header is read as git's tag parser reads it, inside the
-    tag's own bytes: "object <full id>" (either case), "type <type>" (under
-    20 bytes, ending at a NUL as git's strcmp does) and "tag <name>", each
-    ending in an LF of the tag, in a tag of at least the id length + 24
-    bytes; one git would not parse names nothing (review B r13, r14, r15).
-    An answer cut short raises."""
-    def read(out: IO[bytes]) -> tuple[dict[str, tuple[str, str]], bool]:
-        named: dict[str, tuple[str, str]] = {}
+def _tag_targets(root: pathlib.Path, tags: list[str]) -> dict[str, tuple[str, str] | None]:
+    """{tag id: (id, type) it names, or None when its header is not
+    _TAG_HEAD}, from each annotated tag's own header, read as a stream: what
+    a tag names is not held by this process, and of a tag only its header
+    (git reads each tag whole: callers pass none over _TAG_MAX). The id must
+    be as long as the tag's own. An answer cut short raises."""
+    def read(out: IO[bytes]) -> tuple[dict[str, tuple[str, str] | None], bool]:
+        named: dict[str, tuple[str, str] | None] = {}
         for t in tags:
             w = out.readline(200).split()
             if len(w) != 3 or w[0] != t.encode() or not w[2].isdigit():
                 raise Unreadable(f"git cat-file --batch stopped at {t[:12]}")
             left = int(w[2])
-            lines: list[bytes] = []
-            while len(lines) < 3 and left > 0:
+            head = b""
+            for _ in range(5):
+                if left <= 0:
+                    break
                 ln = out.readline(left)
                 if not ln:
                     raise Unreadable(f"git cat-file --batch stopped inside {t[:12]}")
                 left -= len(ln)
-                lines.append(ln)
+                head += ln
             left += 1  # the batch's own LF after the object
             while left > 0:
                 b = out.read(min(left, 1 << 16))
                 if not b:
                     raise Unreadable(f"git cat-file --batch stopped inside {t[:12]}")
                 left -= len(b)
-            if (len(lines) == 3 and all(ln.endswith(b"\n") for ln in lines)
-                    and int(w[2]) >= len(t) + 24 and len(lines[1]) - 6 < 20
-                    and lines[0].startswith(b"object ") and lines[1].startswith(b"type ")
-                    and lines[2].startswith(b"tag ")):
-                tid = lines[0][7:-1].decode("ascii", "replace").lower()
-                tty = lines[1][5:-1].split(b"\0", 1)[0].decode("ascii", "replace")
-                if _FULL.fullmatch(tid):
-                    named[t] = (tid, tty)
+            m = _TAG_HEAD.fullmatch(head)
+            ok = m is not None and len(m[1]) == len(t)
+            named[t] = (m[1].decode(), m[2].decode()) if m and ok else None
         return named, False
     return _stream(root, ["cat-file", "--batch"], "".join(t + "\n" for t in tags).encode(),
                    "git cat-file --batch", read)
@@ -324,17 +327,24 @@ def _tag_targets(root: pathlib.Path, tags: list[str]) -> dict[str, tuple[str, st
 
 def _peel(root: pathlib.Path, tags: list[str]) -> dict[str, str]:
     """{tag id: commit id} for each annotated tag that names a commit, through
-    up to _TAG_DEPTH tags of at most _TAG_MAX each; a longer chain, or a tag
-    in it over _TAG_MAX, raises Unreadable: git would peel it, the scan cannot
-    tell what it names (review B r14). What a tag names must be an object this
-    clone has, of the type the tag says, as git's peel needs."""
+    up to _TAG_DEPTH tags of at most _TAG_MAX each, each with the header git
+    writes (_TAG_HEAD); a longer chain, a tag in it over _TAG_MAX or one in
+    another shape raises Unreadable: git may peel it, the scan cannot tell
+    what it names (review B r14; coordinator 2026-12-01). What a tag names
+    must be an object this clone has, of the type the tag says, as git's
+    peel needs."""
     out: dict[str, str] = {}
     pending = {t: t for t in tags}
     for _ in range(_TAG_DEPTH):
         if not pending:
             break
         named = _tag_targets(root, sorted(set(pending.values())))
-        heads = {s: named[c] for s, c in pending.items() if c in named}
+        odd = sorted(s for s, c in pending.items() if named[c] is None)
+        if odd:
+            s, c = odd[0], pending[odd[0]]
+            via = f" ({c[:12]})" if c != s else ""
+            raise Unreadable(f"cited tag {s[:12]}{via} is not in the form git writes, not followed")
+        heads = {s: named[c] for s, c in pending.items()}
         local = _local(root, sorted({tid for tid, _ in heads.values()})) if heads else {}
         have = _info(root, sorted({i for cs in local.values() for i in cs}))
         pending = {}
@@ -364,8 +374,8 @@ def git_commits(root: pathlib.Path, names: Iterable[str]) -> dict[str, str]:
     _TAG_MAX each. Only hex names reach git. A git call that fails, is cut
     short or runs past the scan's deadline raises Unreadable: no name reads as
     none because git could not answer (review B r13); nor because the scan
-    would not read a tag, a candidate tag over _TAG_MAX or a longer chain
-    (review B r14)."""
+    would not read a tag, a candidate tag over _TAG_MAX, a longer chain
+    (review B r14) or a tag in a shape git does not write (_TAG_HEAD)."""
     names = [n for n in dict.fromkeys(names) if _HEX.fullmatch(n)]
     if not names:
         return {}

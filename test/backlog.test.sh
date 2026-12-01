@@ -270,51 +270,44 @@ check "a cited chain of 9 tags is not followed: the citations are unreadable, FA
   '[ "$(cat "$T/s4c9.rc")" -eq 1 ] && last "$T/s4c9" | grep -qF "citations unreadable" && grep -q "more than 8 tags" "$T/s4c9"'
 check "a cited tag of a 200 MiB tag: the inner one is not read, the citations are unreadable, FAILED -- not OK" \
   '[ "$(cat "$T/s4cw.rc")" -eq 1 ] && last "$T/s4cw" | grep -qF "citations unreadable" && grep -q "over 1 MiB" "$T/s4cw" && ! grep -q Traceback "$T/s4cw"'
-# Review B r14 (opus): the tag header was read from the tag's first 256 bytes,
-# so a tag git peels -- a name of 200 bytes (plain git tag -a makes one), an
-# id in upper-case hex -- named nothing, and its dangling commit read OK. The
-# header is read as git reads it, inside the tag's own bytes: a tag line with
-# no LF in the object (git refuses it) names nothing.
-(cd "$T/bt" && sc="$(git rev-parse 'small^{commit}')" && n="$(head -c 200 /dev/zero | tr '\0' r)" &&
- printf 'object %s\ntype commit\ntag %s\ntagger t <t@example.invalid> 1700000000 +0000\n\nnotes\n' "$sc" "$n" | git hash-object -t tag -w --stdin > "$T/bt.long" &&
- printf 'object %s\ntype commit\ntag up\ntagger t <t@example.invalid> 1700000000 +0000\n\nup\n' "$(echo "$sc" | tr a-f A-F)" | git hash-object -t tag -w --stdin --literally > "$T/bt.up" &&
- printf 'object %s\ntype commit\ntag nolf' "$sc" | git hash-object -t tag -w --stdin --literally > "$T/bt.nolf")
-for n in long up nolf; do
+# Coordinator 2026-12-01, after review B r14 and r15: one fail-open came back
+# three times as a gap between this reader and git's lenient tag parser (a
+# header window, a NUL in the type, a short tag). A cited tag is followed only
+# when its header is in the form git itself writes (git mktag, fsck --strict):
+# "object <full lower-case id>", "type <commit|tree|blob|tag>", "tag <name>",
+# "tagger <...>", then a blank line or the tag's end. Any other shape -- git
+# peels some, refuses others -- leaves the citations unreadable, FAILED naming
+# the tag: never followed, never skipped. A 200-byte name (plain git tag -a
+# makes one) and a tag git mktag writes with no message are that form.
+(cd "$T/bt" && sc="$(git rev-parse 'small^{commit}')" && g='tagger t <t@example.invalid> 1700000000 +0000' &&
+ mk() { n="$1"; shift; printf "$@" | git hash-object -t tag -w --stdin --literally > "$T/bt.$n"; } &&
+ mk long-name 'object %s\ntype commit\ntag %s\n%s\n\nnotes\n' "$sc" "$(head -c 200 /dev/zero | tr '\0' r)" "$g" &&
+ printf 'object %s\ntype commit\ntag bare\n%s\n' "$sc" "$g" | git mktag > "$T/bt.no-message" &&
+ mk upper-case-id 'object %s\ntype commit\ntag up\n%s\n\nup\n' "$(echo "$sc" | tr a-f A-F)" "$g" &&
+ mk abbreviated-id 'object %s\ntype commit\ntag ab\n%s\n\nab\n' "${sc:0:12}" "$g" &&
+ mk nul-in-type 'object %s\ntype commit\0x\ntag nul\n%s\n\nnul\n' "$sc" "$g" &&
+ mk short-tag 'object %s\ntype tag\ntag \n' "$(git rev-parse small)" && [ "$(git cat-file -s "$(cat "$T/bt.short-tag")")" -lt 64 ] &&
+ mk tag-line-without-lf 'object %s\ntype commit\ntag nolf' "$sc" &&
+ mk crlf-tag-line 'object %s\ntype commit\ntag cr\r\n%s\n\ncr\n' "$sc" "$g" &&
+ mk crlf-tagger-line 'object %s\ntype commit\ntag cr\n%s\r\n\ncr\n' "$sc" "$g" &&
+ mk no-tagger 'object %s\ntype commit\ntag nt\n\nnt\n' "$sc" &&
+ mk two-object-lines 'object %s\nobject %s\ntype commit\ntag d\n%s\n\nd\n' "$sc" "$sc" "$g" &&
+ mk two-tagger-lines 'object %s\ntype commit\ntag d\n%s\n%s\n\nd\n' "$sc" "$g" "$g" &&
+ mk header-after-tagger 'object %s\ntype commit\ntag e\n%s\nx y\n\ne\n' "$sc" "$g")
+canon='long-name no-message'
+odd='upper-case-id abbreviated-id nul-in-type short-tag tag-line-without-lf crlf-tag-line crlf-tagger-line no-tagger two-object-lines two-tagger-lines header-after-tagger'
+for n in $canon $odd; do
   printf -- '- `P2` **x** -- see `%s` and `%s`\n' "$(git -C "$T/bt" rev-parse --short=12 HEAD)" "$(cat "$T/bt.$n")" > "$T/bt/docs/backlog.md"
-  python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check > "$T/s4h$n" 2>&1; echo $? > "$T/s4h$n.rc"
+  python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check > "$T/s4h.$n" 2>&1; echo $? > "$T/s4h.$n.rc"
 done
-check "a cited tag with a 200-byte name names its commit, as git peels it: the dangling commit is found" \
-  '[ "$(cat "$T/s4hlong.rc")" -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4hlong"'
-check "a cited tag naming its commit in upper-case hex names it, as git reads it: the dangling commit is found" \
-  '[ "$(cat "$T/s4hup.rc")" -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4hup"'
-check "a cited tag whose tag line has no LF inside it names nothing, as git refuses it: no dangling citation" \
-  '[ "$(cat "$T/s4hnolf.rc")" -eq 0 ] && grep -qF "0 dangling of 2 candidate(s)" "$T/s4hnolf"'
-# Review B r15 (opus): git's tag parser ends the type at a NUL (a type line
-# under 20 bytes), so "type commit<NUL>x" names a commit; and it refuses a tag
-# shorter than the id length + 24 bytes. The reader follows git both ways.
-(cd "$T/bt" && sc="$(git rev-parse 'small^{commit}')" &&
- printf 'object %s\ntype commit\0x\ntag nul\ntagger t <t@example.invalid> 1700000000 +0000\n\nnul\n' "$sc" | git hash-object -t tag -w --stdin --literally > "$T/bt.nul" &&
- printf 'object %s\ntype tag\ntag \n' "$(git rev-parse small)" | git hash-object -t tag -w --stdin --literally > "$T/bt.tiny" &&
- [ "$(git cat-file -s "$(cat "$T/bt.tiny")")" -lt 64 ])
-(cd "$T/bt" && printf 'object %s\ntype commit\0xxxxxxxxxxxxx\ntag nul20\n\nn\n' "$(git rev-parse 'small^{commit}')" | git hash-object -t tag -w --stdin --literally > "$T/bt.nul20")
-for n in nul tiny nul20; do
-  printf -- '- `P2` **x** -- see `%s` and `%s`\n' "$(git -C "$T/bt" rev-parse --short=12 HEAD)" "$(cat "$T/bt.$n")" > "$T/bt/docs/backlog.md"
-  python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check > "$T/s4h$n" 2>&1; echo $? > "$T/s4h$n.rc"
+for n in $canon; do
+  check "a cited tag in the form git writes ($n) is followed: its dangling commit is found" \
+    '[ "$(cat "$T/s4h.$n.rc")" -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4h.$n" && ! grep -q unreadable "$T/s4h.$n"'
 done
-check "a cited tag whose type line is commit, a NUL and more names its commit, as git reads it: the dangling commit is found" \
-  '[ "$(cat "$T/s4hnul.rc")" -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4hnul"'
-check "a cited tag shorter than git's floor (id length + 24 bytes) names nothing, as git refuses it: no dangling citation" \
-  '[ "$(cat "$T/s4htiny.rc")" -eq 0 ] && grep -qF "0 dangling of 2 candidate(s)" "$T/s4htiny"'
-check "a cited tag whose type line is 20 bytes or more names nothing, as git refuses it, NUL or not: no dangling citation" \
-  '[ "$(cat "$T/s4hnul20.rc")" -eq 0 ] && grep -qF "0 dangling of 2 candidate(s)" "$T/s4hnul20"'
-# A tag header naming its commit by an abbreviated id is no tag git reads
-# (review B r13): it names nothing, so it is no dangling citation either.
-(cd "$T/bt" && c="$(git rev-parse HEAD)" &&
-  t="$(printf 'object %s\ntype commit\ntag short\ntagger t <t@example.invalid> 1700000000 +0000\n\nshort\n' "${c:0:12}" | git hash-object -t tag -w --stdin --literally)" &&
-  printf -- '- `P2` **y** -- see `%s`\n' "$t" > docs/backlog.md)
-python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check > "$T/s4u" 2>&1; rc=$?
-check "a tag whose header names an abbreviated id names nothing: no dangling citation from it" \
-  '[ $rc -eq 0 ] && grep -qF "0 dangling of 1 candidate(s)" "$T/s4u"'
+for n in $odd; do
+  check "a cited tag not in the form git writes ($n) is not followed: the citations are unreadable, FAILED naming it" \
+    '[ "$(cat "$T/s4h.$n.rc")" -eq 1 ] && last "$T/s4h.$n" | grep -qF "citations unreadable" && grep -qF "not in the form git writes" "$T/s4h.$n" && grep -qF "$(head -c 12 "$T/bt.$n")" "$T/s4h.$n"'
+done
 # Review B r13 (opus): a cited id is looked up as an id, among the objects the
 # clone has, and nothing else. A tag named like a cited short id hid that
 # citation -- git reads a name as a ref before it reads it as an id. The tag
