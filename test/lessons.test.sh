@@ -232,7 +232,8 @@ printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\nlesso
 printf '# LESSONS\n\n| ID | Rule | Full text |\n|---|---|---|\n| **L-001** | one | archived |\n' > "$L"
 printf '# Archive\n\n## L-001 one\n\nBody of one.\n' > "$A"
 git add -A; git commit -q --no-verify -m lessons
-"$ANT" record new lesson "Gates must be one command" > "$T/x1" 2>&1; rc=$?
+# shellcheck disable=SC2034 # rc is read by the eval'd check below
+{ "$ANT" record new lesson "Gates must be one command" > "$T/x1" 2>&1; rc=$?; }
 check "index only: new writes the full text to the archive and only an index row, archived, to the loaded file" \
   '[ "$rc" = 0 ] && ! grep -q "^## L-002" "$L" && [ "$(grep "^| \*\*L-" "$L" | tail -1)" = "| **L-002** | Gates must be one command | archived |" ] && section "$A" L-002 | head -1 | grep -q "^## L-002 Gates must be one command (" && section "$A" L-002 | grep -q "^\*\*Enforced by\*\*:" || { cat "$T/x1" "$L" "$A"; false; }'
 check "index only: new says where the full text went" 'grep -q "^ant record: L-002 -> $A (full text; index row in $L)" "$T/x1"'
