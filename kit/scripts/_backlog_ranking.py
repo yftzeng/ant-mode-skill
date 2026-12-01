@@ -207,11 +207,15 @@ def read_conf(path: Path) -> dict[str, str]:
     out: dict[str, str] = {}
     try:
         # A regular file only, read bounded: a committed link to /dev/zero or
-        # a FIFO is no config, and holds nothing (review B r7).
+        # a FIFO is no config, and holds nothing (review B r7); one over 1 MiB
+        # is refused whole, never cut inside a character (review B r8).
         if not path.is_file():
             return out
         with path.open("rb") as fh:
-            text = fh.read(1 << 20).decode("utf-8")
+            data = fh.read((1 << 20) + 1)
+        if len(data) > 1 << 20:
+            raise ConfigError(".ant/config is over 1 MiB")
+        text = data.decode("utf-8")
     except OSError:
         return out
     except UnicodeDecodeError:
@@ -880,6 +884,17 @@ def cmd_config(c: Config, name: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """The command. --no-config holds for this call only: a lint that calls
+    main() in-process reads its config again afterwards (review B r8)."""
+    global _READ_CONFIG
+    prev = _READ_CONFIG
+    try:
+        return _main(argv)
+    finally:
+        _READ_CONFIG = prev
+
+
+def _main(argv: list[str] | None) -> int:
     global _READ_CONFIG
     args = list(sys.argv[1:] if argv is None else argv)
     root: str | None = None
@@ -888,7 +903,6 @@ def main(argv: list[str] | None = None) -> int:
     while args and args[0] in ("--root", "--name", "--no-config"):
         if args[0] == "--no-config":
             read, args = False, args[1:]
-            _READ_CONFIG = False
             continue
         if len(args) < 2:
             print("_backlog_ranking.py: --root and --name take a value", file=sys.stderr)
@@ -898,6 +912,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             name = args[1]
         args = args[2:]
+    # This call's choice, for the sibling's import-time load too.
+    _READ_CONFIG = read
     cmd = args.pop(0) if args else "facts"
     try:
         c = load_config(root, read)

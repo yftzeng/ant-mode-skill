@@ -5,7 +5,8 @@
 #   exit 0  fixed and deployed
 #   exit 1  the string was never committed: not fixed (or fixed in other words)
 #   exit 3  fixed, NOT deployed -- fixed but not deployed is not fixed
-#   exit 4  fixed, deployed state unknown -- said, not assumed
+#   exit 4  fixed, deployed state unknown -- said, not assumed; or the history
+#           could not be searched (fixed or not is unknown)
 #
 # The deployed commit comes from --deployed, else `deployed_sha_cmd` in
 # .ant/config (for example a curl of the service's version endpoint) -- run
@@ -23,19 +24,33 @@ deployed=""
 [ "${2:-}" = "--deployed" ] && deployed="${3:-}"
 cd "$ROOT" || exit 2
 
-# No textconv a config names, no lazy fetch: a search runs no program a
-# repository's git config (a tarball's) chooses (review B r7).
-fix="$(GIT_NO_LAZY_FETCH=1 git log --no-textconv -S"$needle" --reverse --format=%H 2>/dev/null | head -1)"
+trusted=""; repo_trusted && trusted=1
+# In a repository you have not trusted git fetches nothing: a fetch runs what
+# the repository's git config (a tarball's) names, such as core.sshCommand
+# (review B r8). In yours, a partial clone fetches what the search needs.
+[ -n "$trusted" ] || export GIT_NO_LAZY_FETCH=1
+# No textconv and no signature check: the search runs no program a config
+# names (review B r7, r8). git's own status is read: a search git could not
+# finish (a partial clone that may not fetch, missing objects) is no answer,
+# never "not fixed".
+found="$(git log --no-textconv --no-show-signature -S"$needle" --reverse --format=%H 2>/dev/null)"; src=$?
+fix="${found%%$'\n'*}"
+if [ "$src" -ne 0 ]; then
+  note=""; [ -n "$trusted" ] || note="; a partial clone of a repository not trusted fetches nothing"
+  echo "ant stale: the history could not be searched (git log exit $src$note) -- whether it is fixed is unknown"
+  exit 4
+fi
 if [ -z "$fix" ]; then
   echo "ant stale: not found in history -- not fixed (or fixed in other words: try another string)"
   exit 1
 fi
-echo "  fix: $(git log -1 --format='%h %cs %s' "$fix")"
+# The subject is the repository's text: through the filter ant status uses.
+echo "  fix: $(git log -1 --no-show-signature --format='%h %cs %s' "$fix" | strip_unsafe)"
 
 why="no --deployed, no deployed_sha_cmd"
 if [ -z "$deployed" ]; then
   cmd=""
-  if ! repo_trusted; then
+  if [ -z "$trusted" ]; then
     echo "  - not trusted: .ant/config is not read here (deployed_sha_cmd=) -- to trust this repository (your call, never the repo's): $(trust_hint)"
     why="no --deployed; .ant/config not read: this repository is not trusted"
   else

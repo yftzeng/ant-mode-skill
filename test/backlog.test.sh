@@ -427,6 +427,19 @@ check "table and timeline: rows that are not objects are refused, not a tracebac
   '! "$ANT" backlog table "$T/notobj.json" > "$T/no1" 2>&1 && ! "$ANT" backlog timeline "$T/notobj.json" "$T/splan.json" > "$T/no2" 2>&1 && grep -q "list of objects" "$T/no1" && grep -q "list of objects" "$T/no2" && ! grep -q Traceback "$T/no1" "$T/no2"'
 
 # @S-backlog-012
+# --no-config holds for its own call only: a lint calling main() in-process
+# reads its config again afterwards (review B r8).
+mkdir -p "$T/inproc/.ant" && printf 'backlog_lang=zh-TW\n' > "$T/inproc/.ant/config"
+py "$T/inproc" <<'PY'
+import contextlib, io, sys
+sys.path.insert(0, sys.argv[1])
+import _backlog_ranking as R
+with contextlib.redirect_stdout(io.StringIO()):
+    R.main(["--root", sys.argv[3], "--no-config", "config"])
+c = R.load_config(sys.argv[3])
+print("ok after main(--no-config), load_config reads the config again" if c.lang == "zh-TW"
+      else "FAIL after main(--no-config), load_config still reads the defaults")
+PY
 # A clone the user has not trusted: its .ant/config is not read -- no
 # backlog= path, no pattern, no deployed_sha_cmd= run -- and one line says how
 # to trust it; trusted, the keys apply (operator 2026-12-01).
@@ -469,11 +482,40 @@ printf -- '- `P1` **ESC-ENTRY** %s]0;owned%s\\ %s[2J\n' "$E" "$E" "$E" > "$UB/do
 check "an untrusted clone's backlog text reaches the terminal with no control character" \
   'grep -q "ESC-ENTRY" "$T/u9" && ! LC_ALL=C grep -q "$E" "$T/u9"'
 (cd "$UB" && git checkout -q -- .ant/config docs/backlog.md)
+# Each piece on its own (review B r8): run as ant backlog runs it, with
+# --no-config, the counter and the module it imports open no .ant/config at
+# all (an audit hook sees every open) ...
+py "$UB" <<'PY'
+import os, runpy, sys
+os.chdir(sys.argv[3])  # where ant backlog runs it: the repository's top
+seen = []
+sys.addaudithook(lambda ev, args: seen.append(str(args[0])) if ev == "open" and str(args[0]).endswith(".ant/config") else None)
+sys.argv = [sys.argv[1] + "/_backlog_ranking.py", "--root", sys.argv[3], "--name", "t", "--no-config", "check"]
+try:
+    runpy.run_path(sys.argv[0], run_name="__main__")
+except SystemExit:
+    pass
+print("ok --no-config: the counter and the citation module open no .ant/config" if not seen
+      else f"FAIL --no-config: .ant/config opened {len(seen)} time(s)")
+PY
 trust "$UB"
 printf 'backlog_lang=\377\n' > "$UB/.ant/config"
 (cd "$UB" && "$ANT" backlog check) > "$T/u10" 2>&1; rc=$?
 check "a trusted repository's .ant/config that is not UTF-8 fails naming it, not with a traceback" \
   '[ $rc -eq 2 ] && ! grep -q Traceback "$T/u10" && grep -q "not UTF-8" "$T/u10"'
+(cd "$UB" && git checkout -q -- .ant/config)
+# ... and where it is read, a link to /dev/zero is no config, never read.
+ln -sf /dev/zero "$UB/.ant/config"
+(cd "$UB" && ulimit -v 1000000 && timeout 30 "$ANT" backlog check) > "$T/u12" 2>&1; rc=$?
+check "a trusted .ant/config that is a link to /dev/zero is no config: read nothing, the defaults apply" \
+  '[ $rc -eq 0 ] && last "$T/u12" | grep -qxF "ant backlog check: OK (1 open)"'
+rm -f "$UB/.ant/config"; (cd "$UB" && git checkout -q -- .ant/config)
+# A config is read whole up to 1 MiB; a longer one is refused as such, never
+# as "not UTF-8" because the cut split a character (review B r8).
+{ cat "$UB/.ant/config"; python3 -c 'import sys; sys.stdout.write("# " + "é" * 600000 + "\n")'; } > "$T/bigconf"; cp "$T/bigconf" "$UB/.ant/config"
+(cd "$UB" && "$ANT" backlog check) > "$T/u11" 2>&1; rc=$?
+check "a trusted .ant/config over 1 MiB fails saying so, not as \"not UTF-8\"" \
+  '[ $rc -eq 2 ] && grep -q "over 1 MiB" "$T/u11" && ! grep -q "not UTF-8" "$T/u11"'
 (cd "$UB" && git checkout -q -- .ant/config)
 (cd "$UB" && "$ANT" backlog check) > "$T/u5" 2>&1; (cd "$UB" && "$ANT" backlog show) > "$T/u6" 2>&1
 check "trusted in the user's global git config: the keys apply and deployed_sha_cmd= runs" \

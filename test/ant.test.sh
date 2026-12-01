@@ -398,8 +398,11 @@ mkdir -p .ant; printf 'deployed_sha_cmd=touch "%s/stale-ran"; git rev-parse HEAD
 check "stale: in a repository not trusted, deployed_sha_cmd= is not run, and the line says how to trust it (exit 4)" \
   'GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale THE_FIX_STRING > "$T/t8" 2>&1; [ $? -eq 4 ] && [ ! -e "$T/stale-ran" ] && grep -qF "git config --global --add ant.trustedRepo $(cd -P "$S" && pwd -P)" "$T/t8" && last "$T/t8" | grep -q "this repository is not trusted"'
 chmod 000 .ant/config
-check "stale: in a repository not trusted, .ant/config is not even opened" \
-  'GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale THE_FIX_STRING > "$T/t8b" 2>&1; [ $? -eq 4 ] && ! grep -qi "denied" "$T/t8b"'
+# (root reads a mode-000 file: there the check proves nothing, and says so)
+if [ "$(id -u)" != 0 ]; then
+  check "stale: in a repository not trusted, .ant/config is not even opened" \
+    'GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale THE_FIX_STRING > "$T/t8b" 2>&1; [ $? -eq 4 ] && ! grep -qi "denied" "$T/t8b"'
+else echo "skip stale: .ant/config not opened -- running as root, a mode-000 file is readable"; fi
 chmod 644 .ant/config
 # A config git reads (a tarball can carry .git/config) names no program
 # ant stale's own search runs: no textconv (review B r7).
@@ -407,6 +410,41 @@ printf 'f diff=ev\n' > .gitattributes; git config diff.ev.textconv "touch '$T/te
 check "stale: its history search runs no textconv a config names" \
   '"$ANT" stale THE_FIX_STRING --deployed "$(git rev-parse HEAD)" > /dev/null 2>&1; [ ! -e "$T/textconv-ran" ]'
 rm -f .gitattributes; git config --unset diff.ev.textconv
+# Nor a signature check: a signed commit with log.showSignature and a
+# gpg.program in that config (review B r8).
+echo "SIGNED_FIX_STRING" >> f; git add f
+sig_c=$(printf 'tree %s\nparent %s\nauthor t <t@example.invalid> 1700000000 +0000\ncommitter t <t@example.invalid> 1700000000 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\nsigned fix\n' "$(git write-tree)" "$(git rev-parse HEAD)" | git hash-object -t commit -w --stdin)
+git update-ref HEAD "$sig_c"
+printf '#!/bin/sh\ntouch "%s/gpg-ran"\nexit 1\n' "$T" > "$T/fakegpg"; chmod +x "$T/fakegpg"
+git config log.showSignature true; git config gpg.program "$T/fakegpg"
+check "stale: its history search and its fix line run no gpg.program a config names" \
+  '"$ANT" stale SIGNED_FIX_STRING --deployed "$(git rev-parse HEAD)" > /dev/null 2>&1; [ ! -e "$T/gpg-ran" ]'
+git config --unset log.showSignature; git config --unset gpg.program
+# A commit subject is the repository's text: printed through the filter.
+echo "ESC_FIX_STRING" >> f; git add f; git commit -q --no-verify -m "$(printf 'fix \033]0;owned\007 \033[2J it')"
+check "stale: a commit subject reaches the output with no control character (review B r8)" \
+  '"$ANT" stale ESC_FIX_STRING --deployed "$(git rev-parse HEAD)" > "$T/t10" 2>&1 && grep -q "fix .*0;owned" "$T/t10" && ! LC_ALL=C grep -q $'"'"'\033'"'"' "$T/t10"'
+# A partial clone: trusted, the search fetches what it needs and finds the fix,
+# as before; untrusted, nothing is fetched, and a search git could not finish
+# is "unknown", never "not fixed" (review B r8).
+git config uploadpack.allowFilter true
+git clone -q --no-local --filter=blob:none "file://$S" "$T/stale-pc" 2>/dev/null
+# shellcheck disable=SC2034  # read inside the check string
+blob="$(git rev-parse "$fix:f")"
+check "stale: untrusted, a partial clone fetches nothing, and a search git could not finish is unknown (exit 4)" \
+  '(cd "$T/stale-pc" && GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale THE_FIX_STRING --deployed "$(git rev-parse HEAD)") > "$T/t11" 2>&1; [ $? -eq 4 ] && grep -q "could not be searched" "$T/t11" && ! GIT_NO_LAZY_FETCH=1 git -C "$T/stale-pc" cat-file -e "$blob" 2>/dev/null'
+GIT_CONFIG_GLOBAL="$T/gc-stale" git config --global --add ant.trustedRepo "$(cd -P "$T/stale-pc" && pwd -P)"
+check "stale: trusted, a partial clone finds the fix as a full clone does (exit 0)" \
+  '(cd "$T/stale-pc" && GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale THE_FIX_STRING --deployed "$(git -C "$S" rev-parse HEAD)") > "$T/t12" 2>&1'
+# Untrusted, a lookup of --deployed fetches nothing either: a promisor remote
+# whose fetch would run the repository's core.sshCommand.
+mkdir -p "$T/lz" && (cd "$T/lz" && git init -q . && git config user.email t@example.invalid && git config user.name t &&
+  echo base > a.txt && git add -A && git commit -qm base && echo LAZY_FIX > a.txt && git commit -qam fix &&
+  git config core.repositoryformatversion 1 && git config extensions.partialClone origin &&
+  git config remote.origin.url ssh://example.invalid/r.git && git config remote.origin.promisor true &&
+  git config core.sshCommand "touch '$T/ssh-ran'; false")
+check "stale: untrusted, looking up --deployed runs no fetch (and no core.sshCommand)" \
+  '(cd "$T/lz" && GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale LAZY_FIX --deployed 0123456789abcdef0123456789abcdef01234567) > /dev/null 2>&1; [ ! -e "$T/ssh-ran" ]'
 GIT_CONFIG_GLOBAL="$T/gc-stale" git config --global --add ant.trustedRepo "$(cd -P "$S" && pwd -P)"
 check "stale: in a trusted repository the deployed sha can come from .ant/config" \
   'GIT_CONFIG_GLOBAL="$T/gc-stale" GIT_CONFIG_NOSYSTEM=1 "$ANT" stale THE_FIX_STRING >/dev/null 2>&1 && [ -e "$T/stale-ran" ]'
