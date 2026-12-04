@@ -33,7 +33,9 @@ export PYTHONDONTWRITEBYTECODE=1
 # Trust lives in the user's global git config (S-backlog-012): a private one
 # here, so the run neither reads nor writes the real one.
 export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1
-: > "$GIT_CONFIG_GLOBAL"
+# git must not guess an identity from the host's name: it can here, and cannot on
+# a CI runner, so a commit without one would be red only there.
+printf '[user]\n\tuseConfigOnly = true\n' > "$GIT_CONFIG_GLOBAL"
 trust() { git config --global --add ant.trustedRepo "$(cd -P "$1" && pwd -P)"; }
 
 R="$T/r"; mkdir -p "$R/docs"; cd "$R" || exit 2
@@ -697,6 +699,7 @@ mkdir -p "$UO/docs" "$UO/notes" "$UO/.ant" && (cd "$UO" && git init -q . && git 
   printf 'backlog=notes/other.md\nbacklog_lang=zh-TW\ndeployed_sha_cmd=touch %s/ran-deployed; git rev-parse HEAD\n' "$T" > .ant/config &&
   git add -A && git commit -qm uo)
 git clone -q "$UO" "$UB" 2>/dev/null
+git -C "$UB" config user.email t@example.invalid; git -C "$UB" config user.name t
 UBR="$(cd -P "$UB" && pwd -P)"
 git -C "$UB" config ant.trustedRepo "$UBR"
 (cd "$UB" && "$ANT" backlog check) > "$T/u1" 2>&1; rc=$?
