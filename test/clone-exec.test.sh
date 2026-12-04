@@ -295,7 +295,7 @@ mkdir -p "$T/bin"; printf '#!/bin/sh\ntouch "%s/stop-py-ran"\n' "$M" > "$T/bin/p
 cp .ant/config "$T/config.keep3"; printf 'review_stop_hook=on\n' > "$OUT/cfg2"
 rm -f .ant/config; ln -s "$OUT/cfg2" .ant/config
 PATH="$T/bin:$PATH" timeout 30 bash "$HOME_DIR/hooks/stop-pending.sh" < /dev/null > /dev/null 2>&1
-[ ! -e "$M/stop-py-ran" ]; linked=$?
+linked=0; [ ! -e "$M/stop-py-ran" ] || linked=1
 rm -f .ant/config; cp "$T/config.keep3" .ant/config; printf 'review_stop_hook=on\n' >> .ant/config
 PATH="$T/bin:$PATH" timeout 30 bash "$HOME_DIR/hooks/stop-pending.sh" < /dev/null > /dev/null 2>&1
 check "the Stop hook reads .ant/config through repo_file: a linked one is no review_stop_hook=on (a regular one is)" \

@@ -455,11 +455,14 @@ check "an edit through a linked ~/.curlrc is named and red" \
   'report 2026-11-26 | grep -q "curlrc (changed)" && grep -q "fix-agent-changed-notify" .ant/work/logs/nightly/2026-11-26/VERDICT'
 # Review A r1 (opus N4): a process the agent leaves running, named like
 # curlrc, is red as left running -- not as a changed notification file.
-cp "$(command -v sleep)" "$T/curlrc-x"; rm -f "$T/curlrc.pid"
-# macOS kills a copy of a system program until it is signed again.
-"$T/curlrc-x" 0 2>/dev/null || codesign -f -s - "$T/curlrc-x" >/dev/null 2>&1
-check "control: the copy of sleep named curlrc-x runs" '"$T/curlrc-x" 0'
-repo '"'"$T"'/curlrc-x" 60 > /dev/null 2>&1 < /dev/null & echo $! > "'"$T"'/curlrc.pid"'
+cp "$(command -v bash)" "$T/curlrc-x"; rm -f "$T/curlrc.pid"
+# bash, not sleep: where coreutils is one program (uutils, Ubuntu 26.04) a copy of
+# sleep by another name does not know what it is. The ":" keeps bash from handing
+# its process over to sleep. macOS kills a copy of a system program until it is
+# signed again.
+"$T/curlrc-x" -c : 2>/dev/null || codesign -f -s - "$T/curlrc-x" >/dev/null 2>&1
+check "control: the copy of bash named curlrc-x runs" '"$T/curlrc-x" -c :'
+repo '"'"$T"'/curlrc-x" -c "sleep 60; :" > /dev/null 2>&1 < /dev/null & echo $! > "'"$T"'/curlrc.pid"'
 "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
 [ -s "$T/curlrc.pid" ] && kill "$(cat "$T/curlrc.pid")" 2>/dev/null
 check "a left process named like curlrc is red as left running, not as a changed notification file" \

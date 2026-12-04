@@ -141,6 +141,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.12.1
+
+- An `ANT_HOME` in the environment, as Apache Ant's users and GitHub's runners have, no longer breaks the session-start and Stop hooks: the plugin finds its directory from its own files.
+
 ## Changes in 0.12.0
 
 - ant-mode waits to be asked: a session is routed to the skill only in a repository with `.ant/config`, or everywhere with `routing=always` in `~/.claude/ant-mode/config`. Elsewhere the hook prints one line.

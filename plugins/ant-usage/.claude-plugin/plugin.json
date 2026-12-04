@@ -1,6 +1,6 @@
 {
   "name": "ant-usage",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "A usage guard for Claude Code: warns when a session, a fork or a scripted batch burns tokens fast. Works on its own; ant-mode adds the hand-over briefs.",
   "author": {
     "name": "Yi-Feng Tzeng",

@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # Shared by libexec/ant-*.sh. Sourced, never executed.
 
-ANT_HOME="${ANT_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}"
+# Always from this file: an ANT_HOME in the environment is as a rule Apache Ant's.
+ANT_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 # shellcheck source=./have.sh
 . "$ANT_HOME/libexec/have.sh"

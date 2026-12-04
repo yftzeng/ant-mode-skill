@@ -213,6 +213,18 @@ check "tmpdir: with TMPDIR unset the system's own place is used" '[ -d "$got" ]'
 got="$( cd "$R" && TMPDIR="$T/nowhere" bash -c '. "$1/libexec/lib.sh" && mktemp "$2/x.XXXXXX"' _ "$P" "$T/own" )"
 check "tmpdir: a template the caller gives is used as given" 'case "$got" in "$T/own"/x.*) true ;; *) false ;; esac'
 
+# ---------------------------------------------------------------- Apache Ant's ANT_HOME
+# @S-capabilities-015
+mkdir -p "$T/apache" "$T/ah/.ant"; ( cd "$T/ah" && git init -q . && printf 'review_tier3=sonnet\n' > .ant/config )
+for v in "" "$T/apache"; do
+  ( cd "$T/ah" && env -u ANT_HOME ${v:+ANT_HOME="$v"} bash "$P/hooks/session-start.sh" < /dev/null > "$o.ah-ss${v:+2}" 2>&1
+    env -u ANT_HOME ${v:+ANT_HOME="$v"} bash "$P/libexec/ant-upstream.sh" lint > "$o.ah-up${v:+2}" 2>&1
+    env -u ANT_HOME ${v:+ANT_HOME="$v"} bash -c '. "$1/libexec/lib.sh"; echo "$ANT_HOME"' _ "$P" > "$o.ah-lib${v:+2}" 2>&1 )
+done
+check "ANT_HOME: control: the session start names the reviewers" 'grep -q "^reviewers (" "$o.ah-ss"'
+check "ANT_HOME: another program's changes nothing at session start" 'cmp -s "$o.ah-ss" "$o.ah-ss2"'
+check "ANT_HOME: ... nor for lib.sh, nor for ant upstream" 'cmp -s "$o.ah-lib" "$o.ah-lib2" && cmp -s "$o.ah-up" "$o.ah-up2" && grep -q "OK" "$o.ah-up"'
+
 # ---------------------------------------------------------------- a time limit without timeout(1)
 # @S-capabilities-011
 NOBOUND="$(sandbox nobound timeout gtimeout)"

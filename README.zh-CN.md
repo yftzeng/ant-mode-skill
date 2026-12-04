@@ -122,6 +122,10 @@ claude --plugin-dir ./ant-mode-skill
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.12.1 的变更
+
+- 环境里有 `ANT_HOME` 时（Apache Ant 的用户与 GitHub 的 runner 都有），session 开始与 Stop 的 hook 不再坏掉：plugin 从自己的文件找出所在目录。
+
 ## 0.12.0 的变更
 
 - ant-mode 等你开口：只有在有 `.ant/config` 的仓库，session 才会被导向 skill；想在所有地方启用，就在 `~/.claude/ant-mode/config` 写 `routing=always`。其他地方 hook 只打印一行。

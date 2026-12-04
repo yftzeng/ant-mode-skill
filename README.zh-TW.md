@@ -122,6 +122,10 @@ repo 以 `.ant/config` 選擇加入，`ant init` 會寫好它。那裡的 sessio
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.12.1 的變更
+
+- 環境裡有 `ANT_HOME` 時（Apache Ant 的使用者與 GitHub 的 runner 都有），session 開始與 Stop 的 hook 不再壞掉：plugin 從自己的檔案找出所在目錄。
+
 ## 0.12.0 的變更
 
 - ant-mode 等你開口：只有在有 `.ant/config` 的 repo，session 才會被導向 skill；想在所有地方啟用，就在 `~/.claude/ant-mode/config` 寫 `routing=always`。其他地方 hook 只印一行。

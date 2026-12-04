@@ -99,6 +99,12 @@ Feature: capabilities
     Then  it is not called out of time, whichever second boundary it crossed
     And   without perl either, whole seconds are used
 
+  @S-capabilities-015
+  Scenario: another program's ANT_HOME changes nothing
+    Given ANT_HOME is exported and names another directory (Apache Ant uses the name; GitHub's runners set it)
+    When  a hook, an ant command or a script that sources lib.sh runs
+    Then  it uses the plugin's own directory, found from its own file, and prints what it prints without the variable
+
   @S-capabilities-008
   Scenario: the skill and the adapter say what to do when a layer is off
     Given the skill text and references/harness.md
@@ -119,3 +125,4 @@ Feature: capabilities
 - 2026-12-04 · +S-capabilities-009 +S-capabilities-010 · decision: none -- the operator (2026-12-04): macOS must work too. Found on a real Mac without the developer tools (macOS 27.2): git and python3 are stubs that `command -v` finds, so the usage hook printed the stub's text on every tool call and ant capabilities called python ok; and by reading: commit_floor used mapfile -d (bash 4.4), which on bash 3.2 left its file list empty, and ant upstream status called timeout with no stand-in, so every upstream read as unreachable
 - 2026-12-04 · ~S-capabilities-005 · decision: none -- the line is for a session sent to the skill; where the repository has not opted in (feature routing) there is nothing to degrade
 - 2026-12-04 · +S-capabilities-014 · decision: none -- one run of antchup.test.sh in three on the real Mac called a command that exits 124 at once out of time: with a limit of 1 s, crossing a second boundary read as 1000 ms
+- 2026-12-04 · +S-capabilities-015 · decision: none -- GitHub's runner exports ANT_HOME=/usr/share/ant: the SessionStart and Stop hooks source lib.sh without bin/ant, took that directory for the plugin's, and lost the reviewers, the nightly line and the stop reminder without a word. Renaming the variable lost: the value can always be found from the file, so nothing needs to be handed in

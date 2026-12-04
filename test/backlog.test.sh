@@ -346,7 +346,13 @@ PY
   c="$(git hash-object -t commit -w --stdin < "$T/tz.commit")" && git update-ref refs/heads/side "$c" &&
   git update-ref refs/tags/tt "$(git hash-object -t tag -w --stdin < "$T/tz.tag")" &&
   printf -- '- `P2` **x** -- see `%s` and `%s`\n' "$(git rev-parse --short=12 HEAD)" "${c:0:7}" > docs/backlog.md && git add -A && git commit -qm bl)
-git clone -q --no-local --filter=tree:0 "file://$T/tz" "$T/tzc" 2>/dev/null
+# Newer gits (2.53) follow the tag when they store its ref and so fetch the tree
+# the clone must lack: cloned without tags, the tag is put there by hand.
+treeless() {  # <source> <clone> <tag object>
+  git clone -q --no-local --no-tags --filter=tree:0 "file://$1" "$2" 2>/dev/null
+  mkdir -p "$2/.git/refs/tags" && git -C "$2" hash-object -t tag -w --stdin < "$3" > "$2/.git/refs/tags/tt"
+}
+treeless "$T/tz" "$T/tzc" "$T/tz.tag"
 python3 "$KIT/_backlog_ranking.py" --root "$T/tzc" check > "$T/s4w" 2>&1; rc=$?
 check "a treeless clone: a cited id shared by a commit and a tag of a tree it lacks is the commit -- found dangling, nothing fetched" \
   '! GIT_NO_LAZY_FETCH=1 git -C "$T/tzc" cat-file -e "$(cat "$T/tz.tree")" 2>/dev/null && [ $rc -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4w" && ! grep -q unreadable "$T/s4w"'
@@ -393,7 +399,7 @@ open(sys.argv[3], "w").write(ids[0])
 sys.stdout.write("- `P2` **x** -- see " + " ".join("`%s`" % i for i in ids) + " `%s` and `%s`\n" % (sys.argv[1][:7], sys.argv[2][:12]))' "$c" "$s" "$T/pa.blob" > docs/backlog.md &&
   git add docs && git commit -qm bl)
 git clone -q --no-local --filter=blob:none "file://$T/pa" "$T/pab" 2>/dev/null
-git clone -q --no-local --filter=tree:0 "file://$T/pa" "$T/pac" 2>/dev/null
+treeless "$T/pa" "$T/pac" "$T/pa.tag"
 python3 "$KIT/_backlog_ranking.py" --root "$T/pab" check > "$T/s4y" 2>&1; rb=$?
 python3 "$KIT/_backlog_ranking.py" --root "$T/pac" check > "$T/s4z" 2>&1; rc=$?
 check "a blobless and a treeless clone: 1100 cited full ids they lack and a commit/tag-of-a-tree id stop no answer -- the dangling commit after them is found in both, nothing fetched" \

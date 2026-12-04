@@ -52,12 +52,13 @@ suites=()
 while IFS= read -r t; do suites+=("$t"); done < <(dirs kit test | xargs -I{} find {} -name '*.test.sh' | sort)
 [ "${#suites[@]}" -ge 3 ] || die "found ${#suites[@]} suites, expected at least 3 -- the scan is broken"
 # As on a CI runner: no git identity of the person running this, and none guessed
-# from the host's name. A suite that commits sets its own.
+# from the host's name. A suite that commits sets its own. ANT_HOME is Apache
+# Ant's there, and must mean nothing here.
 mkdir -p "$out/home"; printf '[user]\n\tuseConfigOnly = true\n' > "$out/home/.gitconfig"
 for t in "${suites[@]}"; do
   name="$(basename "$t" .test.sh)"
   # Redirect, never `| tee`: a pipeline's status is the last command's.
-  if HOME="$out/home" bash "$t" > "$out/$name.txt" 2>&1; then
+  if HOME="$out/home" ANT_HOME="$out/home/apache-ant" bash "$t" > "$out/$name.txt" 2>&1; then
     echo "  ✓ $t -- $(tail -1 "$out/$name.txt")"
   else
     # The failing checks by name, with what they printed around them (a check

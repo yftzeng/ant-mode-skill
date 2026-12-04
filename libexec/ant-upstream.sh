@@ -10,7 +10,7 @@
 # ANT_UPSTREAM_ROOT points the commands at another tree (tests); the default is
 # the plugin itself.
 set -uo pipefail
-ANT_HOME="${ANT_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+ANT_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 ROOT="${ANT_UPSTREAM_ROOT:-$ANT_HOME}"
 REC="$ROOT/UPSTREAM.tsv"
 # The two phrases a credit is written with. Spelled in pieces so this script
