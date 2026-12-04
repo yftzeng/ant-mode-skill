@@ -51,10 +51,18 @@ Feature: usage guard
 
   @S-usage-guard-006
   Scenario: without the statusline the account rule is unavailable and the others still work
-    Given no snapshot log, or a latest snapshot older than 30 min
+    Given a latest snapshot older than 30 min
     When  ant usage check
     Then  the account rule reports "unavailable" and is skipped, never an error and never a pause, and the context, burn and lean rules decide as they would with it
     And   ant usage check --explain prints one line per rule (context, burn, account, lean) with its level and numbers, writes no state, and ends "ant usage check: ok|warn|pause (<rules>)"
+
+  @S-usage-guard-046
+  Scenario: the account rule is there for who set it up
+    Given no snapshot log (the statusline tap was never set up), or usage_account=off in the user's own <dir>/config
+    When  ant usage check
+    Then  the account rule is "off": skipped, never a pause, and not one word about it in a systemMessage; --explain says which of the two it is
+    And   the other rules decide as they would with it
+    And   a repository's .ant/config cannot switch it off
 
   @S-usage-guard-007
   Scenario: a claude -p without the lean flags is denied (usage_mode=block; in warn mode an alert, S-024)
@@ -162,7 +170,7 @@ Feature: usage guard
     Then  it is denied in usage_mode=block and an alert in warn mode, without echoing the agent's path; files are matched by resolved path, never by spelling (pack.json, usage_report.csv, a project's own .claude/settings*.json are ordinary files) -- the copy of the plugin inside a repo stays editable, it is the one being developed
     And   an opaque script (fed to a shell on stdin, bash -c --, coproc, nested deeper than 3) whose text names claude, ack or ant-usage is denied in block mode and an alert in warn mode
     And   a here-string (<<<) or arithmetic ($(( 1<<2 ))) does not swallow the lines after it; every --setting-sources and --tools before a -- must be lean; wrappers with option arguments (sudo -u X, timeout -s SIG N, env -S "...", exec -a N, xargs -I {}, find -exec) do not hide the command word
-    And   the account or batch rule, when unavailable, is said in the systemMessage once every usage_warn_every calls; a seven-day rise under 1 point is not projected; the tap's --then is stopped after 10 s; an existing usage dir is made 0700
+    And   the account or batch rule, when unavailable (set up, and not working), is said in the systemMessage once every usage_warn_every calls; a seven-day rise under 1 point is not projected; the tap's --then is stopped after 10 s; an existing usage dir is made 0700
 
   @S-usage-guard-023
   Scenario: claude-batch settles every reservation and scopes its tools
@@ -335,3 +343,4 @@ Feature: usage guard
 - 2026-12-01 · +S-usage-guard-040 +S-usage-guard-041 +S-usage-guard-042 +S-usage-guard-043 ~S-usage-guard-003 · decision: none -- measured over one week of a heavy multi-agent session: calls at more than 500k context were about half the cost, waiting and polling about a quarter, a memory file loaded from two checkouts a few percent; the context rule only warned and agents carried on, so the hand-over point is now a rule, polling and second loads are named, and the report attributes the cost; coordinator 2026-12-01: usage_ctx_warn 250000 below usage_ctx_handoff 300000, because agents told to hand over at about 300k overshot to 333-375k while mid-item, and a warning at 250k ("finish the current item, then hand over") gives a clean stopping point; one wait is never polling, and past the hand-over point the first wait for a job already running is still allowed (the same one again is not)
 - 2026-12-01 · +S-usage-guard-044 +S-usage-guard-045 · decision: none -- long agents ran to the 1M window's auto-compact (about 967K) and were resumed for days; the plugin's agents now compact at the hand-over point, the orchestration reference says one fresh agent per phase, and a rules file that is only @imports (which a path-scoped rule does not expand) is named; coordinator 2026-12-01: the agent definitions keep autoCompactWindow 300000 fixed (usage_ctx_handoff's default), a lower usage_ctx_handoff is matched with CLAUDE_CODE_AUTO_COMPACT_WINDOW, and no agent file is generated per repository
 - 2026-12-01 · ~S-usage-guard-043 ~S-usage-guard-045 · review C+D round 1 (sonnet, opus security lens) · decision: none -- OCD1-M4 (any call that held a wait, or a new wait each time, passed the hand-over block), OCD1-M6 (the rules-file name reached the terminal uncleaned)
+- 2026-12-04 · +S-usage-guard-046 ~S-usage-guard-006 ~S-usage-guard-022 · decision: none -- the operator (2026-12-04): the guard must not depend on one person's statusline. A plugin cannot ship a statusline and only subscribers' carry the %, so for most users the rule can never work, and it said "unavailable" every 20 calls. A tap that was set up and stopped is still said. A rule relative to the account's own past lost: backtested on 50 days it fired on 17 at x1.5 and missed the 2026-11-09 incident at x2

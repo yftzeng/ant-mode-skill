@@ -893,7 +893,7 @@ bounded() {  # <seconds> <command...>
   local s="$1"; shift
   if command -v timeout >/dev/null 2>&1; then timeout -k 2 "$s" "$@"
   elif command -v gtimeout >/dev/null 2>&1; then gtimeout -k 2 "$s" "$@"
-  elif command -v perl >/dev/null 2>&1; then perl "$ANT_HOME/libexec/within.pl" -k 2 "$s" "$@"
+  elif command -v perl >/dev/null 2>&1; then PERL_BADLANG=0 perl "$ANT_HOME/libexec/within.pl" -k 2 "$s" "$@"
   else "$@"; fi
 }
 # bounded_first <seconds> <command string>: the first 4 KB of what it prints,

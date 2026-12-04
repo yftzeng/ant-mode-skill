@@ -2,8 +2,8 @@
 
 # ant-mode
 
-一個以證據為先的工程實務 Claude Code plugin。SessionStart hook 會把每個跨多個檔案、涉及設計選擇或原因不明的任務導向
-`ant-mode` skill；skill 會設定等級、修訂有版本的 Gherkin 功能規格，並以 repo gauntlet 的一次全新執行回報
+一個以證據為先的工程實務 Claude Code plugin。在選擇加入的 repo（有 `.ant/config`）裡，SessionStart hook 會把每個跨多個檔案、涉及設計選擇或原因不明的任務導向
+`ant-mode` skill；其他地方則等你輸入 `/ant-mode`。skill 會設定等級、修訂有版本的 Gherkin 功能規格，並以 repo gauntlet 的一次全新執行回報
 EVIDENCE。能寫成腳本的規則就寫成腳本：skill 的規則表逐條寫出執行該規則的指令，或標上「judgment」。
 
 靈感來自 [old-coder](https://github.com/AmazingAng/old-coder)（SPEC ->
@@ -79,7 +79,7 @@ claude --plugin-dir ./ant-mode-skill
 `claude plugin update ant-mode@ant-mode`；移除：`claude plugin uninstall ant-mode@ant-mode`。由 `ant init` vendor 進 repo 的 kit
 會一直留在那裡，直到你刪除它（`ant doctor` 會回報落後於 plugin 的副本）。
 
-開一個新的 session。hook 會印出路由指示與 `ant` 指令的路徑。接著，在你要處理的 repo 中：
+repo 以 `.ant/config` 選擇加入，`ant init` 會寫好它。那裡的 session 會收到路由指示與 `ant` 指令的路徑；其他 repo 只會看到一行說明，以該 repo 自己的指示為準。想在所有地方都啟用，就在 `~/.claude/ant-mode/config` 寫入 `routing=always`。在你要處理的 repo 中：
 
 ```sh
 <plugin>/bin/ant init      # vendor the kit into scripts/, write .ant/config, install the hook
@@ -93,7 +93,7 @@ claude --plugin-dir ./ant-mode-skill
 
 | 路徑 | 內容 |
 |---|---|
-| `hooks/` | SessionStart：`routing.md` + `ant` 的路徑，小於 2 KB；PreToolUse：每次工具呼叫都執行 `ant usage check`；Stop：暫停中的審查，`review_stop_hook=on` 才開 |
+| `hooks/` | SessionStart：選擇加入的 repo 印出 `routing.md` + `ant` 的路徑（小於 2 KB），其他地方只印一行；PreToolUse：每次工具呼叫都執行 `ant usage check`；Stop：暫停中的審查，`review_stop_hook=on` 才開 |
 | `skills/ant-mode/SKILL.md` | 迴圈、等級、規則，以及每條規則由什麼執行，小於 12.5 KB |
 | `skills/ant-mode/templates/` | 一份功能規格、gauntlet.conf、一份專案 CLAUDE.md |
 | `skills/ant-mode/references/workflow.md` | 迴圈的細節：目錄配置、一個變更從發現到 commit、原因不明的 bug、兩個開關 |
@@ -177,7 +177,7 @@ context，就用掉了某個帳號每週用量的 77.9%；而在 repo 內啟動�
 |---|---|---|
 | context | `usage_ctx_warn=250000` | 最近一次呼叫帶的 context token 數超過此值：做完手上這一項，然後交接 |
 | burn | `usage_burn_pause=10000000` | 該 session 最近 60 分鐘用掉的單位超過此值 |
-| account | `usage_week_pct_per_hour=5` | 七日用量 % 在最近一小時上升超過此點數，或照此速度會在 `usage_project_hours=5` 內、且在重置前達到 100%；需要 statusline tap，否則顯示「unavailable」 |
+| account | `usage_week_pct_per_hour=5` | 七日用量 % 在最近一小時上升超過此點數，或照此速度會在 `usage_project_hours=5` 內、且在重置前達到 100%；選配：設定 statusline tap 之前，或在你自己的設定檔寫了 `usage_account=off`，都是關閉；設定過但停掉的 tap 會說出來 |
 | lean | -- | Bash 中的 `claude -p` 缺少 `--setting-sources user`、`--strict-mcp-config` 或 `--tools`（建議改用 `ant claude-batch`） |
 | batch | `usage_batch_pause=5000000` | 最近 60 分鐘內每次 `ant claude-batch` 呼叫（所有工作合計）用掉的單位超過此值 |
 | fork | `usage_fork_ctx=100000`、`usage_fork=deny` | 最近一次呼叫帶的 context 超過此值時發出的 `subagent_type: "fork"` 的 `Agent` 呼叫：兩種模式下都會拒絕（設為 `warn` 只警示，`off` 則允許），除非它的 prompt 有一行 `ant-fork-ok: <reason, 20+ characters>`（記錄在 `~/.claude/ant-usage/fork.jsonl`）；替代做法是開一個全新的 agent，讓它的 prompt 指向 `ant brief` 的輸出 |
@@ -196,7 +196,7 @@ fork 規則。寫入使用者設定、已安裝的 plugin 副本（位於 `~/.cl
 的腳本——這些由 `ant claude-batch` 以及 repo 自己對呼叫點的掃描涵蓋，而這兩者仍然是硬性的。
 
 帳號的七日與五小時 % 只能透過 statusline 的輸入傳到 hook。要記錄它們，請包裝你的 statusline 指令：`"command": "<plugin>/bin/ant usage statusline-tap --then '<your command>'"`。tap 會在 `~/.claude/ant-usage/statusline.jsonl` 附加一行快照（超過 1 MB 時修剪），把同樣的輸入交給你的指令，而且絕不會讓
-statusline 失敗。沒有它時，其他規則照常運作。`ant usage report [--days N] [--session ID]` 會依日期與 session、依批次工作印出單位、呼叫次數與每次呼叫的
+statusline 失敗。沒有它時，account 規則關閉，其他規則照常運作。`ant usage report [--days N] [--session ID]` 會依日期與 session、依批次工作印出單位、呼叫次數與每次呼叫的
 context，有快照時也會印出帳號的時間序列。
 
 腳本化的呼叫改用 `ant claude-batch --name <job> --budget-calls N

@@ -66,7 +66,7 @@ cmd_lint() {
 within() {  # <seconds> <command...>
   local s="$1"; shift
   if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"; elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$s" "$@"
-  elif command -v perl >/dev/null 2>&1; then perl "$(dirname "${BASH_SOURCE[0]}")/within.pl" "$s" "$@"; else "$@"; fi
+  elif command -v perl >/dev/null 2>&1; then PERL_BADLANG=0 perl "$(dirname "${BASH_SOURCE[0]}")/within.pl" "$s" "$@"; else "$@"; fi
 }
 
 cmd_status() {

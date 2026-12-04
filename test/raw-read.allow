@@ -164,3 +164,4 @@ libexec/lib.sh	ANT_CONF_K="$1" ANT_CONF_V="$2" awk 'BEGIN { k = ENVIRON["ANT_CON
 libexec/lib.sh	n="$(head -c $((max + 1)) "$f" 2>/dev/null | wc -c)" || return 2	repo_file itself: the size probe after its checks (regular file, no link, a real directory inside the roots), at most its cap + 1 bytes
 libexec/lib.sh	if [ -f "$ROOT/.ant/gauntlet.conf" ]; then git hash-object "$ROOT/.ant/gauntlet.conf"	gauntlet_hash: for ant change and ant evidence (change workflow), the approved gauntlet's identity; ant evidence then runs that gauntlet's commands; residual -> P3 entry
 libexec/lib.sh	exec 8>"$f" 9<"$f"; rm -f "$f"	bounded_first: "$f" is the mktemp file it just made, opened twice and removed (a pipe-like buffer), never a repository path
+hooks/session-start.sh	[ -f "$own" ] && grep -qx 'routing=always' "$own" 2>/dev/null && return 0	the user's own <claude dir>/ant-mode/config, never a file of the repository; a regular file

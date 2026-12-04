@@ -280,7 +280,7 @@ Model checking a design. Read Formal verification below first.
 
 | Layer | Tool | Command |
 |---|---|---|
-| Proofs | Lean 4 + Lake | `lake build`; a `sorry` compiles with a warning, so fail on it: `! grep -rn sorry --include=*.lean .` as its own layer |
+| Proofs | Lean 4 + Lake | `lake build`; a `sorry` compiles with a warning, so fail on it: `! grep -rn sorry --include=*.lean .` as its own layer. A proof can also rest on an axiom of its own or on `native_decide` (one axiom per use), which neither sees: `#print axioms <theorem>` lists everything it rests on, through its lemmas too, and more than `propext`, `Classical.choice` and `Quot.sound` is a finding |
 
 ## Dafny
 

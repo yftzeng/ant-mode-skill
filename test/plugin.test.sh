@@ -71,6 +71,31 @@ check "manifests: a strict failure with no warning it can count fails" '! FAKE_S
 # Read inside the eval strings below.
 # shellcheck disable=SC2034
 out="$T/ss"
+# The user's own ant-mode config is not this machine's: none, then routing=always.
+export CLAUDE_CONFIG_DIR="$T/claude"; mkdir -p "$CLAUDE_CONFIG_DIR/ant-mode"
+hook() { ( cd "$1" && bash "$P/hooks/session-start.sh" < /dev/null > "$2" 2>&1 ); }
+routed() { grep -q "<EXTREMELY_IMPORTANT>" "$1" && grep -q "ant-mode:ant-mode" "$1"; }
+# @S-routing-002
+mkdir -p "$T/plain/sub"; ( cd "$T/plain" && git init -q . )
+check "routing: in a repository without .ant/config it is not routed, exit 0" 'hook "$T/plain" "$T/r1" && ! routed "$T/r1" && ! grep -q "EXTREMELY" "$T/r1"'
+check "routing: ... one line, with /ant-mode, ant init and whose instructions rule" \
+  '[ "$(wc -l < "$T/r1")" -eq 1 ] && grep -q "/ant-mode" "$T/r1" && grep -qE "/[^ ]*/bin/ant init" "$T/r1" && grep -q "own instructions" "$T/r1"'
+check "routing: in no repository the same" 'hook "$T" "$T/r2" && cmp -s "$T/r1" "$T/r2"'
+# @N-routing-001
+mkdir -p "$T/plain/.ant"; echo "routing=always" > "$T/plain/.ant/other"; echo "routing=always" > "$T/plain/CLAUDE.md"
+check "routing: no other file of the repository turns it on" 'hook "$T/plain" "$T/r3" && ! routed "$T/r3"'
+# @S-routing-001
+: > "$T/plain/.ant/config"
+check "routing: with .ant/config it is routed, from a subdirectory too" 'hook "$T/plain" "$T/r4" && routed "$T/r4" && hook "$T/plain/sub" "$T/r5" && routed "$T/r5"'
+echo "routing=off" > "$T/plain/.ant/config"
+check "routing: ... whatever the file says" 'hook "$T/plain" "$T/r6" && routed "$T/r6"'
+rm -f "$T/plain/.ant/config"
+# @S-routing-003
+echo "routing=sometimes" > "$CLAUDE_CONFIG_DIR/ant-mode/config"
+check "routing: an unknown value in the user's config changes nothing" 'hook "$T/plain" "$T/r7" && cmp -s "$T/r1" "$T/r7"'
+echo "routing=always" > "$CLAUDE_CONFIG_DIR/ant-mode/config"
+check "routing: routing=always in the user's config routes a repository without .ant/config" 'hook "$T/plain" "$T/r8" && routed "$T/r8"'
+# From here on the user has it everywhere, so the checks below see the routed output.
 check "session-start: exits 0 outside any repo, with no stdin" '( cd "$T" && bash "$P/hooks/session-start.sh" < /dev/null > "$out" 2>&1 )'
 check "session-start: routes to ant-mode inside EXTREMELY_IMPORTANT" \
   'grep -q "<EXTREMELY_IMPORTANT>" "$out" && grep -q "</EXTREMELY_IMPORTANT>" "$out" && grep -q "ant-mode" "$out"'
@@ -102,6 +127,9 @@ check "session-start: a long config value cannot push it past ${ROUTING_MAX} byt
 # ---------------------------------------------------------------- the skill
 S="$P/skills/ant-mode/SKILL.md"
 check "SKILL.md: frontmatter names the skill" '[ "$(sed -n 2p "$S")" = "name: ant-mode" ]'
+# @S-routing-005
+check "SKILL.md: the description limits its use to a repository with .ant/config, and names the words that ask for it" \
+  'sed -n 3p "$S" | grep -q "\.ant/config" && sed -n 3p "$S" | grep -qF "/ant-mode"'
 check "SKILL.md: has a description" 'sed -n "1,/^---$/p" "$S" | grep -q "^description:"'
 check "SKILL.md: stays within ${SKILL_MAX} bytes" '[ "$(wc -c < "$S")" -le "$SKILL_MAX" ]'
 # Every rule names what enforces it: a script that exists, or "judgment".

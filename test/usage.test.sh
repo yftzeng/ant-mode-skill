@@ -172,8 +172,8 @@ check "account: a snapshot older than 30 min is unavailable, skipped, never a pa
   'run ffffffff-6666 "$Q" > "$T/c5" 2>&1 && ! denies "$T/c5" && explain ffffffff-6666 "$Q" > "$T/c6" 2>&1 && grep -qE "^  account +unavailable +the latest statusline snapshot is 45 min old" "$T/c6"'
 reset
 printf 'usage_burn_pause=500\nusage_ctx_warn=500\n' > "$REPO/.ant/config"
-check "decoupled: with no snapshot log the account rule is unavailable, and context, burn and lean still fire" \
-  'run ffffffff-6666 "$Q" "claude -p hi" > "$T/c7" 2>&1 && denies "$T/c7" && grep -q "burn rate" "$T/c7" && grep -q "lean flags" "$T/c7" && grep -q "1,000 tokens of context per call" "$T/c7" && explain ffffffff-6666 "$Q" > "$T/c8" 2>&1; grep -qE "^  account +unavailable +no statusline snapshot" "$T/c8" && grep -qx "ant usage check: pause (burn, context)" <<<"$(last "$T/c8")"'
+check "decoupled: with no snapshot log the account rule is off, and context, burn and lean still fire" \
+  'run ffffffff-6666 "$Q" "claude -p hi" > "$T/c7" 2>&1 && denies "$T/c7" && grep -q "burn rate" "$T/c7" && grep -q "lean flags" "$T/c7" && grep -q "1,000 tokens of context per call" "$T/c7" && explain ffffffff-6666 "$Q" > "$T/c8" 2>&1; grep -qE "^  account +off +not set up" "$T/c8" && grep -qx "ant usage check: pause (burn, context)" <<<"$(last "$T/c8")"'
 reset
 
 # ---------------------------------------------------------------- d) lean claude -p
@@ -440,10 +440,19 @@ check "C-1: a guard-file deny does not echo the agent's path" \
 # -- 6: a blind rule is said in the systemMessage, once every usage_warn_every calls
 printf 'usage_warn_every=2\n' > "$REPO/.ant/config"
 rm -rf "$U/state"
-check "R2: an unavailable account rule is said to the user on the first call" \
-  'run ffffffff-6666 "$Q" > "$T/u1" 2>&1 && grep -q "the account rule is unavailable: no statusline snapshot" "$T/u1"'
+# @S-usage-guard-046
+check "046: never set up (no snapshot log), the account rule is off and nothing is said" \
+  'run ffffffff-6666 "$Q" > "$T/u0" 2>&1 && ! grep -q "account" "$T/u0" && explain ffffffff-6666 "$Q" > "$T/u0e" 2>&1; grep -qE "^  account +off +.*not set up" "$T/u0e" && ! grep -q "rule is unavailable" "$T/u0e"'
+rm -rf "$U/state"; snap 45 40
+printf 'usage_account=off\n' >> "$REPO/.ant/config"
+check "R2: an account rule set up and not working is said to the user on the first call; a repo cannot switch it off" \
+  'run ffffffff-6666 "$Q" > "$T/u1" 2>&1 && grep -q "the account rule is unavailable: the latest statusline snapshot is" "$T/u1"'
 check "R2: ... not on the next" 'run ffffffff-6666 "$Q" > "$T/u2" 2>&1 && ! grep -q "rule is unavailable" "$T/u2"'
 check "R2: ... and again usage_warn_every calls later" 'run ffffffff-6666 "$Q" > "$T/u3" 2>&1 && grep -q "the account rule is unavailable" "$T/u3"'
+printf 'usage_account=off\n' >> "$U/config"; rm -rf "$U/state" "$S"; snap 50 40; snap 2 60
+check "046: usage_account=off in the user's config: off, though the week climbs; --explain says why" \
+  'run ffffffff-6666 "$Q" > "$T/u4" 2>&1 && ! grep -q "account" "$T/u4"; explain ffffffff-6666 "$Q" > "$T/u5" 2>&1; grep -qE "^  account +off +usage_account=off" "$T/u5"'
+sed -i.bak '/^usage_account=off$/d' "$U/config"; rm -f "$U/config.bak" "$S"
 : > "$REPO/.ant/config"
 
 # -- should-fix: pace projection needs a real rise; the usage dir is re-tightened; the tap's --then is bounded

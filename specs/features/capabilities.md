@@ -32,7 +32,7 @@ Feature: capabilities
 
   @S-capabilities-005
   Scenario: the session start says once what is off, and nothing when all is here
-    Given the SessionStart hook
+    Given the SessionStart hook in a session it routes (feature routing)
     When  it runs where git or python3 is missing, or outside a repository
     Then  after the routing it prints one line "ant-mode here: <layers> off -- ..." naming the layers and `ant capabilities`, and still exits 0
     And   inside a repository with git and python3 it prints no such line
@@ -110,3 +110,4 @@ Feature: capabilities
 - 2026-12-04 · +S-capabilities-012 · decision: none -- found on the same Mac: under /tmp (a link to /private/tmp) ant took its own path as written and git's as resolved, no longer recognised the plugin's repository as its own, and ant spec lint reported 31 scenarios with no test
 - 2026-12-04 · +S-capabilities-011 · decision: none -- measured on a real Mac with the developer tools (macOS 26.7.1, no timeout, no gtimeout): ant status's stage command ran with no limit, 8 checks of antchup.test.sh failed there, and a hung command could hold a session. perl is on every Mac, so the limit is kept rather than reported as off
 - 2026-12-04 · +S-capabilities-009 +S-capabilities-010 · decision: none -- the operator (2026-12-04): macOS must work too. Found on a real Mac without the developer tools (macOS 27.2): git and python3 are stubs that `command -v` finds, so the usage hook printed the stub's text on every tool call and ant capabilities called python ok; and by reading: commit_floor used mapfile -d (bash 4.4), which on bash 3.2 left its file list empty, and ant upstream status called timeout with no stand-in, so every upstream read as unreachable
+- 2026-12-04 · ~S-capabilities-005 · decision: none -- the line is for a session sent to the skill; where the repository has not opted in (feature routing) there is nothing to degrade

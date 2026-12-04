@@ -95,6 +95,8 @@ check "capabilities: a layer is never both ok and off, and never neither" \
 # ---------------------------------------------------------------- the session start
 # @S-capabilities-005
 ROUTING_MAX=2048
+# The line is for a session that is routed (feature routing): the user has it everywhere.
+export CLAUDE_CONFIG_DIR="$T/claude"; mkdir -p "$CLAUDE_CONFIG_DIR/ant-mode"; echo routing=always > "$CLAUDE_CONFIG_DIR/ant-mode/config"
 ( cd "$R" && PATH="$ALL" bash "$P/hooks/session-start.sh" < /dev/null > "$o.ss-full" 2>&1 ); rc=$?
 check "session-start: with git, python3 and a repository it prints no degraded line" '[ "$rc" = 0 ] && ! grep -q "^ant-mode here:" "$o.ss-full"'
 ( cd "$R" && PATH="$NOPY" bash "$P/hooks/session-start.sh" < /dev/null > "$o.ss-nopy" 2>&1 ); rc=$?
@@ -182,6 +184,13 @@ printf '#!/bin/sh\necho /Library/Developer/CommandLineTools\nexit 0\n' > "$STUB/
 ( cd "$N" && PATH="$STUB" ANT_STUB_DIR="$STUB" CLAUDECODE=1 bash "$ANT" capabilities > "$o.stub-ok" 2>&1 )
 check "stub: where xcode-select -p succeeds the same python3 counts as present" 'grep -qE "^python +ok " "$o.stub-ok"'
 
+# @S-routing-004
+mkdir -p "$T/nogitrepo/.ant" "$T/nogitrepo/a/b"; : > "$T/nogitrepo/.ant/config"
+( cd "$T/nogitrepo/a/b" && PATH="$NOGIT" CLAUDE_CONFIG_DIR="$T/none" bash "$P/hooks/session-start.sh" < /dev/null > "$o.ss-up" 2>&1 )
+check "routing: without git, .ant/config in a directory above is found" 'grep -q "<EXTREMELY_IMPORTANT>" "$o.ss-up" && grep -q "scripts off" "$o.ss-up"'
+( cd "$N" && PATH="$NOGIT" CLAUDE_CONFIG_DIR="$T/none" bash "$P/hooks/session-start.sh" < /dev/null > "$o.ss-none" 2>&1 )
+check "routing: ... and where there is none it is not routed, and says nothing of missing tools" '! grep -q "EXTREMELY\|ant-mode here:" "$o.ss-none" && [ "$(wc -l < "$o.ss-none")" -eq 1 ]'
+
 # ---------------------------------------------------------------- through a linked path
 # @S-capabilities-012
 ln -s "$P" "$T/plink"
@@ -211,6 +220,7 @@ NOPERL="$(sandbox noperl timeout gtimeout perl)"
 check "control: the no-bound PATH has neither timeout nor gtimeout, and has perl" \
   '! PATH="$NOBOUND" command -v timeout >/dev/null && ! PATH="$NOBOUND" command -v gtimeout >/dev/null && PATH="$NOBOUND" command -v perl >/dev/null'
 W="$P/libexec/within.pl"
+export PERL_BADLANG=0
 PATH="$NOBOUND" perl "$W" 5 bash -c 'exit 7'; rc=$?
 check "within: a command that finishes in time returns its own status (7)" '[ "$rc" = 7 ]'
 t0=$SECONDS; PATH="$NOBOUND" perl "$W" 1 bash -c 'sleep 30 & echo $! > "$0"; wait' "$T/kid"; rc=$?; el=$((SECONDS - t0))

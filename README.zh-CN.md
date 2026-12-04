@@ -2,8 +2,8 @@
 
 # ant-mode
 
-一个以证据为先的工程实践 Claude Code plugin。SessionStart hook 会把每个涉及多个文件、需要设计决策或原因不明的任务交给
-`ant-mode` skill；skill 会设定等级、修订有版本的 Gherkin 功能规格，并以仓库 gauntlet 的一次全新运行报告
+一个以证据为先的工程实践 Claude Code plugin。在选择加入的仓库（有 `.ant/config`）里，SessionStart hook 会把每个涉及多个文件、需要设计决策或原因不明的任务交给
+`ant-mode` skill；其他地方则等你输入 `/ant-mode`。skill 会设定等级、修订有版本的 Gherkin 功能规格，并以仓库 gauntlet 的一次全新运行报告
 EVIDENCE。能写成脚本的规则就写成脚本：skill 的规则表逐条写出执行该规则的命令，或标上“judgment”。
 
 灵感来自 [old-coder](https://github.com/AmazingAng/old-coder)（SPEC ->
@@ -79,7 +79,7 @@ claude --plugin-dir ./ant-mode-skill
 `claude plugin update ant-mode@ant-mode`；卸载：`claude plugin uninstall ant-mode@ant-mode`。由 `ant init` vendor 进仓库的 kit
 会一直留在那里，直到你删除它（`ant doctor` 会报告落后于 plugin 的副本）。
 
-开启一个新的 session。hook 会打印路由指令和 `ant` 命令的路径。然后，在你要处理的仓库中：
+仓库以 `.ant/config` 选择加入，`ant init` 会写好它。那里的 session 会收到路由指令和 `ant` 命令的路径；其他仓库只会看到一行说明，以该仓库自己的指令为准。想在所有地方都启用，就在 `~/.claude/ant-mode/config` 写入 `routing=always`。在你要处理的仓库中：
 
 ```sh
 <plugin>/bin/ant init      # vendor the kit into scripts/, write .ant/config, install the hook
@@ -93,7 +93,7 @@ claude --plugin-dir ./ant-mode-skill
 
 | 路径 | 内容 |
 |---|---|
-| `hooks/` | SessionStart：`routing.md` + `ant` 的路径，小于 2 KB；PreToolUse：每次工具调用都运行 `ant usage check`；Stop：暂停中的审查，`review_stop_hook=on` 才开 |
+| `hooks/` | SessionStart：选择加入的仓库打印 `routing.md` + `ant` 的路径（小于 2 KB），其他地方只打印一行；PreToolUse：每次工具调用都运行 `ant usage check`；Stop：暂停中的审查，`review_stop_hook=on` 才开 |
 | `skills/ant-mode/SKILL.md` | 循环、等级、规则，以及每条规则由什么执行，小于 12.5 KB |
 | `skills/ant-mode/templates/` | 一份功能规格、gauntlet.conf、一份项目 CLAUDE.md |
 | `skills/ant-mode/references/workflow.md` | 循环的细节：目录布局、一个变更从发现到 commit、原因不明的 bug、两个开关 |
@@ -177,7 +177,7 @@ context，就用掉了某个账号每周用量的 77.9%；而在仓库内启动�
 |---|---|---|
 | context | `usage_ctx_warn=250000` | 最近一次调用携带的 context token 数超过该值：做完手上这一项，然后交接 |
 | burn | `usage_burn_pause=10000000` | 该 session 最近 60 分钟用掉的单位超过该值 |
-| account | `usage_week_pct_per_hour=5` | 七日用量 % 在最近一小时上升超过该点数，或按此速度会在 `usage_project_hours=5` 内、且在重置前达到 100%；需要 statusline tap，否则显示“unavailable” |
+| account | `usage_week_pct_per_hour=5` | 七日用量 % 在最近一小时上升超过该点数，或按此速度会在 `usage_project_hours=5` 内、且在重置前达到 100%；可选：设置 statusline tap 之前，或在你自己的配置文件写了 `usage_account=off`，都是关闭；设置过但停掉的 tap 会说出来 |
 | lean | -- | Bash 中的 `claude -p` 缺少 `--setting-sources user`、`--strict-mcp-config` 或 `--tools`（推荐改用 `ant claude-batch`） |
 | batch | `usage_batch_pause=5000000` | 最近 60 分钟内每次 `ant claude-batch` 调用（所有任务合计）用掉的单位超过该值 |
 | fork | `usage_fork_ctx=100000`、`usage_fork=deny` | 最近一次调用携带的 context 超过该值时发出的 `subagent_type: "fork"` 的 `Agent` 调用：两种模式下都会拒绝（设为 `warn` 只告警，`off` 则放行），除非它的 prompt 中有一行 `ant-fork-ok: <reason, 20+ characters>`（记录在 `~/.claude/ant-usage/fork.jsonl` 中）；替代做法是开启一个全新的 agent，让它的 prompt 指向 `ant brief` 的输出 |
@@ -196,7 +196,7 @@ fork 规则。写入用户配置、已安装的 plugin 副本（位于 `~/.claud
 的脚本——这些由 `ant claude-batch` 以及仓库自己对调用点的扫描来覆盖，而这两者仍然是硬性的。
 
 账号的七日和五小时 % 只能通过 statusline 的输入传到 hook。要记录它们，请包装你的 statusline 命令：`"command": "<plugin>/bin/ant usage statusline-tap --then '<your command>'"`。tap 会在 `~/.claude/ant-usage/statusline.jsonl` 追加一行快照（超过 1 MB 时截断），把同样的输入交给你的命令，而且绝不会让
-statusline 失败。没有它时，其他规则照常工作。`ant usage report [--days N] [--session ID]` 会按日期和 session、按批处理任务打印单位、调用次数和每次调用的
+statusline 失败。没有它时，account 规则关闭，其他规则照常工作。`ant usage report [--days N] [--session ID]` 会按日期和 session、按批处理任务打印单位、调用次数和每次调用的
 context，有快照时也会打印账号的时间序列。
 
 脚本化的调用改用 `ant claude-batch --name <job> --budget-calls N

@@ -12,8 +12,9 @@
 #   burn     units in this session's last 60 min > usage_burn_pause (10000000)
 #   account  the seven-day % gained > usage_week_pct_per_hour (5) points in the
 #            last hour, or reaches 100% at that pace within usage_project_hours
-#            (5) and before its reset. Needs the statusline tap; without a
-#            snapshot under 30 min old it is "unavailable" and skipped
+#            (5) and before its reset. For who set the statusline tap up: without
+#            one, or with usage_account=off in the user's config, it is "off"; with
+#            no snapshot under 30 min old it is "unavailable", skipped and said
 #   batch    units of every `ant claude-batch` call in the last 60 min (all jobs) > usage_batch_pause (5000000)
 #   lean     a Bash `claude -p` without --setting-sources user, --strict-mcp-config and --tools
 #   fork     an Agent (or Task) call with subagent_type "fork" while the latest call's context

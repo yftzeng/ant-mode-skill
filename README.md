@@ -2,8 +2,9 @@ English | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md)
 
 # ant-mode
 
-A Claude Code plugin for evidence-first engineering. A SessionStart hook routes
-every multi-file, design or unknown-cause task to the `ant-mode` skill; the
+A Claude Code plugin for evidence-first engineering. In a repository that opted
+in (it has `.ant/config`), a SessionStart hook routes every multi-file, design or
+unknown-cause task to the `ant-mode` skill; elsewhere it waits for `/ant-mode`. The
 skill sets a tier, revises a versioned Gherkin feature spec, and reports EVIDENCE from one fresh
 run of the repo's gauntlet. Where a rule can be a script it is one: the skill's
 rule table names, for every rule, the command that enforces it or the word
@@ -90,8 +91,10 @@ Update with `claude plugin marketplace update ant-mode` then
 `ant init` stays there until you delete it (`ant doctor` reports a copy that
 is behind the plugin).
 
-Start a new session. The hook prints the routing instruction and the path of
-the `ant` command. Then, inside the repo you want to work on:
+A repository opts in with its `.ant/config`, which `ant init` writes. Sessions there
+get the routing instruction and the path of the `ant` command; in any other
+repository the hook prints one line and that repository's own instructions rule. To have it everywhere,
+put `routing=always` in `~/.claude/ant-mode/config`. Inside the repo you want to work on:
 
 ```sh
 <plugin>/bin/ant init      # vendor the kit into scripts/, write .ant/config, install the hook
@@ -106,7 +109,7 @@ point).
 
 | Path | What |
 |---|---|
-| `hooks/` | SessionStart: `routing.md` + the `ant` path, under 2 KB; PreToolUse: `ant usage check` on every tool call; Stop: parked reviews, off unless `review_stop_hook=on` |
+| `hooks/` | SessionStart: where the repo opted in, `routing.md` + the `ant` path, under 2 KB, elsewhere one line; PreToolUse: `ant usage check` on every tool call; Stop: parked reviews, off unless `review_stop_hook=on` |
 | `skills/ant-mode/SKILL.md` | the loop, tiers, rules and what enforces each, under 12.5 KB |
 | `skills/ant-mode/templates/` | a feature spec, gauntlet.conf, a project CLAUDE.md |
 | `skills/ant-mode/references/workflow.md` | the loop in detail: layout, one change from find to commit, a bug whose cause is unknown, UI walk outcomes, reusing a verdict, comments, the two switches |
@@ -203,7 +206,7 @@ only make one stricter:
 |---|---|---|
 | context | `usage_ctx_warn=250000` | the latest call carries more tokens of context than this: finish the current item, then hand over |
 | burn | `usage_burn_pause=10000000` | the session's last 60 min used more units |
-| account | `usage_week_pct_per_hour=5` | the seven-day % rose more points in the last hour, or reaches 100% within `usage_project_hours=5` at that pace and before the reset; needs the statusline tap, else "unavailable" |
+| account | `usage_week_pct_per_hour=5` | the seven-day % rose more points in the last hour, or reaches 100% within `usage_project_hours=5` at that pace and before the reset; optional: off until you set up the statusline tap, or with `usage_account=off` in your own config; a tap that stopped is said |
 | lean | -- | a Bash `claude -p` lacks `--setting-sources user`, `--strict-mcp-config` or `--tools` (`ant claude-batch` is the preferred form) |
 | batch | `usage_batch_pause=5000000` | every `ant claude-batch` call of the last 60 min, all jobs, used more units |
 | fork | `usage_fork_ctx=100000`, `usage_fork=deny` | an `Agent` call with `subagent_type: "fork"` while the latest call carries more context than this: denied in both modes (`warn` alerts, `off` allows), unless its prompt has a line `ant-fork-ok: <reason, 20+ characters>` (recorded in `~/.claude/ant-usage/fork.jsonl`); the way out is a fresh agent whose prompt points at `ant brief`'s output |
@@ -237,7 +240,7 @@ statusline's input. To record them, wrap your statusline command:
 `"command": "<plugin>/bin/ant usage statusline-tap --then '<your command>'"`.
 The tap appends one snapshot line to `~/.claude/ant-usage/statusline.jsonl`
 (trimmed at 1 MB), hands the same input to your command, and never fails the
-statusline. Without it the other rules work as before.
+statusline. Without it the account rule is off and the other rules work as before.
 `ant usage report [--days N] [--session ID]` prints units, calls and context
 per call by day and by session, per batch job, and the account series when
 snapshots exist.

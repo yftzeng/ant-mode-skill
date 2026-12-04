@@ -41,7 +41,7 @@ step "the suites"
 # itself uses there -- and the run says so.
 if ! command -v timeout >/dev/null 2>&1 && ! command -v gtimeout >/dev/null 2>&1 && command -v perl >/dev/null 2>&1; then
   mkdir -p "$out/shim"
-  printf '#!/bin/sh\nexec perl "%s/libexec/within.pl" "$@"\n' "$PWD" > "$out/shim/timeout"
+  printf '#!/bin/sh\nPERL_BADLANG=0 exec perl "%s/libexec/within.pl" "$@"\n' "$PWD" > "$out/shim/timeout"
   chmod +x "$out/shim/timeout"
   PATH="$out/shim:$PATH"; export PATH
   echo "  (no timeout(1) here: the suites get libexec/within.pl under that name)"

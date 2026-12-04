@@ -17,7 +17,7 @@ is $CLAUDE_CONFIG_DIR, else ~/.claude):
   snapshots     <dir>/statusline.jsonl, written by `ant usage statusline-tap`
                 from the statusline's stdin: the only source of the account's
                 seven-day / five-hour %. Without it the account rule is
-                "unavailable", never an error.
+                "off", never an error.
   batch log     <dir>/batch.jsonl, one line per ant claude-batch call.
   fork log      <dir>/fork.jsonl, one line per fork the fork rule allowed
                 because its prompt said why (ant-fork-ok).
@@ -233,7 +233,7 @@ def config(cwd):
     except Exception as e:  # noqa: BLE001
         log_error("config", e)
         out = dict(DEFAULTS)
-        out.update(usage_guard="on", usage_mode="warn", notify_cmd="", usage_fork="deny")
+        out.update(usage_guard="on", usage_account="on", usage_mode="warn", notify_cmd="", usage_fork="deny")
         return out
 
 
@@ -252,6 +252,8 @@ def config_(cwd):
             base = max(base, r) if k in STRICTER_IF_LARGER else min(base, r)
         out[k] = base
     out["usage_guard"] = (user.get("usage_guard", "") or "on").lower()
+    # Off is looser, so only the user's own file can say it.
+    out["usage_account"] = "off" if user.get("usage_account", "").lower() == "off" else "on"
     # warn (default) or block; a repo may only tighten it to block.
     mode = (user.get("usage_mode", "") or "warn").lower()
     if (repo.get("usage_mode", "") or "").lower() == "block":
@@ -525,14 +527,19 @@ def batch_rule(t, cfg):
 
 
 def account_rule(t, cfg):
-    """(level, text, rise): level is ok, pause or unavailable; rise is the seven-day points gained in the hour."""
+    """(level, text, rise): level is ok, pause, unavailable (set up, and not working) or off
+    (never set up, or switched off by the user); rise is the seven-day points gained in the hour."""
+    if cfg["usage_account"] == "off":
+        return "off", f"usage_account=off in {user_config_path()}", 0.0
+    if not os.path.lexists(snap_path()):
+        return "off", "not set up (no statusline snapshot: ant usage statusline-tap records them, on a plan that reports rate limits)", 0.0
     snaps = [s for s in jsonl_tail(snap_path(), SNAP_TAIL, t) if num(s.get("w")) is not None]
     if not snaps:
-        return "unavailable", "no statusline snapshot (ant usage statusline-tap is not installed, or the plan reports no rate limits) -- skipped", 0.0
+        return "unavailable", "the snapshot log has no seven-day % (the plan reports no rate limits, or the tap stopped) -- skipped; usage_account=off in your own config silences this", 0.0
     last = snaps[-1]
     age = t - last["ts"]
     if age > SNAP_MAX_AGE:
-        return "unavailable", f"the latest statusline snapshot is {int(age // 60)} min old (over {SNAP_MAX_AGE // 60}) -- skipped", 0.0
+        return "unavailable", f"the latest statusline snapshot is {int(age // 60)} min old (over {SNAP_MAX_AGE // 60}) -- skipped; usage_account=off in your own config silences this", 0.0
     reset = num(last.get("wr"))
     hour = [s for s in snaps if num(s.get("wr")) == reset and s["ts"] >= t - WINDOW]
     base = hour[0] if hour else last
@@ -1285,7 +1292,7 @@ def check(args):
         evaluated.add(name)
         status.append((name, level, text))
         st = sess.get("st")
-        if st is not None and level in ("ok", "unavailable"):
+        if st is not None and level in ("ok", "unavailable", "off"):
             st.setdefault("episodes", {}).pop(name, None)      # the episode is over
 
     # d) a print-mode claude call without the lean flags

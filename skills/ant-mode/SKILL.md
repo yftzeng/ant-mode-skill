@@ -1,6 +1,6 @@
 ---
 name: ant-mode
-description: Evidence-first engineering. Use before any task that touches more than one file, changes a signature others call, involves a design choice, or is a bug whose cause is unknown. Sets a tier, revises a versioned Gherkin feature spec, runs the gauntlet in one fresh pass, and reports EVIDENCE with numbers, not adjectives. Also use for "/ant-mode", "prove it", "high assurance", "I won't read the code".
+description: Evidence-first engineering. In a repository with .ant/config, use before any task that touches more than one file, changes a signature others call, involves a design choice, or is a bug of unknown cause. Sets a tier, revises a versioned Gherkin feature spec, runs the gauntlet once, fresh, and reports EVIDENCE with numbers, not adjectives. In any repository, use for "/ant-mode", "prove it", "high assurance", "I won't read the code".
 ---
 
 # ant-mode
