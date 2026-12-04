@@ -99,7 +99,7 @@ else echo "$noexec" | sed 's/^/  not executable: /'; fail=1; fi
 step "shellcheck"
 shell_files=()
 while IFS= read -r f; do shell_files+=("$f"); done < <(
-  { dirs kit bin libexec hooks test | xargs -I{} find {} -type f \( -name '*.sh' -o -name '*.hook' \)
+  { dirs kit bin libexec hooks test plugins | xargs -I{} find {} -type f \( -name '*.sh' -o -name '*.hook' \)
     dirs bin | xargs -I{} find {} -type f -perm -u+x
     echo ci.sh; } | sort -u)
 if command -v shellcheck >/dev/null 2>&1; then
@@ -120,6 +120,7 @@ step "the manifests, as Claude Code reads them"
 # release away from an ignored field.
 if command -v claude >/dev/null 2>&1; then
   bash test/validate-manifests.sh . || fail=1
+  bash test/validate-manifests.sh plugins/ant-usage || fail=1
 else
   echo "SKIPPED -- the claude CLI is not installed here"
   skipped="${skipped:+$skipped, }claude plugin validate"

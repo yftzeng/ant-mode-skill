@@ -48,7 +48,7 @@ else
 fi
 
 if [ -n "${CLAUDECODE:-}" ] || [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; then
-  line hooks ok "inside Claude Code -- the session-start routing, the usage guard, the stop reminder"
+  line hooks ok "inside Claude Code -- the session-start routing, the stop reminder; the usage guard with the ant-usage plugin"
 else
   gone hooks "not inside Claude Code -- no routing at session start, no usage guard, no stop reminder" \
     "in its place: load the skill yourself and map its Claude Code names with references/harness.md"

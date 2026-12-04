@@ -130,7 +130,7 @@ if [ -n "${ANT_GATE_ENV_PASS:-}" ]; then
 fi
 # S-evidence-028: which ant ran -- its version and a hash of its code (bin,
 # libexec, kit), so a report says what judged it whatever the install path.
-ant_id="$(cat "$ANT_HOME/VERSION" 2>/dev/null || echo unknown) (code $( (cd "$ANT_HOME" && find bin libexec kit -type f ! -name '*.pyc' 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(git hash-object "$f")"; done) | git hash-object --stdin | cut -c1-12))"
+ant_id="$(cat "$ANT_HOME/VERSION" 2>/dev/null || echo unknown) (code $( (cd "$ANT_HOME" && find bin libexec kit plugins -type f ! -name '*.pyc' 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(git hash-object "$f")"; done) | git hash-object --stdin | cut -c1-12))"
 
 st="$(bash "$ANT_HOME/libexec/ant-change.sh" status "$name" 2>&1)"
 case "$st" in

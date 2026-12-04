@@ -40,6 +40,9 @@ check "marketplace.json lists ant-mode from this directory" \
 check "hooks.json runs the session-start script on SessionStart" \
   'grep -q "SessionStart" "$P/hooks/hooks.json" && grep -q "CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh" "$P/hooks/hooks.json"'
 
+check "the ant-usage plugin carries VERSION too, in its manifest and the marketplace" \
+  'grep -q "\"version\": *\"$(cat "$P/VERSION")\"" "$P/plugins/ant-usage/.claude-plugin/plugin.json" && [ "$(grep -c "\"version\": *\"$(cat "$P/VERSION")\"" "$P/.claude-plugin/marketplace.json")" = 2 ] && grep -q "\"source\": *\"\./plugins/ant-usage\"" "$P/.claude-plugin/marketplace.json"'
+
 # ---------------------------------------------------------------- validate-manifests.sh, what ci.sh runs
 # A fake claude prints what the real one printed on 2026-12-04 and exits as it did.
 mkdir -p "$T/fake"
@@ -90,6 +93,16 @@ check "routing: with .ant/config it is routed, from a subdirectory too" 'hook "$
 echo "routing=off" > "$T/plain/.ant/config"
 check "routing: ... whatever the file says" 'hook "$T/plain" "$T/r6" && routed "$T/r6"'
 rm -f "$T/plain/.ant/config"
+# @S-usage-guard-049
+mkdir -p "$CLAUDE_CONFIG_DIR/ant-usage/state" "$CLAUDE_CONFIG_DIR/plugins"; echo '{"plugins":{"ant-mode@ant-mode":[]}}' > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+check "moved guard: who ran it before and has not installed ant-usage is told, with the two commands" \
+  'hook "$T/plain" "$T/m1" && grep "usage guard" "$T/m1" | grep -qF "claude plugin install ant-usage@ant-mode" && grep "usage guard" "$T/m1" | grep -q "usage_guard=off"'
+echo '{"plugins":{"ant-mode@ant-mode":[],"ant-usage@ant-mode":[]}}' > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+check "moved guard: ... not once it is installed" 'hook "$T/plain" "$T/m2" && ! grep -q "usage guard" "$T/m2"'
+rm "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"; echo "usage_guard=off" > "$CLAUDE_CONFIG_DIR/ant-usage/config"
+check "moved guard: ... not when the user switched it off" 'hook "$T/plain" "$T/m3" && ! grep -q "usage guard" "$T/m3"'
+rm -rf "$CLAUDE_CONFIG_DIR/ant-usage"
+check "moved guard: ... and not to who never ran it" 'hook "$T/plain" "$T/m4" && ! grep -q "usage guard" "$T/m4"'
 # @S-routing-003
 echo "routing=sometimes" > "$CLAUDE_CONFIG_DIR/ant-mode/config"
 check "routing: an unknown value in the user's config changes nothing" 'hook "$T/plain" "$T/r7" && cmp -s "$T/r1" "$T/r7"'

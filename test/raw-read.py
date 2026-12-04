@@ -259,7 +259,7 @@ if __name__ == '__main__':
         print('raw' if flagged(sys.argv[3]) else 'clean')
         sys.exit(0)
     root = sys.argv[1]
-    files = sorted(os.path.join(d, f) for d in ('libexec', 'hooks') for f in os.listdir(os.path.join(root, d)) if f.endswith(('.sh', '.py')))
+    files = sorted(os.path.join(d, f) for d in ('libexec', 'hooks', 'plugins/ant-usage/libexec') for f in os.listdir(os.path.join(root, d)) if f.endswith(('.sh', '.py')))
     allow, whole, used = {}, {}, set()
     for l in open(os.path.join(root, 'test/raw-read.allow'), encoding='utf-8'):
         if not l.strip() or l.startswith('#'):

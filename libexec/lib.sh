@@ -908,10 +908,11 @@ bounded() {  # <seconds> <command...>
 # the bound (the reader gets a second more, then is stopped). It runs in a
 # subshell, so the caller's file descriptors stay its own. rc 124 only when
 # the bound ran out (a command that itself exits 124 is 1).
-# ms since the epoch where bash has EPOCHREALTIME (5.0+), else whole seconds:
+# ms since the epoch where bash has EPOCHREALTIME (5.0+), else from perl (macOS's
+# bash 3.2), else whole seconds:
 # whether the bound ran out is judged on the command's own run, not on a
 # second boundary crossed while it set up (review B r4).
-now_ms() { local t="${EPOCHREALTIME:-}"; if [ -n "$t" ]; then t="${t/[.,]/}"; echo $((10#$t / 1000)); else echo $((SECONDS * 1000)); fi; }
+now_ms() { local t="${EPOCHREALTIME:-}"; if [ -n "$t" ]; then t="${t/[.,]/}"; echo $((10#$t / 1000)); else PERL_BADLANG=0 perl -MTime::HiRes=time -e 'printf "%d\n", time() * 1000' 2>/dev/null || echo $((SECONDS * 1000)); fi; }
 bounded_first() (
   s="$1"
   f="$(mktemp "${TMPDIR:-/tmp}/ant-bound.XXXXXX")" || exit 2

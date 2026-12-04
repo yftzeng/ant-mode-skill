@@ -24,6 +24,13 @@ opted_in() {
     d="${d%/*}"
   done
 }
+# S-usage-guard-049: until 0.12.0 the usage guard's hook was part of this plugin.
+# Who ran it would lose it without a word; who never did, or switched it off, hears nothing.
+cd_="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
+if [ -d "$cd_/ant-usage/state" ] && ! grep -q '"ant-usage@' "$cd_/plugins/installed_plugins.json" 2>/dev/null \
+   && ! grep -qix 'usage_guard *= *off' "$cd_/ant-usage/config" 2>/dev/null; then
+  echo "ant-mode: the usage guard is a plugin of its own now and does not watch this session. Tell the user: \`claude plugin install ant-usage@ant-mode\` brings it back; usage_guard=off in $cd_/ant-usage/config ends this line."
+fi
 if ! opted_in; then
   echo "ant-mode is installed and not in use here (no .ant/config): this repository's own instructions rule. /ant-mode uses it for one task; \`$HERE/bin/ant init\` opts the repository in."
 else

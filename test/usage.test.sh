@@ -72,8 +72,10 @@ reset() { rm -rf "$U"; : > "$REPO/.ant/config"; ucfg; }
 ucfg() { mkdir -p "$U"; printf '%s\n' "$@" usage_mode=block usage_ctx_handoff=100000000 > "$U/config"; }
 
 # ---------------------------------------------------------------- registration
-check "hooks.json registers ant usage check on PreToolUse for every tool" \
-  'python3 -I -c "import json,sys; h=json.load(open(sys.argv[1]))[\"hooks\"][\"PreToolUse\"]; sys.exit(0 if any(e.get(\"matcher\")==\"*\" and any(\"bin/ant\\\" usage check\" in x[\"command\"] for x in e[\"hooks\"]) for e in h) else 1)" "$P/hooks/hooks.json"'
+# @S-usage-guard-047
+check "the ant-usage plugin registers the guard on PreToolUse for every tool, by a path inside itself" \
+  'python3 -I -c "import json,sys; h=json.load(open(sys.argv[1]))[\"hooks\"][\"PreToolUse\"]; sys.exit(0 if any(e.get(\"matcher\")==\"*\" and any(\"CLAUDE_PLUGIN_ROOT}/libexec/ant-usage.sh\\\" check\" in x[\"command\"] for x in e[\"hooks\"]) for e in h) else 1)" "$P/plugins/ant-usage/hooks/hooks.json"'
+check "ant-mode itself registers no PreToolUse hook" '! grep -q PreToolUse "$P/hooks/hooks.json"'
 
 # ---------------------------------------------------------------- report
 # @S-usage-guard-001
@@ -424,18 +426,34 @@ check "R2: a prompt after -- may say --tools default" \
 
 # -- 5, 8: edit tools on the installed plugin and the settings files; the repo copy stays editable; no path echoed
 INST="$HOME/.claude/plugins/cache/ant-mode/ant-mode/0.0.0"
-mkdir -p "$INST"; cp -R "$P/bin" "$P/libexec" "$INST/"
+mkdir -p "$INST"; cp -R "$P/bin" "$P/libexec" "$P/plugins" "$INST/"
 runti() { python3 -I -c 'import json,sys; print(json.dumps({"session_id": "s", "transcript_path": "", "cwd": sys.argv[3],
   "hook_event_name": "PreToolUse", "tool_name": sys.argv[1], "tool_input": {"file_path": sys.argv[2]}}))' "$1" "$2" "$REPO" \
   | "$INST/bin/ant" usage check; }
 check "B1: Edit on the installed plugin copy is denied, and the message carries no path" \
-  'runti Edit "$INST/libexec/ant-usage.py" > "$T/b1" 2>&1 && denies "$T/b1" && ! grep -q "libexec/ant-usage.py" "$T/b1"'
+  'runti Edit "$INST/plugins/ant-usage/libexec/ant-usage.py" > "$T/b1" 2>&1 && denies "$T/b1" && ! grep -q "libexec/ant-usage.py" "$T/b1"'
 check "B1: Edit on the repo copy of the plugin is normal development" \
-  'runt Edit "$P/libexec/ant-usage.py" > "$T/b2" 2>&1 && ! denies "$T/b2"'
+  'runt Edit "$P/plugins/ant-usage/libexec/ant-usage.py" > "$T/b2" 2>&1 && ! denies "$T/b2"'
 check "B1: Write on ~/.claude/settings.json is denied (block mode); a project's .claude/settings.local.json is the user's to edit" \
   'runt Write "$HOME/.claude/settings.json" > "$T/b3" 2>&1 && denies "$T/b3" && runt Write "$REPO/.claude/settings.local.json" > "$T/b4" 2>&1 && ! denies "$T/b4"'
 check "C-1: a guard-file deny does not echo the agent's path" \
   'runt Write "$U/state/ack.json" > "$T/b5" 2>&1 && denies "$T/b5" && ! grep -q "ant-usage/state" "$T/b5"'
+
+# @S-usage-guard-048
+# Claude Code copies an installed plugin's own directory and nothing above it.
+ALONE="$HOME/.claude/plugins/cache/ant-mode/ant-usage/0.0.0"; mkdir -p "$ALONE"; cp -R "$P/plugins/ant-usage/." "$ALONE/"
+alone() { hook "$@" | CLAUDE_PLUGIN_ROOT="$ALONE" bash -c "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["hooks"]["PreToolUse"][0]["hooks"][0]["command"])' "$ALONE/hooks/hooks.json")"; }
+cp "$U/config" "$T/config.048" 2>/dev/null; ucfg usage_burn_pause=500 usage_ctx_warn=500; rm -rf "$U/state"
+check "048: installed on its own, the plugin's hook command fires the same rules" \
+  'alone ffffffff-6666 "$Q" "claude -p hi" > "$T/al1" 2>&1; denies "$T/al1" && grep -q "burn rate" "$T/al1" && grep -q "lean flags" "$T/al1"'
+check "048: ... and names no command that is not there: no bin/ant, no ant brief, no ant claude-batch" \
+  '! grep -qE "bin/ant|ant brief|through .ant claude-batch" "$T/al1" && grep -q "$ALONE/libexec/ant-usage.sh ack" "$T/al1"'
+check "048: ... the command it names works" '( cd "$REPO" && bash "$ALONE/libexec/ant-usage.sh" ack --rule burn ) > "$T/al2" 2>&1 && grep -q "burn acknowledged" "$T/al2"'
+check "048: its own files are guarded, as the installed copy" 'python3 -I -c "import json,sys; print(json.dumps({\"session_id\": \"s\", \"transcript_path\": \"\", \"cwd\": sys.argv[1], \"hook_event_name\": \"PreToolUse\", \"tool_name\": \"Edit\", \"tool_input\": {\"file_path\": sys.argv[2]}}))" "$REPO" "$ALONE/libexec/ant-usage.py" | bash "$ALONE/libexec/ant-usage.sh" check > "$T/al3" 2>&1; denies "$T/al3"'
+check "048: the two copies of have.sh are the same" 'cmp -s "$P/libexec/have.sh" "$P/plugins/ant-usage/libexec/have.sh"'
+check "048: nothing in the plugin reaches above its own directory, but for the ant it looks for" \
+  '! grep -rnE "\.\./\.\." "$P/plugins/ant-usage/libexec" "$P/plugins/ant-usage/hooks"'
+rm -rf "$U/state" "$U/config"; [ ! -f "$T/config.048" ] || cp "$T/config.048" "$U/config"
 
 # -- 6: a blind rule is said in the systemMessage, once every usage_warn_every calls
 printf 'usage_warn_every=2\n' > "$REPO/.ant/config"

@@ -64,6 +64,26 @@ Feature: usage guard
     And   the other rules decide as they would with it
     And   a repository's .ant/config cannot switch it off
 
+  @S-usage-guard-047
+  Scenario: the guard is a plugin of its own
+    Given the marketplace lists ant-mode and ant-usage
+    Then  only ant-usage registers the PreToolUse hook, so who installs ant-mode alone has nothing running on every tool call
+    And   ant usage report, check, ack, pause, resume, statusline-tap and ant claude-batch work from ant-mode without it
+
+  @S-usage-guard-048
+  Scenario: the guard works installed alone
+    Given ant-usage copied to the plugin cache, its own directory and nothing above it
+    When  its hook command runs
+    Then  the same rules fire, and the messages name only commands that are there: ant-usage.sh in place of ant usage, a status or brief file written by hand in place of ant brief, the lean flags in place of ant claude-batch
+    And   its installed files are guarded like the state
+
+  @S-usage-guard-049
+  Scenario: who had the guard is told that it moved
+    Given the guard's state directory exists, ant-usage is not among the installed plugins, and the user's config does not say usage_guard=off
+    When  a session starts with ant-mode
+    Then  one line says the guard does not watch this session, how to install it and how to end the line
+    And   who never ran it, installed it or switched it off gets no line
+
   @S-usage-guard-007
   Scenario: a claude -p without the lean flags is denied (usage_mode=block; in warn mode an alert, S-024)
     Given a Bash tool call whose command runs claude with -p or --print, directly or in a script given to bash -c or eval
@@ -344,3 +364,4 @@ Feature: usage guard
 - 2026-12-01 · +S-usage-guard-044 +S-usage-guard-045 · decision: none -- long agents ran to the 1M window's auto-compact (about 967K) and were resumed for days; the plugin's agents now compact at the hand-over point, the orchestration reference says one fresh agent per phase, and a rules file that is only @imports (which a path-scoped rule does not expand) is named; coordinator 2026-12-01: the agent definitions keep autoCompactWindow 300000 fixed (usage_ctx_handoff's default), a lower usage_ctx_handoff is matched with CLAUDE_CODE_AUTO_COMPACT_WINDOW, and no agent file is generated per repository
 - 2026-12-01 · ~S-usage-guard-043 ~S-usage-guard-045 · review C+D round 1 (sonnet, opus security lens) · decision: none -- OCD1-M4 (any call that held a wait, or a new wait each time, passed the hand-over block), OCD1-M6 (the rules-file name reached the terminal uncleaned)
 - 2026-12-04 · +S-usage-guard-046 ~S-usage-guard-006 ~S-usage-guard-022 · decision: none -- the operator (2026-12-04): the guard must not depend on one person's statusline. A plugin cannot ship a statusline and only subscribers' carry the %, so for most users the rule can never work, and it said "unavailable" every 20 calls. A tap that was set up and stopped is still said. A rule relative to the account's own past lost: backtested on 50 days it fired on 17 at x1.5 and missed the 2026-11-09 incident at x2
+- 2026-12-04 · +S-usage-guard-047 +S-usage-guard-048 +S-usage-guard-049 · decision: none -- the operator (2026-12-04): the hook on every tool call (about 63 ms measured) is a cost who installs ant-mode for its method did not ask for. The code moved to plugins/ant-usage, which ant-mode's root contains, so ant-mode reaches down to it and the plugin never reaches up: Claude Code copies only a plugin's own directory. Lost: a third plugin for the scripts (they already run without Claude Code, from a clone), a symlink to shared code (the documentation contradicts itself on what the cache keeps), a copy of the code in both, and a plugin dependency (it would install the guard for everyone again)

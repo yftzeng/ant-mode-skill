@@ -68,6 +68,12 @@ claude plugin marketplace add ./ant-mode-skill
 claude plugin install ant-mode@ant-mode
 ```
 
+**用量守衛是選配。** 同一個 marketplace 的第二個 plugin，會在某個 session、fork 或批次腳本快速消耗 token 時警告。它在每次工具呼叫都執行一個 hook，所以獨立安裝；沒有 ant-mode 也能用：
+
+```sh
+claude plugin install ant-usage@ant-mode
+```
+
 **不安裝，只試用一個 session**
 
 ```sh
@@ -93,7 +99,7 @@ repo 以 `.ant/config` 選擇加入，`ant init` 會寫好它。那裡的 sessio
 
 | 路徑 | 內容 |
 |---|---|
-| `hooks/` | SessionStart：選擇加入的 repo 印出 `routing.md` + `ant` 的路徑（小於 2 KB），其他地方只印一行；PreToolUse：每次工具呼叫都執行 `ant usage check`；Stop：暫停中的審查，`review_stop_hook=on` 才開 |
+| `hooks/` | SessionStart：選擇加入的 repo 印出 `routing.md` + `ant` 的路徑（小於 2 KB），其他地方只印一行；Stop：暫停中的審查，`review_stop_hook=on` 才開 |
 | `skills/ant-mode/SKILL.md` | 迴圈、等級、規則，以及每條規則由什麼執行，小於 12.5 KB |
 | `skills/ant-mode/templates/` | 一份功能規格、gauntlet.conf、一份專案 CLAUDE.md |
 | `skills/ant-mode/references/workflow.md` | 迴圈的細節：目錄配置、一個變更從發現到 commit、原因不明的 bug、兩個開關 |
@@ -115,6 +121,13 @@ repo 以 `.ant/config` 選擇加入，`ant init` 會寫好它。那裡的 sessio
 
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
+
+## 0.12.0 的變更
+
+- ant-mode 等你開口：只有在有 `.ant/config` 的 repo，session 才會被導向 skill；想在所有地方啟用，就在 `~/.claude/ant-mode/config` 寫 `routing=always`。其他地方 hook 只印一行。
+- 用量守衛成為獨立的 plugin `ant-usage`。**更新的人在安裝它之前沒有守衛**（`claude plugin install ant-usage@ant-mode`），session 開始時會提醒。`ant usage` 與 `ant claude-batch` 不需要它也能用。
+- 帳號的每週規則改為選配：設定 statusline tap 之前，或寫了 `usage_account=off`，都是關閉。
+- 可在原廠 macOS 上執行（bash 3.2、沒有 GNU 工具），缺工具時降級而不是失敗：`ant capabilities` 說明這裡能用什麼，`references/harness.md` 說明在其他 agent 裡怎麼做。
 
 ## 0.11.0 的變更
 
@@ -147,6 +160,8 @@ kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼
 - bug 流程：症狀要經真實路徑重現兩次，絕不注入；計畫先追蹤變更觸及的每個系統。
 
 ## 用量守衛
+
+hook 由 `ant-usage` plugin 提供（見安裝）。以下指令是 ant-mode 的 `ant usage ...`；只裝 `ant-usage` 時則是 `bash <plugin>/libexec/ant-usage.sh ...`。
 
 用量：批次或長時間的工作在開始前，要先說明每次呼叫的 token 數 x 呼叫次數（先量一次呼叫）；用量守衛會在突增時警告，使用者可以暫停。除此之外沒有任何東西會警告：一個長時間的互動 session 每次呼叫帶著 410-590k token 的
 context，就用掉了某個帳號每週用量的 77.9%；而在 repo 內啟動的 316 次

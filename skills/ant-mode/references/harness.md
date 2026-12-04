@@ -13,7 +13,7 @@ A skipped step is reported as not run. It is never reported as passed.
 | Claude Code | Elsewhere |
 |---|---|
 | The `SessionStart` routing (which tasks load the skill, where `ant` is) | Nothing runs at session start. In a repository with `.ant/config`, read `SKILL.md` when the task matches its description; elsewhere when asked; `ant` is `<this plugin>/bin/ant`. |
-| The `PreToolUse` usage guard (`ant usage check`) | Nothing watches the session. Before a batch or a long job, measure one call and multiply. `ant usage report` reads Claude Code transcripts only. |
+| The `PreToolUse` usage guard (the `ant-usage` plugin) | Nothing watches the session. Before a batch or a long job, measure one call and multiply. `ant usage report` reads Claude Code transcripts only. |
 | The `Stop` reminder | Run `ant pending` before you end, where a review budget is set. |
 | The `Agent` tool with `ant-worker` or `ant-reviewer` | The agent's own sub-agent, started from the same brief (`ant brief`). No sub-agents: a fresh session per phase, with the brief as its first message. |
 | A fork (`subagent_type: "fork"`) | Do not copy the context into a helper. Write the brief instead. |

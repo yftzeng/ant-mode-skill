@@ -242,10 +242,16 @@ check "bounded: with no perl either the command runs with no limit, its own stat
 ( cd "$R" && PATH="$NOPERL" CLAUDECODE=1 bash "$ANT" capabilities > "$o.noperl" 2>&1 )
 check "capabilities: ... and bound is off" 'grep -qE "^bound +off " "$o.noperl" && tail -1 "$o.noperl" | grep -q "bound"'
 
+# @S-capabilities-014
+# bash 3.2 has no EPOCHREALTIME; unset, this bash has none either. Whole seconds
+# make 0.3 s either 0 or 1000 ms, never in between.
+ms="$( cd "$R" && bash -c '. "$1/libexec/lib.sh"; unset EPOCHREALTIME; a="$(now_ms)"; sleep 0.3; echo $(( $(now_ms) - a ))' _ "$P" 2>/dev/null )"
+check "clock: without EPOCHREALTIME 0.3 s still reads as part of a second (${ms} ms)" '[ "${ms:-0}" -ge 250 ] && [ "$ms" -lt 950 ]'
+
 # ---------------------------------------------------------------- nothing a stock macOS lacks
 # @S-capabilities-010
 scan=()
-while IFS= read -r f; do scan+=("$f"); done < <(find "$P/bin" "$P/libexec" "$P/kit" "$P/hooks" -type f \( -name '*.sh' -o -name ant \) ! -name '*.test.sh' | sort)
+while IFS= read -r f; do scan+=("$f"); done < <(find "$P/bin" "$P/libexec" "$P/kit" "$P/hooks" "$P/plugins" -type f \( -name '*.sh' -o -name ant \) ! -name '*.test.sh' | sort)
 check "macos scan: read ${#scan[@]} script(s), at least 20" '[ "${#scan[@]}" -ge 20 ]'
 # Comment lines are prose, not code.
 grep -nE '(^|[^a-zA-Z_])(mapfile|readarray)[[:space:]]|(declare|local|typeset)[[:space:]]+-[a-zA-Z]*A|\$\{[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?(,,|\^\^)\}' "${scan[@]}" 2>/dev/null \

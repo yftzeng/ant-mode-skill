@@ -40,7 +40,7 @@ done
 # A new raw read in a copy of the tree fails the check, and names its line;
 # so does an allow-list entry that matches nothing any more.
 mkdir -p "$T/tree/test"
-cp -R "$HOME_DIR/libexec" "$HOME_DIR/hooks" "$T/tree/" && cp "$HOME_DIR/test/raw-read.allow" "$T/tree/test/"
+cp -R "$HOME_DIR/libexec" "$HOME_DIR/hooks" "$HOME_DIR/plugins" "$T/tree/" && cp "$HOME_DIR/test/raw-read.allow" "$T/tree/test/"
 printf 'v="$(cat .ant/new-file)"\n' >> "$T/tree/libexec/ant-doctor.sh"
 scan "$T/tree" > "$T/planted" 2>&1; rp=$?
 check "a raw read added to ant-doctor.sh fails the check, named with its line" \

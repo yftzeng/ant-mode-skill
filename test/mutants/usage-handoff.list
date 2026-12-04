@@ -2,7 +2,7 @@
 # (0.11.0 phase D, S-usage-guard-041..043). Each must make
 # test/usage-handoff.test.sh red:
 #   kit/scripts/mutants.sh -f test/mutants/usage-handoff.list -- bash test/usage-handoff.test.sh
-@@ libexec/ant-usage.py
+@@ plugins/ant-usage/libexec/ant-usage.py
 -     "usage_ctx_handoff": 300000,
 +     "usage_ctx_handoff": 400000,
 -     "usage_poll_repeat": 3,
@@ -35,13 +35,13 @@
 -     echo "ant brief --status: OK -- fill in each section, then end your run and report this file's path" >&2
 +     echo "ant brief --status: OK -- fill in each section, then end your run and report this file's path"
 # The warning band (coordinator 2026-12-01): 250000 warns "finish the current item, then hand over"
-@@ libexec/ant-usage.py
+@@ plugins/ant-usage/libexec/ant-usage.py
 -     "usage_ctx_warn": 250000,         # tokens of context per call: finish the item, then hand over
 +     "usage_ctx_warn": 300000,         # tokens of context per call: finish the item, then hand over
 -     if rule == "context":
 +     if False:
 # Review C+D round 1 (S-usage-guard-043): the one wait is a call made only of waits, once per hand-over.
-@@ libexec/ant-usage.py
+@@ plugins/ant-usage/libexec/ant-usage.py
 - if why is None and wkey and not st.get("hw") and only_waits(tool, cmd):
 + if why is None and wkey and not st.get("hw"):
 -                 st["hw"] = 1

@@ -1,7 +1,7 @@
 # The usage guard's fork rule (2026-11-25, S-usage-guard-036..038, N-usage-guard-004).
 # Each must make test/usage.test.sh red:
 #   kit/scripts/mutants.sh -f test/mutants/fork.list -- bash test/usage.test.sh
-@@ libexec/ant-usage.py
+@@ plugins/ant-usage/libexec/ant-usage.py
 - if tool not in ("Agent", "Task") or not isinstance(ti.get("subagent_type"), str) \
 + if tool not in ("Agent",) or not isinstance(ti.get("subagent_type"), str) \
 - or ti["subagent_type"].strip().lower() != "fork":

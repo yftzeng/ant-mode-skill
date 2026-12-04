@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/libexec/ant-usage.sh\" check", "timeout": 5 }
+        ]
+      }
+    ]
+  }
+}

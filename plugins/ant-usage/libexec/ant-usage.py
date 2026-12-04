@@ -89,7 +89,20 @@ FORK_REASON_MIN = 20
 FORK_MAX = 256 * 1024
 FORK_TAIL = 256 * 1024
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-ANT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "ant")
+_HERE = os.path.dirname(os.path.abspath(__file__))
+# The ant command, when this copy sits inside the ant-mode plugin (plugins/ant-usage).
+# Installed on its own there is none, and no message may send the agent to it: the
+# user's steps go through ant-usage.sh, and the files are written by hand.
+_ANT = os.path.normpath(os.path.join(_HERE, "..", "..", "..", "bin", "ant"))
+USAGE = f"{_ANT} usage" if os.path.isfile(_ANT) else f"bash {os.path.join(_HERE, 'ant-usage.sh')}"
+if os.path.isfile(_ANT):
+    STATUS_STEP = f"`{_ANT} brief --status > <scratchpad>/status-<task>.md`"
+    BRIEF_STEP = f"made with `{_ANT} brief > <scratchpad>/brief-<task>.md` plus the task's own lines"
+    BATCH_STEP = f"run it through `{_ANT} claude-batch` (lean, with a call and token budget), or pass {{lean}}"
+else:
+    STATUS_STEP = "a file <scratchpad>/status-<task>.md"
+    BRIEF_STEP = "you write, <scratchpad>/brief-<task>.md: the goal, the decisions, the files, the next step"
+    BATCH_STEP = "pass {lean}"
 ENTRY_POINTS = ("ant", "ant-usage.sh", "ant-usage.py")
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
 KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "time", "fi", "done"}
@@ -955,7 +968,7 @@ def acks(t):
 def remedies(rule):
     r = []
     if rule == "handoff":
-        return [f"write your status file now: `{ANT} brief --status > <scratchpad>/status-<task>.md`, and fill in "
+        return [f"write your status file now: {STATUS_STEP}, and fill in "
                 f"the goal, the decisions, the files touched, the open items and the exact next step",
                 "then end your run and report the status file's path: the orchestrator resumes the work with a "
                 "fresh agent from that file, never with this one",
@@ -969,13 +982,13 @@ def remedies(rule):
         return ["start the agent with its working directory in the worktree, and do not read files of the main "
                 "checkout: each checkout's memory files load again, and stay in the context for every later call"]
     if rule == "context":
-        r.append(f"finish the current item, then hand over: `{ANT} brief --status > <scratchpad>/status-<task>.md`, "
+        r.append(f"finish the current item, then hand over: {STATUS_STEP}, "
                  f"end the run and report its path -- past usage_ctx_handoff the handoff rule asks for exactly that")
     if rule in ("burn", "account", "context"):
         r.append("/compact, or start a new session: every call re-reads the whole context")
     if rule != "context":
-        r.append(f"a scripted claude call: run it through `ant claude-batch` (lean, with a call and token budget), "
-                 f"or pass {LEAN_HINT}; measure one call (tokens per call x calls) before the batch")
+        r.append(f"a scripted claude call: {BATCH_STEP.format(lean=LEAN_HINT)}; "
+                 f"measure one call (tokens per call x calls) before the batch")
         r.append("move batch work to an API key instead of the plan's quota")
         r.append("make the batch smaller, or split it across days")
     return r
@@ -990,9 +1003,9 @@ def block(title, evidence, rule):
     if rule == "handoff":
         lines.append("  allowed until you end: writing or reading a status*.md file, `ant brief --status`, "
                      "SubagentHandback or SendMessage to report, and one blocking wait")
-        lines.append(f"  the user (not the agent) can run `{ANT} usage ack --rule handoff` in a terminal")
+        lines.append(f"  the user (not the agent) can run `{USAGE} ack --rule handoff` in a terminal")
     else:
-        lines.append(f"  resume: the user (not the agent) runs `{ANT} usage ack [--minutes 60]` in a terminal;"
+        lines.append(f"  resume: the user (not the agent) runs `{USAGE} ack [--minutes 60]` in a terminal;"
                      f" until then every tool call is paused by this rule")
     lines.append(f"  ({UNITS_NOTE})")
     return "\n".join(lines)
@@ -1008,7 +1021,7 @@ def alert(title, evidence, rule):
     lines.append("  remedies:")
     lines += [f"    - {x}" for x in remedies(rule)]
     lines.append("  agent: stop at the next safe point and report this alert to the user before you continue.")
-    lines.append(f"  user: `{ANT} usage ack` silences it for an hour; `{ANT} usage pause --session {SID[0] or '<id>'}` "
+    lines.append(f"  user: `{USAGE} ack` silences it for an hour; `{USAGE} pause --session {SID[0] or '<id>'}` "
                  f"stops this agent, `--all` every session (from a terminal or with !).")
     lines.append(f"  ({UNITS_NOTE})")
     return "\n".join(lines)
@@ -1204,7 +1217,7 @@ def check(args):
     p = paused(sid)
     if p:
         status.append(("pause", "paused", str(p.get("reason"))))
-        denies.append(f"ant usage guard: Paused by the user: {p.get('reason')}. Run `{ANT} usage resume` "
+        denies.append(f"ant usage guard: Paused by the user: {p.get('reason')}. Run `{USAGE} resume` "
                       f"from a terminal or with `!`.")
         return finish()
 
@@ -1283,7 +1296,7 @@ def check(args):
         if show:
             if block_mode and name == "context":      # block mode's context reminder, as before
                 warns.append(f"ant usage guard: {evidence[0]}; every call re-reads it -- finish the current item, "
-                             f"then hand over (`{ANT} brief --status`), or /compact or start a new session. "
+                             f"then hand over ({STATUS_STEP}), or /compact or start a new session. "
                              f"Next reminder in {cfg['usage_warn_every']} calls.")
             else:
                 warns.append(alert(title, evidence, name))
@@ -1394,11 +1407,11 @@ def check(args):
         text = (f"this session carries {n(ctx)} tokens of context per call (refused above {n(limit)}), and a fork "
                 f"(subagent_type \"fork\") re-sends that whole context on every one of its calls. Use a fresh agent "
                 f"instead: name a non-fork type such as general-purpose (do not rely on omitting subagent_type: some "
-                f"Claude Code versions fork by default), and point its prompt at a brief file made with "
-                f"`{ANT} brief > <scratchpad>/brief-<task>.md` plus the task's own lines. A short task that truly "
+                f"Claude Code versions fork by default), and point its prompt at a brief file "
+                f"{BRIEF_STEP}. A short task that truly "
                 f"needs this unwritten context may fork with a prompt line `ant-fork-ok: <why, {FORK_REASON_MIN}+ "
                 f"characters>`.{short} The user (not the agent) can silence this rule with "
-                f"`{ANT} usage ack --rule fork`.")
+                f"`{USAGE} ack --rule fork`.")
         if "fork" in acked:
             status.append(("fork", "acked", f"{n(ctx)} tokens of context per call"))
         elif cfg["usage_fork"] == "warn":

@@ -78,6 +78,14 @@ claude plugin marketplace add ./ant-mode-skill
 claude plugin install ant-mode@ant-mode
 ```
 
+**The usage guard is optional.** A second plugin from the same marketplace warns
+when a session, a fork or a scripted batch burns tokens fast. It runs a hook on
+every tool call, so it is installed on its own, and works without ant-mode too:
+
+```sh
+claude plugin install ant-usage@ant-mode
+```
+
 **Try it for one session, without installing**
 
 ```sh
@@ -109,7 +117,7 @@ point).
 
 | Path | What |
 |---|---|
-| `hooks/` | SessionStart: where the repo opted in, `routing.md` + the `ant` path, under 2 KB, elsewhere one line; PreToolUse: `ant usage check` on every tool call; Stop: parked reviews, off unless `review_stop_hook=on` |
+| `hooks/` | SessionStart: where the repo opted in, `routing.md` + the `ant` path, under 2 KB, elsewhere one line; Stop: parked reviews, off unless `review_stop_hook=on` |
 | `skills/ant-mode/SKILL.md` | the loop, tiers, rules and what enforces each, under 12.5 KB |
 | `skills/ant-mode/templates/` | a feature spec, gauntlet.conf, a project CLAUDE.md |
 | `skills/ant-mode/references/workflow.md` | the loop in detail: layout, one change from find to commit, a bug whose cause is unknown, UI walk outcomes, reusing a verdict, comments, the two switches |
@@ -132,6 +140,13 @@ point).
 The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
+
+## Changes in 0.12.0
+
+- ant-mode waits to be asked: a session is routed to the skill only in a repository with `.ant/config`, or everywhere with `routing=always` in `~/.claude/ant-mode/config`. Elsewhere the hook prints one line.
+- The usage guard is a plugin of its own, `ant-usage`. **Who updates has no guard until it is installed** (`claude plugin install ant-usage@ant-mode`); the session start says so. `ant usage` and `ant claude-batch` work without it.
+- The account's weekly rule is optional: off until the statusline tap is set up, or with `usage_account=off`.
+- It runs on a stock macOS (bash 3.2, no GNU tools), and steps down instead of failing where a tool is missing: `ant capabilities` says what works here, `references/harness.md` what to do in another agent.
 
 ## Changes in 0.11.0
 
@@ -164,6 +179,9 @@ every caller the day the plugin is removed.
 - The bug procedure reproduces the symptom twice through the real path, never injected; a plan traces every system the change touches first.
 
 ## Usage guard
+
+The hook comes with the `ant-usage` plugin (see Install). The commands below are ant-mode's
+`ant usage ...`; with `ant-usage` alone they are `bash <plugin>/libexec/ant-usage.sh ...`.
 
 Usage: a batch or long job states tokens per call x calls before it starts
 (measure one call); the usage guard warns on spikes, and the user can pause.

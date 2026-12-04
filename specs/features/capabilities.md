@@ -92,6 +92,13 @@ Feature: capabilities
     And   when TMPDIR cannot be written to, making it fails: nothing is made somewhere else instead
     And   with TMPDIR unset the system's own default place is used
 
+  @S-capabilities-014
+  Scenario: whether a time limit ran out is judged to the millisecond on an old bash too
+    Given bash without EPOCHREALTIME (macOS's 3.2) and perl
+    When  a configured command ends by itself with status 124 well inside its limit
+    Then  it is not called out of time, whichever second boundary it crossed
+    And   without perl either, whole seconds are used
+
   @S-capabilities-008
   Scenario: the skill and the adapter say what to do when a layer is off
     Given the skill text and references/harness.md
@@ -111,3 +118,4 @@ Feature: capabilities
 - 2026-12-04 · +S-capabilities-011 · decision: none -- measured on a real Mac with the developer tools (macOS 26.7.1, no timeout, no gtimeout): ant status's stage command ran with no limit, 8 checks of antchup.test.sh failed there, and a hung command could hold a session. perl is on every Mac, so the limit is kept rather than reported as off
 - 2026-12-04 · +S-capabilities-009 +S-capabilities-010 · decision: none -- the operator (2026-12-04): macOS must work too. Found on a real Mac without the developer tools (macOS 27.2): git and python3 are stubs that `command -v` finds, so the usage hook printed the stub's text on every tool call and ant capabilities called python ok; and by reading: commit_floor used mapfile -d (bash 4.4), which on bash 3.2 left its file list empty, and ant upstream status called timeout with no stand-in, so every upstream read as unreachable
 - 2026-12-04 · ~S-capabilities-005 · decision: none -- the line is for a session sent to the skill; where the repository has not opted in (feature routing) there is nothing to degrade
+- 2026-12-04 · +S-capabilities-014 · decision: none -- one run of antchup.test.sh in three on the real Mac called a command that exits 124 at once out of time: with a limit of 1 s, crossing a second boundary read as 1000 ms

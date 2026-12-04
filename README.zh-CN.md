@@ -68,6 +68,12 @@ claude plugin marketplace add ./ant-mode-skill
 claude plugin install ant-mode@ant-mode
 ```
 
+**用量守卫是可选的。** 同一个 marketplace 的第二个 plugin，会在某个 session、fork 或批处理脚本快速消耗 token 时告警。它在每次工具调用时都运行一个 hook，所以单独安装；没有 ant-mode 也能用：
+
+```sh
+claude plugin install ant-usage@ant-mode
+```
+
 **不安装，只试用一个 session**
 
 ```sh
@@ -93,7 +99,7 @@ claude --plugin-dir ./ant-mode-skill
 
 | 路径 | 内容 |
 |---|---|
-| `hooks/` | SessionStart：选择加入的仓库打印 `routing.md` + `ant` 的路径（小于 2 KB），其他地方只打印一行；PreToolUse：每次工具调用都运行 `ant usage check`；Stop：暂停中的审查，`review_stop_hook=on` 才开 |
+| `hooks/` | SessionStart：选择加入的仓库打印 `routing.md` + `ant` 的路径（小于 2 KB），其他地方只打印一行；Stop：暂停中的审查，`review_stop_hook=on` 才开 |
 | `skills/ant-mode/SKILL.md` | 循环、等级、规则，以及每条规则由什么执行，小于 12.5 KB |
 | `skills/ant-mode/templates/` | 一份功能规格、gauntlet.conf、一份项目 CLAUDE.md |
 | `skills/ant-mode/references/workflow.md` | 循环的细节：目录布局、一个变更从发现到 commit、原因不明的 bug、两个开关 |
@@ -115,6 +121,13 @@ claude --plugin-dir ./ant-mode-skill
 
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
+
+## 0.12.0 的变更
+
+- ant-mode 等你开口：只有在有 `.ant/config` 的仓库，session 才会被导向 skill；想在所有地方启用，就在 `~/.claude/ant-mode/config` 写 `routing=always`。其他地方 hook 只打印一行。
+- 用量守卫成为独立的 plugin `ant-usage`。**更新的人在安装它之前没有守卫**（`claude plugin install ant-usage@ant-mode`），session 开始时会提醒。`ant usage` 和 `ant claude-batch` 不需要它也能用。
+- 账号的每周规则改为可选：设置 statusline tap 之前，或写了 `usage_account=off`，都是关闭。
+- 可在原装 macOS 上运行（bash 3.2、没有 GNU 工具），缺工具时降级而不是失败：`ant capabilities` 说明这里能用什么，`references/harness.md` 说明在其他 agent 里怎么做。
 
 ## 0.11.0 的变更
 
@@ -147,6 +160,8 @@ kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会�
 - bug 流程：症状要经真实路径重现两次，绝不注入；计划先追踪变更触及的每个系统。
 
 ## 用量守卫
+
+hook 由 `ant-usage` plugin 提供（见安装）。以下命令是 ant-mode 的 `ant usage ...`；只装 `ant-usage` 时则是 `bash <plugin>/libexec/ant-usage.sh ...`。
 
 用量：批处理或长时间任务在开始前，要先说明每次调用的 token 数 x 调用次数（先测一次调用）；用量守卫会在突增时发出警告，用户可以暂停。除此之外没有任何东西会警告：一个长时间的交互式 session 每次调用携带 410-590k token 的
 context，就用掉了某个账号每周用量的 77.9%；而在仓库内启动的 316 次

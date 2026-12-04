@@ -42,7 +42,7 @@ check "doctor: it is a notice, not a problem -- the exit status does not change"
 
 # ---------------------------------------------------------------- S-usage-guard-044
 # @S-usage-guard-044
-want="$(sed -nE 's/^ *"usage_ctx_handoff": ([0-9]+),.*/\1/p' "$P/libexec/ant-usage.py")"
+want="$(sed -nE 's/^ *"usage_ctx_handoff": ([0-9]+),.*/\1/p' "$P/plugins/ant-usage/libexec/ant-usage.py")"
 fm() { awk 'NR == 1 && /^---$/ { f = 1; next } f && /^---$/ { exit } f' "$1"; }
 for a in ant-worker ant-reviewer; do
   f="$P/agents/$a.md"

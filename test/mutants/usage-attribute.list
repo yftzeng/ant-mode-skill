@@ -1,7 +1,7 @@
 # ant usage report --attribute (0.11.0 phase D, S-usage-guard-040).
 # Each must make test/usage-attribute.test.sh red:
 #   kit/scripts/mutants.sh -f test/mutants/usage-attribute.list -- bash test/usage-attribute.test.sh
-@@ libexec/ant-usage.py
+@@ plugins/ant-usage/libexec/ant-usage.py
 - calls[rid]["tool"] = tool       # one message written as several lines
 + pass       # one message written as several lines
 -     if fam and not src:

@@ -6,8 +6,14 @@
     {
       "name": "ant-mode",
       "source": "./",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "description": "Evidence-first engineering workflow with a SessionStart router and a vendored commit gate."
+    },
+    {
+      "name": "ant-usage",
+      "source": "./plugins/ant-usage",
+      "version": "0.12.0",
+      "description": "Optional: a guard that warns when a session, a fork or a scripted batch burns tokens fast (a hook on every tool call)."
     }
   ]
 }

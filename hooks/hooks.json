@@ -8,14 +8,6 @@
         ]
       }
     ],
-    "PreToolUse": [
-      {
-        "matcher": "*",
-        "hooks": [
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/bin/ant\" usage check", "timeout": 5 }
-        ]
-      }
-    ],
     "Stop": [
       {
         "hooks": [

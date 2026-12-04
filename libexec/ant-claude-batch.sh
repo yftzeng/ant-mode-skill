@@ -34,4 +34,4 @@ have python3 || { echo "ant claude-batch: needs python3, which is not installed 
 case " $* " in *" --reset-ledger "*) ;; *)
   command -v "${ANT_CLAUDE_BIN:-claude}" >/dev/null 2>&1 || { echo "ant claude-batch: needs the claude CLI, which is not installed here" >&2; exit 2; } ;;
 esac
-exec python3 -I "$HERE/ant-usage.py" batch "$@"
+exec python3 -I "$HERE/../plugins/ant-usage/libexec/ant-usage.py" batch "$@"
