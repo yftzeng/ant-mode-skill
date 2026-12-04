@@ -5,7 +5,7 @@
 set -uo pipefail
 HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANT="$HOME_DIR/bin/ant"
-T="$(mktemp -d)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
@@ -290,7 +290,7 @@ printf 'FAIL %s\n' "$(printf '漢%.0s' $(seq 200))" > "$T/flaky-out"; touch "$T/
 # shellcheck disable=SC2034
 CJK115="$(printf '漢%.0s' $(seq 115))" CJK116="$(printf '漢%.0s' $(seq 116))"
 check "evidence: a red line is cut at 120 characters, not bytes, under LC_ALL=C" \
-  '! LC_ALL=C "$ANT" evidence burst-reset --tier 1 >/dev/null 2>&1 && LC_ALL=C "$ANT" evidence burst-reset --tier 1 > "$T/rr9" 2>&1 && grep -qF "flaky red: FAIL $CJK115…" "$EV" && ! grep -qF "$CJK116" "$EV" || { cat "$EV"; false; }'
+  '! LC_ALL=C "$ANT" evidence burst-reset --tier 1 >/dev/null 2>&1 && LC_ALL=C "$ANT" evidence burst-reset --tier 1 > "$T/rr9" 2>&1 && grep -qF "flaky red: FAIL ${CJK115}…" "$EV" && ! grep -qF "$CJK116" "$EV" || { cat "$EV"; false; }'
 # evidence=commit: the copy that is committed keeps the counts and leaves the
 # red lines, which can carry a secret, on this machine.
 echo commit-mode > rerun-tag

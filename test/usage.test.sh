@@ -6,7 +6,7 @@
 set -uo pipefail
 P="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANT="$P/bin/ant"
-T="$(mktemp -d)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
@@ -697,7 +697,7 @@ check "fork: ant usage report counts the ant-fork-ok lines and shows the latest 
 check "fork: a long blank run inside the ant-fork-ok line is matched in linear time (the hook's 5 s timeout) (a padded reason still counts as one)" \
   '\cp -f "$U/fork.jsonl" "$T/fj.bak"; big="$(python3 -I -c "print(\"ant-fork-ok:x\" + \" \" * 60000 + \"y\")")"; s=$(date +%s%N); arun fafafafa-9998 "$FK" Agent fork "$big" > "$T/fk11" 2>&1; e=$(( ($(date +%s%N) - s) / 1000000 )); [ "$e" -lt 3000 ] && ! denies "$T/fk11" ; r=$?; \cp -f "$T/fj.bak" "$U/fork.jsonl"; [ $r -eq 0 ] || { echo "took ${e} ms"; cat "$T/fk11"; false; }'
 check "fork: a reason under 20 characters is denied, and says it was too short" \
-  'arun fafafafa-9999 "$FK" Agent fork "$(printf "x\nant-fork-ok: quick\n")" > "$T/fk10" 2>&1 && denies "$T/fk10" && grep -q "too short" "$T/fk10" && [ "$(wc -l < "$U/fork.jsonl")" = 1 ]'
+  'arun fafafafa-9999 "$FK" Agent fork "$(printf "x\nant-fork-ok: quick\n")" > "$T/fk10" 2>&1 && denies "$T/fk10" && grep -q "too short" "$T/fk10" && [ "$(wc -l < "$U/fork.jsonl" | tr -d " ")" = 1 ]'
 check "fork: ant-fork-ok inside a line, not starting it, does not count" \
   'arun fafafafa-9999 "$FK" Agent fork "say ant-fork-ok: a reason long enough to pass here" > "$T/fk11" 2>&1 && denies "$T/fk11"'
 check "fork: a bare ant usage ack does not cover it; ack --rule fork silences it for its window" \

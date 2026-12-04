@@ -209,3 +209,5 @@ context，有快照时也会打印账号的时间序列。
 bash 3.2+、git、POSIX awk/sed/grep/find。不需要 jq 或 node。`ant usage` 需要
 python3（标准库）；没有它时，守卫和 tap 会自动停用。`detach.sh`
 另外需要为任务建立独立的 session（`setsid`）以及默认的信号处理（`env --default-signal` 或 perl）；`scripts/probe.sh` 会端到端地实测这台机器，`ant doctor` 会报告结果。
+
+缺少工具不会让 hook 出错：没有 python3、没有 git、不在 repository 里，或不在 Claude Code 里时，需要它的那一层会自动退开，其余照常运行。`ant capabilities` 列出这里哪些层可用，以及不可用的层改用什么做法；它总是以 0 退出。若使用 Claude Code 以外的 agent，`skills/ant-mode/references/harness.md` 对照了 skill 用到的 Claude Code 名称。

@@ -107,7 +107,7 @@ case "$cmd" in
   index|lint)
     feats="$(feature_files)"
     scan="$(mktemp)"; tests_ids="$(mktemp)"
-    for f in $feats; do feature_scan "$f" | sed "s|^|$f\t|"; done > "$scan"
+    for f in $feats; do feature_scan "$f" | sed "s|^|$f$(printf '\t')|"; done > "$scan"
     # path<TAB>id for every @id a test file names.
     test_files | while IFS= read -r t; do
       test_tags "$t" | sed "s|^|$t$(printf '\t')|"

@@ -6,7 +6,7 @@
 set -uo pipefail
 HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANT="$HOME_DIR/bin/ant"
-T="$(mktemp -d)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
@@ -456,6 +456,9 @@ check "an edit through a linked ~/.curlrc is named and red" \
 # Review A r1 (opus N4): a process the agent leaves running, named like
 # curlrc, is red as left running -- not as a changed notification file.
 cp "$(command -v sleep)" "$T/curlrc-x"; rm -f "$T/curlrc.pid"
+# macOS kills a copy of a system program until it is signed again.
+"$T/curlrc-x" 0 2>/dev/null || codesign -f -s - "$T/curlrc-x" >/dev/null 2>&1
+check "control: the copy of sleep named curlrc-x runs" '"$T/curlrc-x" 0'
 repo '"'"$T"'/curlrc-x" 60 > /dev/null 2>&1 < /dev/null & echo $! > "'"$T"'/curlrc.pid"'
 "$ANT" nightly run --date 2026-11-26 > "$T/o" 2>&1
 [ -s "$T/curlrc.pid" ] && kill "$(cat "$T/curlrc.pid")" 2>/dev/null

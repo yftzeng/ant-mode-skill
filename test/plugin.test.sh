@@ -3,7 +3,7 @@
 # skill. Budgets are bytes, because every session pays them.
 set -uo pipefail
 P="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-T="$(mktemp -d)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
@@ -26,7 +26,11 @@ ROUTING_MAX=2048
 # verdict reuse, the nightly module, the bug repro, comments), the failure
 # model's safety fact and the walk outcomes measured 12716 bytes; their detail
 # is in references/review.md, workflow.md and nightly.md.
-SKILL_MAX=12800
+# 12.5 KB until 2026-12-04: the paragraph that says what to do when a tool is
+# missing or the agent is not Claude Code (feature capabilities) measured 243
+# bytes with 27 left; it has to be in the skill itself, because outside Claude
+# Code no hook prints it. Its detail is in references/harness.md.
+SKILL_MAX=13056
 
 # ---------------------------------------------------------------- manifests
 check "plugin.json names the plugin" 'grep -q "\"name\": *\"ant-mode\"" "$P/.claude-plugin/plugin.json"'
@@ -35,6 +39,33 @@ check "marketplace.json lists ant-mode from this directory" \
   'grep -q "\"name\": *\"ant-mode\"" "$P/.claude-plugin/marketplace.json" && grep -q "\"source\": *\"\./\"" "$P/.claude-plugin/marketplace.json"'
 check "hooks.json runs the session-start script on SessionStart" \
   'grep -q "SessionStart" "$P/hooks/hooks.json" && grep -q "CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh" "$P/hooks/hooks.json"'
+
+# ---------------------------------------------------------------- validate-manifests.sh, what ci.sh runs
+# A fake claude prints what the real one printed on 2026-12-04 and exits as it did.
+mkdir -p "$T/fake"
+cat > "$T/fake/claude" <<'EOS'
+#!/usr/bin/env bash
+strict=0; for a in "$@"; do [ "$a" != --strict ] || strict=1; done
+cat "$FAKE_OUT"
+[ "$strict" = 1 ] && [ -n "${FAKE_STRICT_RC:-}" ] && exit "$FAKE_STRICT_RC"
+exit "${FAKE_RC:-0}"
+EOS
+chmod +x "$T/fake/claude"
+BINW='  ❯ bin: claude.ai refuses a plugin with files in its bin/ folder, though Claude Code loads it. To publish there, move the files to another folder and run them by path.'
+vm() { PATH="$T/fake:$PATH" FAKE_OUT="$T/v" bash "$P/test/validate-manifests.sh" "$P" > "$T/vo" 2>&1; }
+printf 'all fine\n' > "$T/v"
+check "manifests: strict and clean passes" 'FAKE_STRICT_RC=0 vm && grep -q "valid (strict)" "$T/vo"'
+printf '⚠ Found 1 warning:\n\n%s\n' "$BINW" > "$T/v"
+check "manifests: the bin/ warning alone passes, and is named" 'FAKE_STRICT_RC=1 vm && grep -q "bin/" "$T/vo"'
+check "manifests: ... but not when the plain run fails too" '! FAKE_STRICT_RC=1 FAKE_RC=1 vm'
+printf '⚠ Found 2 warnings:\n\n%s\n  ❯ hooks: something new\n' "$BINW" > "$T/v"
+check "manifests: a second warning beside it fails" '! FAKE_STRICT_RC=1 vm && grep -q "something new" "$T/vo"'
+printf '⚠ Found 1 warning:\n\n%s\n\n⚠ Found 1 plugin directory warning:\n\n  ❯ icon: No icon\n' "$BINW" > "$T/v"
+check "manifests: a plugin directory warning beside it fails" '! FAKE_STRICT_RC=1 vm'
+printf '⚠ Found 1 warning:\n\n  ❯ hooks: something else\n' > "$T/v"
+check "manifests: another warning alone fails" '! FAKE_STRICT_RC=1 vm'
+printf 'a failure in words this script does not know\n' > "$T/v"
+check "manifests: a strict failure with no warning it can count fails" '! FAKE_STRICT_RC=1 vm'
 
 # ---------------------------------------------------------------- session-start
 # Read inside the eval strings below.

@@ -5,7 +5,7 @@
 set -uo pipefail
 HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANT="$HOME_DIR/bin/ant"
-T="$(mktemp -d)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 KEEP="${KEEP:-}"; [ -z "$KEEP" ] || trap 'echo "kept $T"' EXIT
 pass=0 fail=0
@@ -163,7 +163,7 @@ check "a red night goes to slack and telegram as JSON with the verdict" \
 check "the webhook URL and the bot token reach curl on stdin, never its command line or the report" \
   'grep -q "SECRETPART" "$T/curl.conf" && grep -q "TOKENPART" "$T/curl.conf" && ! grep -q "SECRETPART\|TOKENPART" "$T/curl.argv" && ! grep -rq "SECRETPART\|TOKENPART" "$N"'
 check "a channel whose key is missing says so" 'grep -q "^- email: not sent -- EMAIL_TO" "$N/2026-11-13/REPORT.md"'
-printf 'OTHER_NOTIFY_CMD=tr "\\0" " " < /proc/$$/cmdline > %s/other-argv; cat > %s/other-msg\n' "$T" "$T" >> "$HOME/.claude/ant-mode/secrets"
+printf 'OTHER_NOTIFY_CMD=ps -o args= -p $$ > %s/other-argv; cat > %s/other-msg\n' "$T" "$T" >> "$HOME/.claude/ant-mode/secrets"
 "$ANT" nightly set nightly_notify=other >/dev/null 2>&1
 run --date 2026-11-13
 check "other: the command gets the message on stdin and is not on any command line" \

@@ -7,7 +7,12 @@
 set -uo pipefail
 HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANT="$HOME_DIR/bin/ant"
-T="$(mktemp -d)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
+# A cap on memory where the system has one (ulimit -v). macOS has none: there
+# the command runs uncapped, and the check still judges its outcome and its time.
+memcap() { ulimit -v "$1" 2>/dev/null || :; }
+# sed -i, for GNU and BSD sed alike (BSD wants a suffix; the copy is removed).
+sedi() { local f="${*: -1}"; sed -i.bak "$@" && rm -f "$f.bak"; }
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
@@ -68,7 +73,7 @@ printf 'review_budget_tier3=none\n' >> .ant/config
 CH=nob plan > "$T/z3" 2>&1; rc=$?
 check "review_budget_tier3=none is no budget" '[ "$rc" = 0 ] && grep -q "budget: none" "$T/z3" && [ ! -f "$P" ]'
 check "no budget: python3 never ran the budget" '! grep -q "ant-review-budget" "$T/py.log"'
-sed -i '/^review_budget_tier3=/d' .ant/config
+sedi '/^review_budget_tier3=/d' .ant/config
 
 # ---------------------------------------------------------------- a budget set
 printf 'review_budget_tier3_base=650000\nreview_budget_tier4_base=650000\nreview_budget_per_kloc=100000\n' >> .ant/config
@@ -96,11 +101,11 @@ cp "$T/big.base" .ant/work/big/base
 printf 'review_budget_tier3=700000\n' >> .ant/config
 plan > "$T/p1" 2>&1
 check "an explicit review_budget_tier3= overrides it" 'grep -q "budget: 700000 tok (review_budget_tier3=)" "$T/p1"'
-sed -i '/^review_budget_tier3=/d' .ant/config
+sedi '/^review_budget_tier3=/d' .ant/config
 
 # @S-review-budget-002
 review 2
-sed -i '/^- round 2:/d' "$RV"
+sedi '/^- round 2:/d' "$RV"
 "$ANT" evidence big --tier 3 > "$T/e1" 2>&1
 check "evidence: a round with no usage line fails" '! lq "$T/e1" -q PASS && grep -q "round 2 has no usage line" "$T/e1"'
 TOK=500000 review 2
@@ -241,24 +246,24 @@ CH=rec plan > "$T/rp" 2>&1; rc=$?
 check "STOP: not asked -- no checkpoint, exit 0, the stop recorded in review.md" \
   '[ "$rc" = 0 ] && [ ! -f "$P" ] && grep -qE "^- budget stop: auto \(recommendation STOP, rule: converging, low/nit only\) [0-9]{4}-[0-9]{2}-[0-9]{2}" "$RV" || { cat "$T/rp"; false; }'
 check "STOP in a repo not trusted: backlog= is not read, docs/backlog.md gets the entry, one line says so" \
-  'grep -qE "^- \`P4\` \*\*the retry log is noisy\*\* \(review of rec, low\) -- known limit left by a review stopped at its budget \(rule: converging, low/nit only\)\$" docs/backlog.md && [ "$(wc -l < notes/b.md)" = 1 ] && grep -qE "^Review budget used up: rec has 1 low-risk finding\(s\) left, added to the backlog \(docs/backlog.md L1\); carrying on\.\$" "$T/rp"'
+  'grep -qE "^- \`P4\` \*\*the retry log is noisy\*\* \(review of rec, low\) -- known limit left by a review stopped at its budget \(rule: converging, low/nit only\)\$" docs/backlog.md && [ "$(wc -l < notes/b.md | tr -d " ")" = 1 ] && grep -qE "^Review budget used up: rec has 1 low-risk finding\(s\) left, added to the backlog \(docs/backlog.md L1\); carrying on\.\$" "$T/rp"'
 git config --global --add ant.trustedRepo "$(cd -P "$R" && pwd -P)"
 converging
 CH=rec plan > "$T/rp2" 2>&1
 check "STOP in a trusted repo: backlog=, after its last line, at the scale's last priority" \
   'sed -n 2p notes/b.md | grep -qE "^- \`P2\` \*\*the retry log is noisy\*\* \(review of rec, low\)" && grep -q "(notes/b.md L2)" "$T/rp2"'
-sed -i 's|^backlog=.*|backlog=../outside.md|' .ant/config
+sedi 's|^backlog=.*|backlog=../outside.md|' .ant/config
 converging
 CH=rec plan > "$T/rp3" 2>&1; rc=$?
 check "STOP: a backlog= outside the repository is refused, nothing written" \
   '[ "$rc" != 0 ] && [ ! -e "$T/outside.md" ] && ! grep -q "^- budget stop" "$RV" && grep -q "backlog=" "$T/rp3"'
 ln -s "$T/outside2.md" notes/link.md
-sed -i 's|^backlog=.*|backlog=notes/link.md|' .ant/config
+sedi 's|^backlog=.*|backlog=notes/link.md|' .ant/config
 converging
 CH=rec plan > "$T/rp4" 2>&1; rc=$?
 check "STOP: a backlog= that is a symbolic link is refused, nothing written" '[ "$rc" != 0 ] && [ ! -e "$T/outside2.md" ] && ! grep -q "^- budget stop" "$RV"'
 check "STOP: a linked backlog= is refused as outside the repository, where it leads" 'grep -q "outside the repository" "$T/rp4" || { cat "$T/rp4"; false; }'
-sed -i '/^backlog=/d; /^backlog_priorities=/d' .ant/config
+sedi '/^backlog=/d; /^backlog_priorities=/d' .ant/config
 
 # @S-review-budget-003
 printf 'review_autocontinue_tier3=1:high\n' >> .ant/config
@@ -290,7 +295,7 @@ check "Stop hook: the python behind it reads the switch too" '! grep -q "block" 
 printf 'review_stop_hook=yes\n' >> .ant/config
 hook > "$T/h0b"
 check "Stop hook: anything but on is off" '! grep -q "block" "$T/h0b"'
-sed -i 's/^review_stop_hook=.*/review_stop_hook=on/' .ant/config
+sedi 's/^review_stop_hook=.*/review_stop_hook=on/' .ant/config
 hook > "$T/h1"
 check "Stop hook: on, it blocks with the reminder" 'grep -q "\"decision\": *\"block\"" "$T/h1" && grep -q "ask the operator about parked reviews (ant pending)" "$T/h1" && grep -q "Reviews recommended to continue (2)" "$T/h1"'
 hook > "$T/h2"
@@ -317,22 +322,22 @@ check "a link at .backlog-auto: its target is never shown or copied" \
   '! grep -q SECRET "$T/h6" "$T/n6" && ! grep -rqs SECRET .ant/work/ || { cat "$T/h6" "$T/n6"; false; }'
 rm -f .ant/work/.backlog-auto .ant/work/.backlog-auto.shown .ant/work/.pending-reminded
 ln -s /dev/zero .ant/work/.backlog-auto
-( ulimit -v 1000000; timeout 30 "$ANT" pending ) > "$T/n7" 2>&1; rc=$?
+( memcap 1000000; timeout 30 "$ANT" pending ) > "$T/n7" 2>&1; rc=$?
 check "a link to /dev/zero at .backlog-auto: ant pending ends, bounded" '[ "$rc" = 0 ] && lq "$T/n7" -q "^ant pending:" || { tail -3 "$T/n7"; false; }'
 rm -f .ant/work/.backlog-auto .ant/work/.backlog-auto.shown .ant/work/.pending-reminded
 mkdir -p .ant/work/huge; truncate -s 2G .ant/work/huge/review-pending.md
-( ulimit -v 1000000; timeout 30 "$ANT" pending ) > "$T/n8" 2>&1; rc=$?
+( memcap 1000000; timeout 30 "$ANT" pending ) > "$T/n8" 2>&1; rc=$?
 check "a 2 GiB review-pending.md: named unreadable, never read whole" '[ "$rc" = 0 ] && grep -q "huge: unreadable" "$T/n8" || { tail -3 "$T/n8"; false; }'
 rm -rf .ant/work/huge; rm -f .ant/work/.pending-reminded .ant/work/.backlog-auto.shown
 # Many parked reviews of 1 MiB each: the total read is bounded too (review CD r2: 300 packed to 2 KB took 1.25 GB).
 for i in $(seq 1 200); do mkdir -p ".ant/work/many$i"; printf -- '- status: awaiting decision\n- summary: parked %s\n' "$i" > ".ant/work/many$i/review-pending.md"; truncate -s 1048576 ".ant/work/many$i/review-pending.md"; done
 printf -- '- status: awaiting decision\n- summary: %s\n' "$(printf 'x%.0s' $(seq 1 1000))" > .ant/work/many1/review-pending.md
-( ulimit -v 500000; timeout 60 "$ANT" pending ) > "$T/n8m" 2>&1; rc=$?
+( memcap 500000; timeout 60 "$ANT" pending ) > "$T/n8m" 2>&1; rc=$?
 check "200 parked reviews of 1 MiB each: ant pending ends, bounded, each one listed" \
   '[ "$rc" = 0 ] && [ "$(grep -c "^  [0-9]*\. many[0-9]*: " "$T/n8m")" = 200 ] || { tail -3 "$T/n8m"; false; }'
 check "parked reviews past 8 MiB in all are named unreadable, not read" 'grep -q "many[0-9]*: unreadable (.*past the 8 MiB read for all parked reviews)" "$T/n8m"'
 check "a parked review's summary is cut, not printed whole" 'grep -q "many1: xxx" "$T/n8m" && ! grep -qE "x{301}" "$T/n8m"'
-( ulimit -v 500000; timeout 60 scripts/commit.sh --gate true -q -m "feat: none" -- none.txt ) > "$T/c8m" 2>&1
+( memcap 500000; timeout 60 scripts/commit.sh --gate true -q -m "feat: none" -- none.txt ) > "$T/c8m" 2>&1
 check "scripts/commit.sh's reminder: the same total and the same cut (review CD r3)" \
   'grep -q "many[0-9]*: unreadable (past the 8 MiB read for all parked reviews)" "$T/c8m" && grep -q "many1: xxx" "$T/c8m" && ! grep -qE "x{301}" "$T/c8m" || { grep -c many "$T/c8m"; false; }'
 rm -rf .ant/work/many*; rm -f .ant/work/.pending-reminded .ant/work/.backlog-auto.shown
@@ -357,7 +362,7 @@ check "hooks.json registers the Stop hook" 'grep -q "\"Stop\"" "$HOME_DIR/hooks/
 
 # ---------------------------------------------------------------- unsafe text
 # @N-review-budget-002
-sed -i '/^review_autocontinue_tier3=/d' .ant/config
+sedi '/^review_autocontinue_tier3=/d' .ant/config
 "$ANT" change new dirty >/dev/null 2>&1
 RV=.ant/work/dirty/review.md P=.ant/work/dirty/review-pending.md
 TOK=700000 review 2 "- findings round 2: critical=0 high=1 medium=0 low=0 nit=0" "$(printf -- '- open: high: the refund\033]52;c;eA==\007 can be\342\200\256 applied\302\233 twice')"

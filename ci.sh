@@ -36,6 +36,16 @@ step "the platform probe -- end to end, not a version string"
 bash kit/scripts/probe.sh || die "the platform probe failed -- nothing below it could be trusted"
 
 step "the suites"
+# Suites call timeout(1) themselves. Where there is none (a stock macOS before
+# 27), they get libexec/within.pl under that name -- the stand-in ant-mode
+# itself uses there -- and the run says so.
+if ! command -v timeout >/dev/null 2>&1 && ! command -v gtimeout >/dev/null 2>&1 && command -v perl >/dev/null 2>&1; then
+  mkdir -p "$out/shim"
+  printf '#!/bin/sh\nexec perl "%s/libexec/within.pl" "$@"\n' "$PWD" > "$out/shim/timeout"
+  chmod +x "$out/shim/timeout"
+  PATH="$out/shim:$PATH"; export PATH
+  echo "  (no timeout(1) here: the suites get libexec/within.pl under that name)"
+fi
 # Derived, not listed: a new *.test.sh needs no edit here. The floor says
 # "found nothing" is a broken scan, not a clean repo.
 suites=()
@@ -109,11 +119,7 @@ step "the manifests, as Claude Code reads them"
 # The runtime tolerates what --strict rejects; a tolerated manifest is one
 # release away from an ignored field.
 if command -v claude >/dev/null 2>&1; then
-  if claude plugin validate --strict . > "$out/validate.txt" 2>&1 && ! grep -q "Validation failed" "$out/validate.txt"; then
-    echo "valid (strict)"
-  else
-    cat "$out/validate.txt"; fail=1
-  fi
+  bash test/validate-manifests.sh . || fail=1
 else
   echo "SKIPPED -- the claude CLI is not installed here"
   skipped="${skipped:+$skipped, }claude plugin validate"

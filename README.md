@@ -261,3 +261,9 @@ python3 (standard library); without it the guard and the tap step aside. `detach
 additionally needs a session of its own for the job (`setsid`) and default
 signal dispositions (`env --default-signal` or perl); `scripts/probe.sh` asks
 the machine end to end and `ant doctor` reports the answer.
+
+A missing tool is never an error in a hook: without python3, without git, outside a
+repository or outside Claude Code, the layer that needs it steps aside and the rest
+goes on. `ant capabilities` lists which layers work here and what is done in place
+of each one that does not; it always exits 0. For an agent other than Claude Code,
+`skills/ant-mode/references/harness.md` maps the Claude Code names the skill uses.

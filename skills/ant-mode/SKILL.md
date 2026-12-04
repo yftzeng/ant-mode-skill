@@ -13,6 +13,8 @@ description: Evidence-first engineering. Use before any task that touches more t
 
 Commands: `ant` is at the path session start printed. Every command's last line is its verdict and its exit status matches.
 
+A tool is missing, or this is not Claude Code: `ant capabilities` (never fails) says what works here. A command that cannot run is skipped, not retried: do its step by judgment and report it as not run. Other agents: `references/harness.md`.
+
 ## 1. Tier first, and say which
 
 - **Tier 1**: a typo, config value, one obvious file. Gate + lint; no spec change, no report. Say why it is untestable or already covered.

@@ -4,6 +4,7 @@
 #
 #   ant init [--force]                      vendor the kit into this repo's scripts/, install the hook
 #   ant doctor                              kit drift, hook, config, platform probe
+#   ant capabilities                        which layers work here (git, python3, claude, hooks); never fails
 #   ant spec find|new-feature|next-id|lint|index  feature specs: reuse first, ids, tests, decisions
 #   ant change new|approve|status <name>    one requirement or bug: its base and its approval
 #   ant approval [auto|human]               is spec approval a human step (default auto)
@@ -34,16 +35,19 @@
 #   ant status [--since <hours>]            claims, detached jobs, the queue, the deploy stage: one fact a line (in a repo you trusted)
 #
 # Needs bash 3.2+, git and POSIX tools; ant usage, ant backlog, ant pending and a
-# review budget (where one is set) also need python3.
+# review budget (where one is set) also need python3. `ant capabilities` says
+# what is missing here and what is done in its place.
 set -uo pipefail
-ANT_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The resolved path, as git gives the repository's: through a link (macOS /tmp)
+# the two would differ, and ant would not know its own checkout.
+ANT_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 export ANT_HOME
 
 usage() { sed -n '/^#   ant /p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; }
 
 cmd="${1:-}"
 case "$cmd" in
-  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|upstream|usage|claude-batch|brief|verdict|nightly|backlog|status|metrics|pending)
+  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|upstream|usage|claude-batch|brief|verdict|nightly|backlog|status|metrics|pending|capabilities)
     shift
     exec bash "$ANT_HOME/libexec/ant-$cmd.sh" "$@" ;;
   approval|evidence-mode)

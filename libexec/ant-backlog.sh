@@ -69,7 +69,7 @@ set -uo pipefail
 cd "$ROOT" || exit 2
 
 usage() { sed -n '2,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-command -v python3 >/dev/null 2>&1 || { echo "ant backlog: needs python3"; exit 2; }
+have python3 || { echo "ant backlog: needs python3"; exit 2; }
 # No __pycache__ written next to the plugin's scripts: one in kit/scripts/
 # would read as a kit file to ant init and ant doctor.
 export PYTHONDONTWRITEBYTECODE=1

@@ -14,7 +14,7 @@
 set -Eeuo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(mktemp -d)"
+ROOT="$(cd "$(mktemp -d)" && pwd -P)"
 # The teardown must not be able to overwrite the verdict, and it could: a
 # supervisor still writing its .rc raced `rm -rf`, which failed with
 # "Directory not empty", so this script printed `38 passed, 0 failed` and then

@@ -61,12 +61,20 @@ cmd_lint() {
   echo "ant upstream lint: OK ($n rows)"
 }
 
+# A command under a time limit where there is one to be had (stock macOS has
+# neither timeout nor gtimeout): without it every upstream read as unreachable.
+within() {  # <seconds> <command...>
+  local s="$1"; shift
+  if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"; elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$s" "$@"
+  elif command -v perl >/dev/null 2>&1; then perl "$(dirname "${BASH_SOURCE[0]}")/within.pl" "$s" "$@"; else "$@"; fi
+}
+
 cmd_status() {
   local strict=0 moved=0 same=0 gone=0 repo recorded head
   [ "${1:-}" = "--strict" ] && strict=1
   [ -f "$REC" ] || { echo "ant upstream status: no UPSTREAM.tsv"; return 2; }
   while IFS=$'\t' read -r repo recorded; do
-    head="$(timeout 30 git ls-remote "$repo" HEAD 2> /dev/null | cut -f1)"
+    head="$(within 30 git ls-remote "$repo" HEAD 2> /dev/null | cut -f1)"
     if [ -z "$head" ]; then
       echo "  ? $repo: unreachable"
       gone=$((gone + 1))

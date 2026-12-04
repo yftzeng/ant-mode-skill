@@ -3,9 +3,11 @@
 set -uo pipefail
 HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANT="$HOME_DIR/bin/ant"
-T="$(mktemp -d)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
+# A time <n> days (d) or hours (H) ago, in UTC: GNU date, else BSD date (macOS).
+ago() { local u=days; [ "$2" = H ] && u=hours; date -u -d "-$1 $u" "+$3" 2>/dev/null || date -u -v-"$1$2" "+$3"; }
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
 # shellcheck disable=SC2016
@@ -21,7 +23,7 @@ git init -q . && git config user.email t@example.invalid && git config user.name
 git config --global --add ant.trustedRepo "$(cd -P "$R" && pwd -P)"
 at() {  # <days ago> <git commit args>
   local days="$1"; shift
-  GIT_AUTHOR_DATE="$(date -u -d "-$days days" +%Y-%m-%dT12:00:00Z)" GIT_COMMITTER_DATE="$(date -u -d "-$days days" +%Y-%m-%dT12:00:00Z)" \
+  GIT_AUTHOR_DATE="$(ago "$days" d %Y-%m-%dT12:00:00Z)" GIT_COMMITTER_DATE="$(ago "$days" d %Y-%m-%dT12:00:00Z)" \
     git commit -q --no-verify "$@"
 }
 echo old > old; git add old; at 60 -m "feat: before the window"
@@ -41,7 +43,7 @@ git checkout -q -b side; echo s > s; git add s; at 3 -m "feat: side"; git checko
 git merge -q --no-ff --no-edit side >/dev/null 2>&1
 mkdir -p .ant/work/logs
 printf 'abc\t%s\twhy\t-\topen\ndef\t%s\twhy\t-\tclosed x y\nold\t%s\twhy\t-\tclosed x y\n' \
-  "$(date -u -d '-3 days' +%Y-%m-%dT%H:%M:%SZ)" "$(date -u -d '-80 hours' +%Y-%m-%dT%H:%M:%SZ)" "$(date -u -d '-90 days' +%Y-%m-%dT%H:%M:%SZ)" > .ant/work/logs/hotfix.tsv
+  "$(ago 3 d %Y-%m-%dT%H:%M:%SZ)" "$(ago 80 H %Y-%m-%dT%H:%M:%SZ)" "$(ago 90 d %Y-%m-%dT%H:%M:%SZ)" > .ant/work/logs/hotfix.tsv
 
 "$ANT" metrics > "$T/m1" 2>&1; echo $? > "$T/m1.rc"
 check "exit 0" '[ "$(cat "$T/m1.rc")" = 0 ]'
@@ -74,7 +76,7 @@ check "it writes nothing: the working tree and the index are unchanged" '[ -z "$
 
 # The repository's own config and ledger: read only where the user trusts it, never printed raw (review CD r1).
 mkdir -p .ant/work/logs
-printf 'abc\t%s\twhy\t-\topen\n' "$(date -u -d '-1 days' +%Y-%m-%dT%H:%M:%SZ)" > .ant/work/logs/hotfix.tsv
+printf 'abc\t%s\twhy\t-\topen\n' "$(ago 1 d %Y-%m-%dT%H:%M:%SZ)" > .ant/work/logs/hotfix.tsv
 printf 'logs_dir=x%s\n' "$(printf '\033]52;c;eA==\007\033[2K')" > .ant/config
 "$ANT" metrics > "$T/m5" 2>&1
 check "a logs_dir= with control characters reaches the terminal without them" \

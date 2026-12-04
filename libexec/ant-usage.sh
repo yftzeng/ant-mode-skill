@@ -41,7 +41,9 @@
 # step aside -- they never fail a tool call or a statusline -- and report says why.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if ! command -v python3 >/dev/null 2>&1; then
+# shellcheck source=./have.sh
+. "$HERE/have.sh"
+if ! have python3; then
   case "${1:-}" in
     check) exit 0 ;;
     statusline-tap)

@@ -6,7 +6,10 @@ set -uo pipefail
 HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANT="$HOME_DIR/bin/ant"
 KIT="$HOME_DIR/kit/scripts"
-T="$(mktemp -d)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
+# A cap on memory where the system has one (ulimit -v). macOS has none: there
+# the command runs uncapped, and the check still judges its outcome and its time.
+memcap() { ulimit -v "$1" 2>/dev/null || :; }
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
@@ -249,7 +252,7 @@ mkdir -p "$T/bt/docs" && (cd "$T/bt" && git init -q . && git config user.email t
   { printf 'object %s\ntype commit\ntag big\ntagger t <t@example.invalid> %s +0000\n\n' "$root" "$ts"; cat "$T/bigtagmsg"; } | git hash-object -t tag -w --stdin > /dev/null &&
   git update-ref refs/tags/big "$big" && rm -f "$T/bigtagmsg" &&
   printf -- '- `P2` **x** -- see `%s` and `%s`\n' "$big" "$(git rev-parse small)" > docs/backlog.md && git add -A && git commit -qm bl)
-(ulimit -v 150000 && python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check) > "$T/s4t" 2>&1; rc=$?
+(memcap 150000 && python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check) > "$T/s4t" 2>&1; rc=$?
 check "a cited annotated tag of 200 MiB is not read whole: the citations are unreadable, FAILED naming its size" \
   '[ $rc -eq 1 ] && last "$T/s4t" | grep -qF "citations unreadable" && grep -q "over 1 MiB" "$T/s4t" && ! grep -q Traceback "$T/s4t"'
 # Review B r14: a cited tag whose chain git peels but the scan does not follow
@@ -262,7 +265,7 @@ check "a cited annotated tag of 200 MiB is not read whole: the citations are unr
  printf 'object %s\ntype tag\ntag w\ntagger t <t@example.invalid> 1700000000 +0000\n\nw\n' "$(git rev-parse big)" | git hash-object -t tag -w --stdin > "$T/bt.w")
 for n in 8 9 w; do
   printf -- '- `P2` **x** -- see `%s` and `%s`\n' "$(git -C "$T/bt" rev-parse --short=12 HEAD)" "$(cat "$T/bt.c$n" "$T/bt.$n" 2>/dev/null)" > "$T/bt/docs/backlog.md"
-  (ulimit -v 150000 && python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check) > "$T/s4c$n" 2>&1; echo $? > "$T/s4c$n.rc"
+  (memcap 150000 && python3 "$KIT/_backlog_ranking.py" --root "$T/bt" check) > "$T/s4c$n" 2>&1; echo $? > "$T/s4c$n.rc"
 done
 check "a cited chain of 8 tags is followed: its dangling commit is found" \
   '[ "$(cat "$T/s4c8.rc")" -eq 1 ] && grep -qF "1 dangling citation(s)" "$T/s4c8" && ! grep -q unreadable "$T/s4c8"'
@@ -424,7 +427,8 @@ PY
 git clone -q --no-local "file://$T/am" "$T/amc" 2>/dev/null
 python3 -c 'import resource, subprocess, sys
 rc = subprocess.run(sys.argv[2:], stdout=open(sys.argv[1], "w"), stderr=subprocess.STDOUT).returncode
-print(rc, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss >> 10)' "$T/s4x" python3 "$KIT/_backlog_ranking.py" --root "$T/amc" check > "$T/s4x.rss"
+# ru_maxrss is kilobytes on Linux and bytes on macOS.
+print(rc, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss >> (20 if sys.platform == "darwin" else 10))' "$T/s4x" python3 "$KIT/_backlog_ranking.py" --root "$T/amc" check > "$T/s4x.rss"
 read -r rc mib < "$T/s4x.rss"
 check "8 short ids each shared by two commits of 8 MiB: no candidate is parsed -- the largest process stays under 100 MiB ($mib), the octopus is found dangling" \
   '[ "$rc" -eq 1 ] && [ "$mib" -lt 100 ] && grep -qF "1 dangling citation(s)" "$T/s4x"'
@@ -712,7 +716,7 @@ check "an untrusted clone: the table is drawn in the default language" \
 # untrusted one either -- a committed link to /dev/zero is read without end,
 # a config that is not UTF-8 ends in a traceback (review B r7). Memory capped.
 ln -sf /dev/zero "$UB/.ant/config"
-(cd "$UB" && ulimit -v 1000000 && timeout 30 "$ANT" backlog check) > "$T/u7" 2>&1; rc=$?
+(cd "$UB" && memcap 1000000 && timeout 30 "$ANT" backlog check) > "$T/u7" 2>&1; rc=$?
 check "an untrusted clone whose .ant/config is a link to /dev/zero: check never opens it, and passes" \
   '[ $rc -eq 0 ] && last "$T/u7" | grep -qxF "ant backlog check: OK (1 open)"'
 rm -f "$UB/.ant/config"; printf 'backlog_lang=\377\n' > "$UB/.ant/config"
@@ -733,7 +737,7 @@ rm "$UB/docs/backlog.md"; (cd "$UB" && git checkout -q -- docs/backlog.md)
 # A sparse backlog (a tarball's: tiny on disk, huge to read) is refused by its
 # size, never read whole (review B r10). Memory capped.
 truncate -s 512M "$UB/docs/backlog.md"
-(cd "$UB" && ulimit -v 700000 && timeout 30 "$ANT" backlog check) > "$T/u14" 2>&1; rc=$?
+(cd "$UB" && memcap 700000 && timeout 30 "$ANT" backlog check) > "$T/u14" 2>&1; rc=$?
 check "an untrusted clone whose backlog is a sparse 512 MiB file: refused by its size, not read" '[ $rc -eq 1 ] && grep -q "over 8 MiB" "$T/u14"'
 rm "$UB/docs/backlog.md"; (cd "$UB" && git checkout -q -- docs/backlog.md)
 # Committed content under 8 MiB holds "what next" for no time that grows
@@ -768,7 +772,7 @@ check "an untrusted clone's line of 30k deploy records and claims: no time recor
 (cd "$UB" && git checkout -q -- docs/backlog.md && git checkout -q -b big && head -c $((8 << 20)) /dev/zero | tr '\0' x > "$T/bigmsg" &&
   for _ in $(seq 48); do git commit -q --allow-empty --no-verify -F "$T/bigmsg" && git rev-parse --short=12 HEAD; done > "$T/bigc"; git checkout -q -)
 { printf -- '- `P1` **m** --'; while read -r c; do printf ' `%s`' "$c"; done < "$T/bigc"; echo; } > "$UB/docs/backlog.md"
-(cd "$UB" && ulimit -v 300000 && timeout 60 "$ANT" backlog check) > "$T/u21" 2>&1; rc=$?
+(cd "$UB" && memcap 300000 && timeout 60 "$ANT" backlog check) > "$T/u21" 2>&1; rc=$?
 check "an untrusted clone's 48 cited commits of 8 MiB each: git holds none of them at once, and all 48 are found dangling" \
   '[ $rc -eq 1 ] && grep -qF "48 dangling citation(s)" "$T/u21"'
 # Real commits, so the walk runs (review B r12): 50 deploy records and 2900
@@ -812,7 +816,7 @@ check "a trusted repository's .ant/config that is not UTF-8 fails naming it, not
 (cd "$UB" && git checkout -q -- .ant/config)
 # ... and where it is read, a link to /dev/zero is never read: it stops the command (S-antchup-013).
 ln -sf /dev/zero "$UB/.ant/config"
-(cd "$UB" && ulimit -v 1000000 && timeout 30 "$ANT" backlog check) > "$T/u12" 2>&1; rc=$?
+(cd "$UB" && memcap 1000000 && timeout 30 "$ANT" backlog check) > "$T/u12" 2>&1; rc=$?
 check "a trusted .ant/config that is a link to /dev/zero stops check, naming the fix (S-antchup-013); never read" \
   '[ $rc -eq 2 ] && grep -q "^ant: .ant/config is not read: it is a link -- replace the link with the file" "$T/u12"'
 rm -f "$UB/.ant/config"; (cd "$UB" && git checkout -q -- .ant/config)

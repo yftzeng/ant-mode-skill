@@ -1082,6 +1082,6 @@ fi
 
 echo "  report: $dir/EVIDENCE.md${report:+ (and $report)}"
 # S-review-budget-007: what waits for the operator, before the verdict line.
-if review_pending_any && command -v python3 >/dev/null 2>&1; then review_budget_py reminder; fi
+if review_pending_any && have python3; then review_budget_py reminder; fi
 if [ -z "$reasons" ]; then echo "ant evidence: PASS ($ran run, $skipped not run${tier_override:+, tier override $tier<$floor})"
 else echo "ant evidence: FAILED ($reasons)"; exit 1; fi

@@ -10,9 +10,10 @@
 # the kit AS SHIPPED. --gate stands in for the repo's gate.
 set -uo pipefail
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-T="$(mktemp -d)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
+nskip=0 skipped=""
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
 # Each case is a string evaluated at check time.
@@ -638,6 +639,12 @@ check "BASH_ENV is not read" \
 check "run as bash scripts/commit.sh, it restarts under bash -p (best effort)" \
   '! bash -c '"'"'env(){ true; }; export -f env; exec bash scripts/commit.sh -q -m "feat: i1" -- i1'"'"' >/dev/null 2>&1 && ! git cat-file -e HEAD:i1 2>/dev/null'
 for v in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_EXEC_PATH LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH; do
+  # macOS removes DYLD_* from the environment of a system binary such as bash
+  # before the script starts: there the variable cannot reach commit.sh at all,
+  # so there is nothing to refuse and nothing to test.
+  if ! env "$v=x" bash -c 'eval "[ -n \"\${$1+x}\" ]"' _ "$v" 2>/dev/null; then
+    skipped="${skipped:+$skipped, }$v (this system strips it before a script runs)"; nskip=$((nskip + 1)); continue
+  fi
   check "an exported $v is refused, and no gate runs" \
     '! env "$v=$PWD/.git" scripts/commit.sh --gate "touch gate-ran" -q -m "feat: i1" -- i1 >/dev/null 2>"$T/i2" && [ ! -e gate-ran ] && ! git cat-file -e HEAD:i1 2>/dev/null && grep -q "$v is set" "$T/i2"'
 done
@@ -680,5 +687,6 @@ check "--change: the EVIDENCE's base stands for the recorded one; another change
   'scripts/commit.sh --gate true --change landed -q -m "feat: mine" -- w specs/features/mine.md >/dev/null 2>"$T/l1" && git log -1 --format=%B > "$T/lb" && grep -qx "Decision: none -- mine" "$T/lb" && ! grep -q "D-9" "$T/lb" && grep -qx "Spec-scenarios: +S-mine-001" "$T/lb" || { cat "$T/l1" "$T/lb"; false; }'
 cd "$R" || exit 2
 
-echo "$pass passed, $fail failed"
+# A skip must never read as a pass: it is on the last line, with its reason.
+if [ "$nskip" -gt 0 ]; then echo "$pass passed, $fail failed, $nskip SKIPPED ($skipped)"; else echo "$pass passed, $fail failed"; fi
 [ "$fail" -eq 0 ]

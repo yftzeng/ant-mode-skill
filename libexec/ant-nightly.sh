@@ -462,7 +462,7 @@ run_night() {
     # The fix agent first: a branch it moved and may not touch is red too.
     # Reds that only say how the night is kept (no-history, nothing) are not
     # the code's: no fix agent for them (r7 opus L7).
-    if [ -n "$red" ] && [ -z "$(tr ' ' '\n' <<<"$red" | grep -vxE 'no-history|nothing|' )" ]; then
+    if [ -n "$red" ] && [ -z "$(tr ' ' '\n' <<<"$red" | grep -vxE '(no-history|nothing)?' )" ]; then
       printf '\n## Fix agent\n\n- not started: tonight%ss only reds are about how the night is kept (%s), not the code\n' "'" "$(clean 100 <<<"$red")" >> "$dir/body"
     elif [ -n "$red" ]; then fix_agent "$D" "$dir" "$red" "$gc" "$all" "$commit"; fi
     # The primary guard (r5 opus M1): a night whose layers pass at the very

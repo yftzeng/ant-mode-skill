@@ -5,7 +5,7 @@
 set -uo pipefail
 HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANT="$HOME_DIR/bin/ant"
-T="$(mktemp -d)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
 JOB=""
 trap '[ -z "$JOB" ] || kill "$JOB" 2>/dev/null; rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
@@ -143,7 +143,9 @@ cat > "$T/stream.sh" <<'EOS'
 trap '' PIPE
 ls "$TMPDIR" | wc -l | tr -d ' ' > "$OUT/nleft"
 i=0; while [ "$i" -lt 1000 ] && printf '%01000d\n' 0 2>/dev/null; do i=$((i + 1)); done
-echo "$i" > "$OUT/chunks"
+# Not the shell's own echo: bash 3.2 keeps what a failed printf left in its
+# buffer and would write it into this file ahead of the number.
+/bin/echo "$i" > "$OUT/chunks"
 EOS
 git config ant.stageCmd "OUT='$T' bash '$T/stream.sh'"
 TMPDIR="$T/tmp" "$ANT" status > "$T/out" 2>&1

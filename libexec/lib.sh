@@ -1,9 +1,14 @@
 # shellcheck shell=bash
 # Shared by libexec/ant-*.sh. Sourced, never executed.
 
-ANT_HOME="${ANT_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+ANT_HOME="${ANT_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}"
 
-# The repo the command runs in. Every subcommand needs one.
+# shellcheck source=./have.sh
+. "$ANT_HOME/libexec/have.sh"
+
+# The repo the command runs in. Every subcommand needs one. A git that is only
+# macOS's stub is not started: it would ask the user to install the tools.
+have git || { echo "ant: git is not installed here" >&2; exit 2; }
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   echo "ant: not inside a git repository" >&2; exit 2; }
 
@@ -234,16 +239,16 @@ security_covered() {  # <full 40-character sha> -- rc 0 covered, 1 not, 2 the le
 # the one each parent carried: a commit that narrows the keys is judged by the
 # keys it narrowed, so it cannot clear itself or the files it changed with it.
 commit_floor() {  # <sha>
-  local parents out rc=0 p po prc fo fp
+  local parents out rc=0 p po prc fo fp _f
   parents="$(git -C "$ROOT" rev-list --parents -n 1 "$1" | cut -d' ' -f2-)"
   [ "$parents" != "$(git -C "$ROOT" rev-parse "$1")" ] || parents=""
   # A merge: every path that differs from any parent (-m), so one that takes an
   # older side and drops a guard is judged; its parents' work is in the range too.
   _ff=()
   if [ "$(wc -w <<<"$parents")" -gt 1 ]; then
-    mapfile -d '' -t _ff < <(git -C "$ROOT" -c core.quotePath=false diff-tree -m --no-commit-id --name-only -r -z --no-renames "$1" | sort -zu)
+    while IFS= read -r -d '' _f; do _ff+=("$_f"); done < <(git -C "$ROOT" -c core.quotePath=false diff-tree -m --no-commit-id --name-only -r -z --no-renames "$1" | sort -zu)
   else
-    mapfile -d '' -t _ff < <(git -C "$ROOT" -c core.quotePath=false diff-tree --no-commit-id --name-only -r -z --no-renames --root "$1")
+    while IFS= read -r -d '' _f; do _ff+=("$_f"); done < <(git -C "$ROOT" -c core.quotePath=false diff-tree --no-commit-id --name-only -r -z --no-renames --root "$1")
   fi
   # shellcheck disable=SC2086  # the parents, one word each
   out="$( [ "${#_ff[@]}" -eq 0 ] || printf '%s\0' "${_ff[@]}" | tier_floor "$1" $parents)" || rc=$?
@@ -868,14 +873,27 @@ gauntlet_hash() {
 # shellcheck disable=SC2034
 NAME_ERE='^[a-z0-9][a-z0-9-]*$'
 
+# mktemp, under TMPDIR. Given no template, macOS's mktemp ignores TMPDIR and
+# uses the user's own temp directory: a caller's private TMPDIR would hold
+# nothing, and one that cannot be written to would not fail. A template the
+# caller gives is used as given; with TMPDIR unset the system chooses.
+mktemp() {
+  local a
+  for a in "$@"; do case "$a" in -*) ;; *) command mktemp "$@"; return ;; esac; done
+  if [ -n "${TMPDIR:-}" ]; then command mktemp "$@" "${TMPDIR%/}/tmp.XXXXXXXXXX"; else command mktemp "$@"; fi
+}
+
 # A command a repo or a user configured, under a time limit: timeout(1) or
 # gtimeout (GNU coreutils; both signal the command's whole process group, TERM
-# then KILL 2 s later), else unbounded -- the caller says so (have_bound).
-have_bound() { command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; }
+# then KILL 2 s later), else libexec/within.pl, which does the same through perl
+# (a stock macOS before 27 has neither timeout nor gtimeout, and has perl),
+# else unbounded -- the caller says so (have_bound).
+have_bound() { command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1 || command -v perl >/dev/null 2>&1; }
 bounded() {  # <seconds> <command...>
   local s="$1"; shift
   if command -v timeout >/dev/null 2>&1; then timeout -k 2 "$s" "$@"
   elif command -v gtimeout >/dev/null 2>&1; then gtimeout -k 2 "$s" "$@"
+  elif command -v perl >/dev/null 2>&1; then perl "$ANT_HOME/libexec/within.pl" -k 2 "$s" "$@"
   else "$@"; fi
 }
 # bounded_first <seconds> <command string>: the first 4 KB of what it prints,

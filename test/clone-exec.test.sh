@@ -8,7 +8,10 @@ set -uo pipefail
 HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANT="$HOME_DIR/bin/ant"
 KIT="$HOME_DIR/kit/scripts"
-T="$(mktemp -d)"
+T="$(cd "$(mktemp -d)" && pwd -P)"
+# A cap on memory where the system has one (ulimit -v). macOS has none: there
+# the command runs uncapped, and the check still judges its outcome and its time.
+memcap() { ulimit -v "$1" 2>/dev/null || :; }
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
@@ -250,7 +253,7 @@ printf 'sast\tpush\t.ant/anchor-link\tant-mode\tgate\ndeps-audit\tpush\t/dev/zer
 printf '{"ran_at": "2026-11-30T00:00:00Z", "blocking": 0, "delivered_at": "2026-11-30T00:00:00Z", "message_id": "m", "channel": "DP-SECRET"}\n' > "$OUT/dp.json"
 ln -s "$OUT/dp.json" .ant/work/logs/deps-periodic.json
 printf 'GC-SECRET | 2 | 0 | true\n' > "$OUT/gc"; mv .ant/gauntlet.conf "$T/gc.keep"; ln -s "$OUT/gc" .ant/gauntlet.conf
-( ulimit -v 2000000; timeout 60 "$ANT" doctor ) > "$T/an-d" 2>&1; ra=$?
+( memcap 2000000; timeout 60 "$ANT" doctor ) > "$T/an-d" 2>&1; ra=$?
 check "doctor: an anchor of /dev/zero or through a link, the deps proof and gauntlet.conf through a link -- none read" \
   '[ "$ra" -ne 124 ] && ! grep -qE "ANCHOR-SECRET|DP-SECRET|GC-SECRET" "$T/an-d" && grep -q "/dev/zero not read" "$T/an-d" && grep -q ".ant/anchor-link not read" "$T/an-d" && grep -q "deps audit proof .*deps-periodic.json not read" "$T/an-d" || { grep -n "not read\|deps\|gauntlet" "$T/an-d"; false; }'
 rm -f .ant/checks.tsv .ant/anchor-link .ant/work/logs/deps-periodic.json .ant/gauntlet.conf; mv "$T/gc.keep" .ant/gauntlet.conf

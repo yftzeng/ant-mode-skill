@@ -1,0 +1,20 @@
+# Does ant-mode work on macOS as the README says (bash 3.2, BSD tools)? Asked
+# by hand, not on every push: until it has been green once, a red here is a
+# finding about the platform, not about the commit.
+name: macos
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ci:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      # Pinned by commit: a tag can be moved (v4.3.1).
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - run: brew install shellcheck
+      # What is missing here, before anything is judged by it.
+      - run: /bin/bash bin/ant capabilities
+      # The system bash (3.2), not a newer one from brew.
+      - run: /bin/bash ci.sh

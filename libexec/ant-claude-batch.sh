@@ -26,5 +26,12 @@
 # 2 usage, or a state file that is a symlink; 3 refused by the ledger; 124 timed out.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-command -v python3 >/dev/null 2>&1 || { echo "ant claude-batch: needs python3, which is not installed here" >&2; exit 2; }
+# shellcheck source=./have.sh
+. "$HERE/have.sh"
+have python3 || { echo "ant claude-batch: needs python3, which is not installed here" >&2; exit 2; }
+# Feature capabilities (S-capabilities-006): asked before the ledger reserves
+# anything. --reset-ledger starts no call, so it needs no binary.
+case " $* " in *" --reset-ledger "*) ;; *)
+  command -v "${ANT_CLAUDE_BIN:-claude}" >/dev/null 2>&1 || { echo "ant claude-batch: needs the claude CLI, which is not installed here" >&2; exit 2; } ;;
+esac
 exec python3 -I "$HERE/ant-usage.py" batch "$@"

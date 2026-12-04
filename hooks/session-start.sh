@@ -5,6 +5,17 @@
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cat "$HERE/hooks/routing.md" 2>/dev/null
 echo "ant command: $HERE/bin/ant (run \`$HERE/bin/ant help\`)"
+# Feature capabilities (S-capabilities-005): one line when a layer the routing
+# above sends the agent to cannot work here, so it does not walk into commands
+# that refuse. Nothing when all is here. Only the checks that cost nothing.
+# shellcheck source=../libexec/have.sh
+. "$HERE/libexec/have.sh"
+gone=""
+if ! have git; then gone="scripts off (no git)"
+elif ! git rev-parse --show-toplevel >/dev/null 2>&1; then gone="scripts off (not a git repository)"; fi
+have python3 || gone="${gone:+$gone, }python off (no python3)"
+[ -n "$gone" ] && echo "ant-mode here: $gone -- a command that needs it refuses: do that step by judgment and report it as not run. \`$HERE/bin/ant capabilities\` lists what works."
+have git || exit 0
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 # S-review-setup-019: this hook also runs on compaction, and a long session can
 # carry a skill text from an older plugin through every compaction; the
