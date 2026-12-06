@@ -245,6 +245,14 @@ check "antchup: the MIT notice of the ketchup text it adapts travels beside it" 
 check "antchup: the commands it names exist" \
   '( for c in $(grep -oE "\`ant [a-z-]+" "$CU" | sed "s/^.ant //" | sort -u); do [ -f "$P/libexec/ant-$c.sh" ] || { echo "     missing: ant $c"; exit 1; }; done ) && grep -q "ant status" "$CU"'
 
+# @S-backlog-015
+# shellcheck disable=SC2034
+BL="$P/skills/backlog/SKILL.md"
+check "backlog skill: /backlog loads it, it points at references/backlog.md and copies none of it" \
+  '[ "$(sed -n 2p "$BL")" = "name: backlog" ] && sed -n "2,/^---$/p" "$BL" | grep -q "^description:.*/backlog" && grep -q "references/backlog.md" "$BL" && ! grep -qE "^## [0-9]" "$BL" && [ "$(wc -l < "$BL")" -le 40 ]'
+check "backlog skill: the commands it names exist" \
+  '( for c in $(grep -oE "\`ant [a-z-]+" "$BL" | sed "s/^.ant //" | sort -u); do [ -f "$P/libexec/ant-$c.sh" ] || { echo "     missing: ant $c"; exit 1; }; done ) && grep -q "ant backlog" "$BL"'
+
 # ---------------------------------------------------------------- one metric, many rounds
 # @S-gauntlet-016
 check "measure.md: one metric over many rounds is a logged loop with a stop rule" \

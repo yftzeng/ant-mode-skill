@@ -111,6 +111,11 @@ Feature: backlog
     Given a plan milestone in state ready
     When  ant backlog timeline runs
     Then  a row in it whose route is checks-first or owner-decision is refused naming the row and the milestone; untagged rows pass
+  @S-backlog-015
+  Scenario: the method runs as a slash command
+    Given the plugin is installed
+    When  the user types /backlog
+    Then  the backlog skill loads and has the method followed from references/backlog.md, which stays the one copy of it: the skill names the commands it uses, each an existing ant subcommand, and restates none of the method's steps
 ```
 
 ## Must NOT
@@ -139,3 +144,4 @@ Feature: backlog
 - 2026-12-01 · ~S-backlog-012 · decision: none -- review B round 15 (opus security lens), same rule, the last round: git's tag parser ends the type at a NUL (a type line under 20 bytes) and refuses a tag shorter than the id length + 24 bytes; the reader compared the whole type line (a tag git peels to a dangling commit read "OK") and followed a tag git refuses. It now does both as git does
 - 2026-12-01 · ~S-backlog-012 · decision: none -- coordinator 2026-12-01, after review B rounds 14 and 15: the same fail-open came back three times as a gap between the scan's tag reader and git's (a header window, a NUL in the type, a short tag), and copying git's lenient parser byte by byte has no end. The class is closed by shape: a cited tag is followed only when its header is the form git itself writes (git mktag, fsck --strict: object <full lower-case id>, type commit|tree|blob|tag, tag <name>, tagger, then a blank line or the tag's end), within the 1 MiB and 8-tag bounds; any other shape -- git peels some (NUL in the type, upper-case id, CR, no tagger, a header after the tagger) and refuses others -- leaves the citations unreadable, FAILED naming the tag. git writes no other shape, so a repository of git-written tags never sees it; a 200-byte name (plain git tag -a) is that form and is followed. Round 16 was one narrow check (one reviewer, a git differential), no full round
 - 2026-12-06 · +S-backlog-013 +S-backlog-014 · decision: none -- the ranking never asked whether an item can be verified; a route per row (ready needs its check, checks-first its owner) and a ready batch that holds only ready or untagged rows; optional, so a backlog that does not tag yet draws as before (P0 batch part 7)
+- 2026-12-06 · +S-backlog-015 · decision: none -- operator 2026-12-06 ("ant backlog should also run by typing / like antchup"): the method was reachable only through the routing hook's trigger words; a skill of its own makes /backlog a command, and it points at the reference instead of copying it, so the method stays one text

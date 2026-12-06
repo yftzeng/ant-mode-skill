@@ -128,6 +128,7 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 | `skills/ant-mode/references/nightly.md` | 選用的夜間模組：首次使用的提問、`.ant/nightly.conf`、通知管道與其密鑰 |
 | `skills/ant-mode/references/backlog.md` | backlog 排序：Domain / Dependence / Impact、Fastest 與 Optimal、批次切點、表格與費用欄、時間線；每個 repo 特有的寫法都是 `.ant/config` 裡的 `backlog*` 鍵（`ant backlog`） |
 | `skills/antchup/` | 進度回報 skill（`/antchup`、「排程?」）：什麼在等你、每件交辦的結果、以時間線呈現的排程、只有你能做的決定；事實來自 `ant status`。改編自 pstack 的 ketchup，MIT 授權聲明在其 `NOTICE` |
+| `skills/backlog/` | backlog 排序 skill（`/backlog`、「接下來做什麼」）：把 `references/backlog.md` 變成可直接下的指令；方法只在那一份檔裡 |
 | `kit/scripts/` | 由 `ant init` vendor 進 repo：commit.sh + hook、logged.sh、detach.sh、mutate-check.sh、mutants.sh、modelcheck.sh、ui-walk.sh、probe.sh、一個最小的 precommit.sh，以及它們的測試；_backlog_ranking.py 與 _backlog_dangling_shas.py，repo 自己的 lint 也能執行的 backlog 計數與引用檢查 |
 | `ci.sh` | 這個 plugin 必須通過的所有檢查；最後一行為 `ant-mode ci: ALL PASS` |
 

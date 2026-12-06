@@ -151,6 +151,7 @@ point).
 | `skills/ant-mode/references/nightly.md` | the optional nightly module: the first-use questions, `.ant/nightly.conf`, channels and their secrets |
 | `skills/ant-mode/references/backlog.md` | ranking the backlog: Domain / Dependence / Impact, Fastest and Optimal, batch cuts, the table and its cost column, the timeline; every repo-specific word a `backlog*` key in `.ant/config` (`ant backlog`) |
 | `skills/antchup/` | the catch-up skill (`/antchup`, "done?"): what waits on you, what came of each request, the schedule as a timeline, the calls only you can make; its facts from `ant status`. Adapted from pstack's ketchup, MIT notice in its `NOTICE` |
+| `skills/backlog/` | the backlog skill (`/backlog`, "what next"): runs `references/backlog.md` as a command; the method stays in that one file |
 | `kit/scripts/` | vendored into a repo by `ant init`: commit.sh + hook, logged.sh, detach.sh, mutate-check.sh, mutants.sh, modelcheck.sh, ui-walk.sh, probe.sh, a minimal precommit.sh, and their tests; _backlog_ranking.py and _backlog_dangling_shas.py, the backlog counter and citation check a repo's own lint can run |
 | `ci.sh` | every check this plugin must pass; last line `ant-mode ci: ALL PASS` |
 

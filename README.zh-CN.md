@@ -128,6 +128,7 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 | `skills/ant-mode/references/nightly.md` | 可选的夜间模块：首次使用的提问、`.ant/nightly.conf`、通知渠道及其密钥 |
 | `skills/ant-mode/references/backlog.md` | backlog 排序：Domain / Dependence / Impact、Fastest 与 Optimal、批次切点、表格与费用栏、时间线；每个仓库特有的写法都是 `.ant/config` 里的 `backlog*` 键（`ant backlog`） |
 | `skills/antchup/` | 进度汇报 skill（`/antchup`、「排程?」）：什么在等你、每件交办的结果、以时间线呈现的排程、只有你能做的决定；事实来自 `ant status`。改编自 pstack 的 ketchup，MIT 授权声明在其 `NOTICE` |
+| `skills/backlog/` | backlog 排序 skill（`/backlog`、「接下来做什么」）：把 `references/backlog.md` 变成可直接下的指令；方法只在那一份文件里 |
 | `kit/scripts/` | 由 `ant init` vendor 进仓库：commit.sh + hook、logged.sh、detach.sh、mutate-check.sh、mutants.sh、modelcheck.sh、ui-walk.sh、probe.sh、一个最小的 precommit.sh，以及它们的测试；_backlog_ranking.py 与 _backlog_dangling_shas.py，仓库自己的 lint 也能运行的 backlog 计数与引用检查 |
 | `ci.sh` | 这个 plugin 必须通过的所有检查；最后一行为 `ant-mode ci: ALL PASS` |
 
