@@ -43,7 +43,7 @@ gitq add -A; gitq commit -q --no-verify -m init
 
 review() {  # <rounds> [header lines...]; $TOK per round, $NOUSE=1 for no usage lines, $UNVER
   local n="$1" i; shift
-  { echo "- author: opus"; echo "- reviewer: sonnet"
+  { echo "- author: opus"; echo "- load: a few runs a day (README)"; echo "- reviewer: sonnet"
     echo "- security: unavailable security-audit not installed here"
     echo "- security: security-review -- classes: authz, money"
     echo "- security by: opus (fresh context)"

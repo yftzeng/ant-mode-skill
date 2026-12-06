@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# Part of the ant-mode kit -- runs the ant-mode this repository pins.
+#
+#   scripts/ant <subcommand> ...    run the pinned ant
+#   scripts/ant --which             print the ant, where it came from and its version
+#   scripts/ant --tree-hash <dir>   print the hash ant_mode_tree= pins (the set hashed on stderr)
+#
+# .ant/config's ant_mode_version= must equal the tree's VERSION and
+# ant_mode_tree= the hash of its payload (ANT_PAYLOAD below), so the ant that
+# decides evidence changes only through a commit here that moves the pin.
+# Candidates, first pinned one wins: $ANT_HOME (the ant run that called this
+# one), the installed plugin ant-mode@ant-mode, ~/ant-mode-skill (a clone).
+# $ANT_MODE_HOME overrides the search and may differ from the pin (said on
+# stderr). Exit 127: no ant-mode found. Exit 126: found, none pinned, or no pin
+# in .ant/config. Never a silent pass. Spec: specs/features/pin.md (ant-mode).
+set -uo pipefail
+# Only absolute PATH entries while a candidate tree is checked (commands run
+# inside it, S-pin-005); the pinned ant gets the caller's PATH back.
+CALLER_PATH="$PATH"
+PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep '^/' | paste -sd: -)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# What ant loads at run time; nothing else is hashed (S-pin-004).
+ANT_PAYLOAD="bin libexec kit skills hooks agents plugins .claude-plugin VERSION"
+
+# The members of ANT_PAYLOAD that exist in <dir>, one per line.
+payload_in() {  # <dir>
+  local p
+  for p in $ANT_PAYLOAD; do { [ -e "$1/$p" ] || [ -L "$1/$p" ]; } && printf '%s\n' "$p"; done
+  return 0
+}
+
+# Why <dir>'s payload cannot be hashed (S-pin-005); empty when it can: a
+# directory find cannot read; anything but a file or directory (a link is
+# hashed as its target's name, git skips a FIFO); a .git (git skips it); a
+# .gitattributes (it rewrites what git hashes); a sourceless .pyc (Python
+# imports it); anything under __pycache__ but a .pyc file.
+unhashable() {  # <dir>
+  local p m=()
+  p="$(cd "$1" 2>/dev/null && LC_ALL=C find . -maxdepth 1 -iname .gitattributes -print)"
+  if [ -n "$p" ]; then echo "it holds ${p#./} at its root, which changes what git hashes"; return; fi
+  while IFS= read -r p; do m+=("$p"); done < <(payload_in "$1")
+  [ "${#m[@]}" -gt 0 ] || { echo "it has none of the payload ($ANT_PAYLOAD)"; return; }
+  if ! p="$(cd "$1" 2>&1 && LC_ALL=C find "${m[@]}" \( \( ! -type f ! -type d \) -o -iname .git -o -iname .gitattributes \
+        -o \( -name '*.pyc' ! -path '*/__pycache__/*' \) -o \( -path '*/__pycache__/*' ! -type d ! -name '*.pyc' \) \) -print 2>&1)"; then
+    echo "not all of it can be read (${p%%$'\n'*}), so the pin does not cover it"; return
+  fi
+  p="${p%%$'\n'*}"
+  [ -n "$p" ] || return 0
+  case "$p" in
+    *.pyc) echo "it holds $p, Python bytecode outside __pycache__ that the pin does not cover" ;;
+    *) echo "it holds $p, which the pin does not cover (only files and directories, no .git, .gitattributes or non-bytecode under __pycache__)" ;;
+  esac
+}
+
+# The git tree id of <dir>'s payload, built in a scratch repository so nothing
+# of the directory's own git state counts. Empty when git is missing or says
+# anything while adding (it skips an unreadable file with only a warning).
+tree_hash() {  # <dir>
+  local g h="" e m=()
+  command -v git >/dev/null 2>&1 || return 0
+  while IFS= read -r e; do m+=("$e"); done < <(payload_in "$1")
+  [ "${#m[@]}" -gt 0 ] || return 0
+  g="$(mktemp -d 2>/dev/null)" && [ -d "$g" ] || return 0
+  # The same bytes hash the same everywhere: no config or attributes of the
+  # caller's, the host's or the tree's reach git (S-pin-004).
+  sgit() {
+    env -i PATH="$PATH" LC_ALL=C HOME="$g" XDG_CONFIG_HOME="$g/none" GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 \
+      GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904 \
+      GIT_DIR="$g" GIT_WORK_TREE=. GIT_INDEX_FILE="$g/scratch-index" \
+      git -c core.autocrlf=false -c core.safecrlf=false -c core.excludesFile=/dev/null \
+        -c core.attributesFile=/dev/null -c core.fileMode=true -c core.symlinks=true -c core.ignorecase=false "$@"
+  }
+  if env -i PATH="$PATH" LC_ALL=C HOME="$g" GIT_CONFIG_NOSYSTEM=1 git init -q --bare "$g" >/dev/null 2>&1 \
+     && e="$(cd "$1" && sgit add -A --force -- "${m[@]}" ':(exclude,glob)**/__pycache__/**' ':(exclude,glob)**/*.pyc' 2>&1 >/dev/null)" \
+     && [ -z "$e" ]; then
+    h="$(cd "$1" && sgit write-tree 2>/dev/null)" || h=""
+  fi
+  rm -rf -- "$g"
+  printf '%s' "$h"
+}
+
+if [ "${1:-}" = "--tree-hash" ]; then
+  [ -d "${2:-}" ] || { echo "usage: scripts/ant --tree-hash <ant-mode dir>" >&2; exit 2; }
+  why="$(unhashable "$2")"; [ -z "$why" ] || { echo "scripts/ant: cannot hash $2: $why" >&2; exit 126; }
+  h="$(tree_hash "$2")"; [ -n "$h" ] || { echo "scripts/ant: cannot hash $2 (git missing, or not all of it can be read)" >&2; exit 126; }
+  echo "scripts/ant: hashed $ANT_PAYLOAD" >&2
+  echo "$h"; exit 0
+fi
+
+is_ant_mode() { [ -n "$1" ] && [ -f "$1/bin/ant" ] && [ -f "$1/libexec/lib.sh" ] && [ -f "$1/.claude-plugin/plugin.json" ]; }
+
+# installPath of ant-mode@ant-mode, user scope first, else the entry for this
+# repo; empty when the file is missing or unreadable (never a crash).
+installed_home() {
+  local f
+  f="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
+  [ -f "$f" ] || return 0
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -I - "$f" "$ROOT" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    entries = json.load(open(sys.argv[1]))["plugins"]["ant-mode@ant-mode"]
+except Exception:
+    sys.exit(0)
+pick = [e for e in entries if e.get("scope") == "user"] + \
+       [e for e in entries if e.get("projectPath") == sys.argv[2]]
+for e in pick:
+    if isinstance(e.get("installPath"), str):
+        print(e["installPath"])
+        break
+PY
+  elif command -v jq >/dev/null 2>&1; then
+    jq -r --arg r "$ROOT" '.plugins["ant-mode@ant-mode"] // [] |
+      (map(select(.scope == "user")) + map(select(.projectPath == $r))) | .[0].installPath // empty' \
+      "$f" 2>/dev/null || true
+  fi
+}
+
+want="$(sed -n 's/^ant_mode_version=//p' "$ROOT/.ant/config" 2>/dev/null | head -1)"
+want_tree="$(sed -n 's/^ant_mode_tree=//p' "$ROOT/.ant/config" 2>/dev/null | head -1)"
+if [ -z "$want" ] || [ -z "$want_tree" ]; then
+  echo "scripts/ant: .ant/config needs ant_mode_version= and ant_mode_tree= (scripts/ant --tree-hash <ant-mode dir>) -- this launcher runs only a pinned ant-mode" >&2
+  exit 126
+fi
+
+# Why <dir> is not the pinned ant-mode; empty when it is. Python bytecode is not
+# in the hash, so it must never run: below, the ant reads no cache.
+mismatch() {  # <dir>
+  local v t why
+  if [ ! -f "$1/VERSION" ] || [ -L "$1/VERSION" ]; then echo "its VERSION is not a regular file"; return; fi
+  v="$(head -1 "$1/VERSION" 2>/dev/null | tr -d '[:space:]')"
+  if [ "$v" != "$want" ]; then echo "ant-mode ${v:-?}, this repo pins $want"; return; fi
+  why="$(unhashable "$1")"; [ -z "$why" ] || { echo "$why"; return; }
+  t="$(tree_hash "$1")"
+  [ "$t" = "$want_tree" ] || echo "its payload ($ANT_PAYLOAD) hashes ${t:-<cannot be computed>}, this repo pins $want_tree"
+}
+
+home="" from="" refused=""
+if [ -n "${ANT_MODE_HOME:-}" ]; then
+  if ! is_ant_mode "$ANT_MODE_HOME"; then
+    echo "scripts/ant: ANT_MODE_HOME=$ANT_MODE_HOME is not an ant-mode tree -- point it at an ant-mode checkout, or unset it" >&2
+    exit 127
+  fi
+  why="$(mismatch "$ANT_MODE_HOME")"
+  [ -z "$why" ] || echo "scripts/ant: ANT_MODE_HOME runs ant-mode other than this repo pins ($why)" >&2
+  home="$ANT_MODE_HOME" from="ANT_MODE_HOME"
+else
+  ih="$(installed_home)"
+  for cand in "${ANT_HOME:-}|the calling ant run" "$ih|installed plugin" "$HOME/ant-mode-skill|clone"; do
+    d="${cand%|*}" label="${cand##*|}"
+    [ -n "$d" ] || continue
+    d="$(CDPATH='' cd -P -- "$d" 2>/dev/null && pwd -P)" || continue
+    is_ant_mode "$d" || continue
+    why="$(mismatch "$d")"
+    if [ -z "$why" ]; then home="$d" from="$label"; break; fi
+    refused="$refused  $d ($label): $why"$'\n'
+  done
+fi
+
+if [ -z "$home" ] && [ -n "$refused" ]; then
+  { echo "scripts/ant: no ant-mode on this host is the one this repo pins (.ant/config ant_mode_version= / ant_mode_tree=):"
+    printf '%s' "$refused"
+    echo "  install the pinned ant-mode, or move the pin (scripts/ant --tree-hash <dir>) in a reviewed commit"; } >&2
+  exit 126
+fi
+if [ -z "$home" ]; then
+  cat >&2 <<'EOF'
+scripts/ant: ant-mode is not installed on this host, so this ant command cannot run.
+  The rest of the vendored kit (scripts/commit.sh, ...) works without it.
+  Install it once per host from its own repository:
+    git clone https://github.com/yftzeng/ant-mode-skill.git ~/ant-mode-skill
+  and, in Claude Code: /plugin marketplace add ~/ant-mode-skill, then /plugin install ant-mode@ant-mode.
+  Or set ANT_MODE_HOME=<an ant-mode checkout>.
+EOF
+  exit 127
+fi
+
+if [ "${1:-}" = "--which" ]; then
+  echo "$home/bin/ant ($from, ant-mode $(head -1 "$home/VERSION" 2>/dev/null | tr -d '[:space:]'))"
+  exit 0
+fi
+# No Python cache is read or written (a prefix under /dev/null can never exist;
+# python3 -I ignores it, see pin.md's limits), and the caller's Python, bash and
+# Perl start-up hooks named here are dropped; exported shell functions are not.
+# exec: the pid, signals and exit status are the ant's.
+unset PYTHONPATH PYTHONHOME PYTHONUSERBASE PYTHONSTARTUP PYTHONWARNINGS PYTHONINSPECT PYTHONPLATLIBDIR PYTHONBREAKPOINT \
+  PYTHONOPTIMIZE PYTHONCASEOK PYTHONEXECUTABLE BASH_ENV ENV PERL5OPT PERL5LIB
+PATH="$CALLER_PATH" PYTHONPYCACHEPREFIX=/dev/null/ant PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 exec bash "$home/bin/ant" "$@"

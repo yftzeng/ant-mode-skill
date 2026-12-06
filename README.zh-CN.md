@@ -92,6 +92,18 @@ claude --plugin-dir ./ant-mode-skill
 <plugin>/bin/ant doctor    # check the copy, the hook and this machine
 ```
 
+**锁定仓库运行的 ant**（可选）。`ant init` 也会 vendor `scripts/ant`：只有当
+ant-mode 正是 `.ant/config` 锁定的那一份才运行它——`ant_mode_version=` 须等于它的
+`VERSION`，`ant_mode_tree=` 须等于其 payload（ant 加载的文件：`bin/`、`libexec/`、
+`kit/`、`skills/`、`hooks/`、`agents/`、`plugins/`、`.claude-plugin/`、`VERSION`）的哈希，
+所以只改文档的 ant-mode commit 不会移动任何锁定。依次查找 `$ANT_HOME`、已安装的 plugin、
+`~/ant-mode-skill`；找不到 exit 127，找到但都不是锁定的那份 exit 126（payload 内新增、修改、
+无法读取的文件，或其中的链接、FIFO、`.git`、`.gitattributes`、散落的 `.pyc`，以及根目录的 `.gitattributes` 都算），从不静默放行。用
+`scripts/ant --tree-hash <ant-mode 目录>` 取得锁定值（stderr 会列出哈希的集合），
+gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓库改用 vendor 的这份
+（`ant init` 不覆盖它没写过的文件并指名它；在你删掉它并重跑 `ant init` 之前，`ant doctor`
+报告为 drift），并更新 `ant_mode_tree=` 一次：旧的整棵树哈希与 payload 哈希不同。
+
 你自己的 `CLAUDE.md` 仍然优先：语言、项目事实和团队约定都放在那里（可以从
 `skills/ant-mode/templates/CLAUDE.project.md` 开始）。
 
@@ -121,6 +133,15 @@ claude --plugin-dir ./ant-mode-skill
 
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
+
+## 0.13.0 的变更
+
+- **每个钉选的 repo 都要重新钉选一次。** `ant init` 会 vendor 钉选启动器 `scripts/ant`，`ant doctor` 像检查 kit 其他文件一样检查它。它只哈希 ant 加载的 payload（`bin/`、`libexec/`、`kit/`、`skills/`、`hooks/`、`agents/`、`plugins/`、`.claude-plugin/`、`VERSION`）并列出这个集合，所以之后只改文档的 commit 不会移动钉选；这一版改了哈希的集合，请执行 `scripts/ant --tree-hash <ant-mode 目录>`，更新 `ant_mode_version=` 与 `ant_mode_tree=`。手写的启动器改用 vendor 的那份。
+- **Tier 3-4 的审查文件要写更多。** review.md 缺 `- load: <假设的负载> (<来源>)` 这一行，或 Act on / Consider 的条目缺四个部分（`does:`、`goes wrong:`、`fix:`、`if skipped:`），`ant evidence` 就失败；旧文件也一样，信息会指出要补哪一行或哪一部分。发现跨组只编一次号，审查者会读每个改了签名之处的调用方。
+- Surgical 有了复用阶梯：取第一个站得住的阶（不需要、这里已有、标准库、已安装的依赖、一行、最少的代码），但绝不砍掉验证、防数据丢失、安全或无障碍。任务回复的最后一行是“没做 / 没查 / 风险”，或“none”。
+- 失败账本：`ant record new failure` 在 `failures=`（默认 `docs/failures.md`）写入一条 `I-<n>`（任务、prompt、检查、观察到的输出、值得重跑的条件），只能追加；`ant record rerun` 追加一条带日期的结果，从不自己执行检查。
+- Backlog 路线：rows.json 的条目可带 `route`（ready 附 `check`、checks-first 附 `owner`、owner decision）；表格多一列 Route，时间线拒绝含 checks-first 或 owner decision 条目的 ready 里程碑。
+- `ant metrics revert-rate`：两个相邻时间窗内，被 revert 的范围内原始 commit 占范围内原始 commit 的比例，以百分点表示变化，分母为零时写“unavailable”而不是 0；范围来自 `--scope` 或 `metrics_scope=`。
 
 ## 0.12.1 的变更
 

@@ -29,6 +29,6 @@ this team know. Where the two disagree, this file wins.
 
 ## Where the project's records live
 
-- Glossary / lessons / decisions / backlog: <paths, also set in .ant/config>
+- Glossary / lessons / decisions / backlog / failure ledger: <paths, also set in .ant/config>
 - Design system and UI states spec: <path, or "none">
 - Feature specs: <path>

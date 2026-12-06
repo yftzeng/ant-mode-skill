@@ -109,6 +109,23 @@ put `routing=always` in `~/.claude/ant-mode/config`. Inside the repo you want to
 <plugin>/bin/ant doctor    # check the copy, the hook and this machine
 ```
 
+**Pinning the ant a repository runs** (optional). `ant init` also vendors
+`scripts/ant`, a launcher that runs ant-mode only when it is the one
+`.ant/config` pins: `ant_mode_version=` must equal its `VERSION` and
+`ant_mode_tree=` the hash of its payload, the files ant loads (`bin/`,
+`libexec/`, `kit/`, `skills/`, `hooks/`, `agents/`, `plugins/`,
+`.claude-plugin/`, `VERSION`), so a docs-only commit to ant-mode moves no pin.
+It tries `$ANT_HOME`, the installed plugin, then `~/ant-mode-skill`; it exits
+127 when none is found and 126 when none is the pinned one, an added, edited or
+unreadable payload file, a link, a FIFO, a `.git`, a `.gitattributes` or a stray `.pyc` in it, or a `.gitattributes` at its root, included, and never
+passes silently. Pin with
+`scripts/ant --tree-hash <ant-mode dir>` (it names the set it hashed on
+stderr) and call `scripts/ant <cmd>` from your gate and docs. A repository that
+wrote its own launcher replaces it with the vendored one (`ant init` leaves a
+file it did not write and names it; `ant doctor` reports it as drift until you
+delete it and rerun `ant init`) and moves `ant_mode_tree=` once: the old
+whole-tree hash and the payload hash differ.
+
 Your own `CLAUDE.md` keeps precedence: put language, project facts and team
 conventions there (`skills/ant-mode/templates/CLAUDE.project.md` is a starting
 point).
@@ -140,6 +157,15 @@ point).
 The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
+
+## Changes in 0.13.0
+
+- **Every pinned repository re-pins once.** `ant init` vendors the pin launcher, `scripts/ant`, and `ant doctor` checks it like the rest of the kit. It hashes only the payload ant loads (`bin/`, `libexec/`, `kit/`, `skills/`, `hooks/`, `agents/`, `plugins/`, `.claude-plugin/`, `VERSION`) and names that set, so from now on a docs-only commit moves no pin; the hashed set changed with this release, so run `scripts/ant --tree-hash <ant-mode dir>` and update `ant_mode_version=` and `ant_mode_tree=`. A hand-written launcher is replaced by the vendored one.
+- **Tier 3-4 review files need more.** `ant evidence` fails a review.md without a `- load: <assumed load> (<source>)` line, and an Act on or Consider item without its four parts (`does:`, `goes wrong:`, `fix:`, `if skipped:`); older files fail too, naming the line or part to add. Findings are numbered once across groups, and the reviewer reads the callers of every changed signature.
+- Surgical has a reuse ladder: the first rung that holds (not needed, already here, standard library, an installed dependency, one line, the minimum), never cutting validation, data-loss handling, security or accessibility. A task reply ends with "not done / not checked / risk", or "none".
+- A failure ledger: `ant record new failure` writes an `I-<n>` entry (task, prompt, check, observed output, rerun condition) to `failures=` (default `docs/failures.md`), append-only; `ant record rerun` appends a dated outcome and never runs the check.
+- Backlog routes: a rows.json item may carry `route` (ready with its `check`, checks-first with its `owner`, owner decision); the table shows a Route column and the timeline refuses a ready milestone that holds a checks-first or owner-decision item.
+- `ant metrics revert-rate`: reverted in-scope originals over in-scope originals in two adjacent windows, the change in percentage points, "unavailable" instead of 0; scope from `--scope` or `metrics_scope=`.
 
 ## Changes in 0.12.1
 

@@ -92,6 +92,18 @@ repo 以 `.ant/config` 選擇加入，`ant init` 會寫好它。那裡的 sessio
 <plugin>/bin/ant doctor    # check the copy, the hook and this machine
 ```
 
+**釘選 repo 執行的 ant**（選用）。`ant init` 也會 vendor `scripts/ant`：只有當
+ant-mode 正是 `.ant/config` 釘選的那一份才執行它——`ant_mode_version=` 須等於它的
+`VERSION`，`ant_mode_tree=` 須等於其 payload（ant 載入的檔案：`bin/`、`libexec/`、
+`kit/`、`skills/`、`hooks/`、`agents/`、`plugins/`、`.claude-plugin/`、`VERSION`）的雜湊，
+所以只改文件的 ant-mode commit 不會移動任何釘選。依序找 `$ANT_HOME`、已安裝的 plugin、
+`~/ant-mode-skill`；找不到 exit 127，找到但都不是釘選的那份 exit 126（payload 內新增、修改、
+無法讀取的檔案，或其中的連結、FIFO、`.git`、`.gitattributes`、散落的 `.pyc`，以及根目錄的 `.gitattributes` 都算），從不靜默放行。用
+`scripts/ant --tree-hash <ant-mode 目錄>` 取得釘選值（stderr 會列出雜湊的集合），
+gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo 改用 vendor 的這份
+（`ant init` 不覆寫它沒寫過的檔案並指名它；在你刪掉它並重跑 `ant init` 之前，`ant doctor`
+回報為 drift），並更新 `ant_mode_tree=` 一次：舊的整棵樹雜湊與 payload 雜湊不同。
+
 你自己的 `CLAUDE.md` 仍然優先：語言、專案事實與團隊慣例都放在那裡（可以從
 `skills/ant-mode/templates/CLAUDE.project.md` 開始）。
 
@@ -121,6 +133,15 @@ repo 以 `.ant/config` 選擇加入，`ant init` 會寫好它。那裡的 sessio
 
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
+
+## 0.13.0 的變更
+
+- **每個釘選的 repo 都要重新釘選一次。** `ant init` 會 vendor 釘選啟動器 `scripts/ant`，`ant doctor` 像檢查 kit 其他檔案一樣檢查它。它只雜湊 ant 載入的 payload（`bin/`、`libexec/`、`kit/`、`skills/`、`hooks/`、`agents/`、`plugins/`、`.claude-plugin/`、`VERSION`）並列出這個集合，所以之後只改文件的 commit 不會移動釘選；這一版改了雜湊的集合，請執行 `scripts/ant --tree-hash <ant-mode 目錄>`，更新 `ant_mode_version=` 與 `ant_mode_tree=`。手寫的啟動器改用 vendor 的那份。
+- **Tier 3-4 的審查檔要寫更多。** review.md 缺 `- load: <假設的負載> (<來源>)` 這一行，或 Act on / Consider 的項目缺四個部分（`does:`、`goes wrong:`、`fix:`、`if skipped:`），`ant evidence` 就失敗；舊檔也一樣，訊息會指出要補哪一行或哪一部分。發現跨組只編一次號，審查者會讀每個改了簽章之處的呼叫端。
+- Surgical 有了重用階梯：取第一個站得住的階（不需要、這裡已有、標準函式庫、已安裝的相依、一行、最少的程式碼），但絕不砍掉驗證、防資料遺失、安全或無障礙。任務回覆的最後一行是「沒做 / 沒查 / 風險」，或「none」。
+- 失敗帳本：`ant record new failure` 在 `failures=`（預設 `docs/failures.md`）寫入一筆 `I-<n>`（任務、prompt、檢查、觀察到的輸出、值得重跑的條件），只能追加；`ant record rerun` 追加一筆有日期的結果，從不自己執行檢查。
+- Backlog 路線：rows.json 的項目可帶 `route`（ready 附 `check`、checks-first 附 `owner`、owner decision）；表格多一欄 Route，時間線拒絕含 checks-first 或 owner decision 項目的 ready 里程碑。
+- `ant metrics revert-rate`：兩個相鄰時間窗內，被 revert 的範圍內原始 commit 佔範圍內原始 commit 的比例，以百分點表示變化，分母為零時寫「unavailable」而不是 0；範圍來自 `--scope` 或 `metrics_scope=`。
 
 ## 0.12.1 的變更
 

@@ -96,7 +96,7 @@ Feature: the commit carries the change
 
 ## Must NOT
 - @N-commit-001 commit.sh without --change behaves exactly as before in a repo whose .ant/config (working or HEAD's) sets no tier floor key
-- @N-commit-002 the vendored kit reads files only; it calls nothing from the plugin
+- @N-commit-002 the vendored kit reads files only; it calls nothing from the plugin, except scripts/ant, whose one job is to run the pinned plugin (S-pin-001)
 - @N-commit-003 the caller's environment does not change what the gate checks: the gate runs in the allow-listed environment of S-evidence-015 (--gate, named on the command line, is the one deliberate override; an exported COMMIT_GATE is refused (S-commit-010); an uncommitted gate key is refused (S-commit-011); exported functions, BASH_ENV and git's location variables do not reach commit.sh itself (S-commit-012); PATH and HOME are kept, so the tools on PATH and the caller's own git config are trusted; the gate runs the working tree, so an uncommitted edit to the gate's own files is still unseen -- backlog P4)
 
 ## Revisions
@@ -136,3 +136,4 @@ Feature: the commit carries the change
 - 2026-11-30 · +S-commit-013 · decision: none -- a change landed from a worktree into the mainline carried the Spec-scenarios and Decision trailers of changes that landed between its start and its rebase (seen twice in a consuming repo, 2026-11-29); the EVIDENCE's base is read back rather than a second derivation, because at land time HEAD is the mainline and a merge-base there would say nothing
 - 2026-12-01 · ~S-commit-013 · decision: none -- review A round 1 (sonnet): the scenario had been inserted inside S-commit-012, taking its last clause; the base line's trust is now stated (an EVIDENCE edited by hand can name a later base, as it can claim a PASS)
 - 2026-12-01 · ~S-commit-002 · review C+D round 2 (sonnet, opus security lens) · decision: none -- SCD2-H1 (a recorded base reached git as an option and --output= wrote a file; the script runs the repository's gate= anyway, fixed as defence in depth)
+- 2026-12-06 · ~N-commit-002 · decision: none -- the kit now ships scripts/ant, the pin launcher, which runs the plugin by design; every other kit script still calls nothing from it

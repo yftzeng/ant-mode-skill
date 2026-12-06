@@ -2,7 +2,17 @@
 
 Not done yet. An entry is a shape seen once, not a fact: check it is still true before working on it, and delete it in the change that lands it. Ranked with `ant backlog` (`skills/ant-mode/references/backlog.md`); this file uses the generic layout, so no `backlog*` key is set.
 
-Open items: 57 -- `P0` 0 / `P1` 0 / `P2` 10 / `P3` 47 / `P4` 0
+Open items: 64 -- `P0` 0 / `P1` 0 / `P2` 11 / `P3` 53 / `P4` 0
+
+## Measuring ant-mode itself, and the 0.13.0 leftovers
+
+- `P2` **measure ant-mode's own rules** -- no rule in SKILL.md has been shown to change outcomes ("Prove it" applied to ant-mode itself). Copy ponytail's method: headless sessions per task in a temp dir outside any repo, CLAUDE.md and memory off, only the plugin under test, the transcript checked to prove what was injected; tasks with hidden checks and injected bugs (does the agent's own test catch them); arms with and without the skill, alternating task by task; per task the median of k runs divided by baseline, geometric mean over tasks with a bootstrap 95% interval and a sign test; a rule change ships only if it beats the current version in a paired run. Cost first: measure one session's tokens, state tokens per call x calls before the run (`ant claude-batch`). ponytail's run was 585 sessions at about US$0.14-0.20 each (quoted, not re-measured); ours will be heavier per session. Sources: DietrichGebert/ponytail (MIT; `benchmarks/results/2026-10-07-agentic.md`, `benchmarks/agentic/`); record the commit in `UPSTREAM.tsv` when it lands.
+- `P3` **ant review plan does not name the finding format** -- the load line and the four parts reach the reviewer only through `references/review.md` and the `ant evidence` failure; the plan's prompt could state them.
+- `P3` **the pin's payload list is kept by hand** -- a new top-level directory ant loads must be added to `ANT_PAYLOAD` in `kit/scripts/ant` by hand, or a change in it moves no pin; a test could fail on any top-level directory that is neither payload nor on a named non-payload list.
+- `P3` **the pin launcher passes exported bash functions** -- `scripts/ant` cleans the environment for git but execs the pinned ant with the caller's exported functions; and a file can change between the hash and the exec (TOCTOU).
+- `P3` **hooks bypass the pin** -- the hooks Claude Code runs come from the installed plugin, not through `scripts/ant`, so they run whatever version is installed.
+- `P3` **the pin on case-insensitive file systems and old git** -- the letter-case and `GIT_ATTR_SOURCE` refusals were only simulated for macOS's default file system and git before 2.40.
+- `P3` **a subject-only Revert counts as an original** -- `ant metrics revert-rate` counts a revert only by its "This reverts commit" trailer, so a squashed or hand-written "Revert ..." commit without it is an original.
 
 ## Evidence: the base and the tier floor
 

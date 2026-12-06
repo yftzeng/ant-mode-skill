@@ -141,6 +141,11 @@ Feature: review setup
     Then  references/review.md says a finding blocks only as a user-hit bug, a failed gate or a wrong shipped doc shown by a run (or, for a race or a design, a file:line trace), else Consider; Dismissed carries a disproof and trust-boundary findings are never dismissed by the author alone; Dropped lists what was dropped and why
     And   it has the failure model's certainty ladder (said, read, traced, tested, reproduced) and a failure-model.md example
     And   the reviewer prompt asks for the command run or the trace as evidence, and checks comments: a constraint comment that could be a test or lint, a changed line under a load-bearing comment that makes it false, narration and dead code as LOW
+  @S-review-setup-022
+  Scenario: the review reference asks for the assumed load, four parts per finding, one numbering, the callers, and the existing path
+    Then  references/review.md says the reviewer states the load it assumed (from the README or the deploy config) before judging scale, that each finding has four parts (what the code does, what goes wrong with a concrete case, the smallest fix, what happens if skipped), that findings are numbered once across the severity groups so the user can say "fix 2 and 5", and that the review reads the callers of every changed signature, not only the diff
+    And   the reviewer prompt asks for the load line, the four parts, the callers of every changed signature, and a reuse lens: "reuse: name the existing path" the new code duplicates
+    And   the review.md example carries "- load:" and one finding with the four labels
 ```
 
 ## Must NOT
@@ -175,3 +180,4 @@ Feature: review setup
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
 - 2026-11-28 · +S-review-setup-021 · decision: none -- operator (2026-11-27, QA uplift from pstack): the review standard follows pstack's current interrogate (only findings a run proves survive, a Dropped list) and blast-radius (the one safety fact); comments are kept but checked, not pstack's no-comments
 - 2026-12-01 · ~S-review-setup-016 · decision: none -- coordinator 2026-12-01: a repo may set a budget that grows with the change (review_budget_tier<N>_base=), and a set budget is checked before each round by plan --change (feature review-budget); none stays the default
+- 2026-12-06 · +S-review-setup-022 · decision: none -- backlog P0 parts 2 and 3 (ponytail-review, MIT): the reviewer states the load it assumed, every finding has four parts and one numbering across groups, the callers of a changed signature are read, and a reuse lens names the existing path the change duplicates

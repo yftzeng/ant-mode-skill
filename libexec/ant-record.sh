@@ -11,6 +11,11 @@
 #                                   glossary rows under their character cap, and
 #                                   index, loaded file and archive in step, and
 #                                   every lesson names its check (Enforced by:)
+# ant record new failure <title>    append "## I-<next> <title>" and its five
+#                                   empty fields to the failure ledger
+# ant record rerun I-<n> --by "<approval>" --outcome still-failing|evolved|now-possible
+#                    --note "<what ran, what it showed>" [--check "<new check>"]
+#                                   append a dated outcome to an entry; runs nothing
 # ant record grandfather            list the lessons written before that rule
 #                                   (lessons_unenforced=); the list only shrinks
 #
@@ -30,6 +35,12 @@
 # the highest ever seen -- in the files now AND in the lessons file's history,
 # so an id whose text was removed stays taken. Reused ids shadow each other in
 # every lookup by id.
+#
+# The failure ledger (failures=, default docs/failures.md; failures_max_kb=,
+# default 64) keeps what could not be done: per entry the task, the prompt
+# and context, the exact check, its observed output and the condition for a
+# rerun. It is append-only against HEAD: lint fails an entry that no longer
+# starts with every line HEAD's copy has, or that is gone (S-failures-004).
 #
 # Paths and caps come from .ant/config: lessons, decisions, glossary (space
 # separated paths or globs), lessons_max_kb, glossary_row_max, and
@@ -51,6 +62,10 @@ labels="$(conf lessons_labels)"; labels="${labels:-here archived}"
 loaded="$(conf lessons_loaded)"; loaded="${loaded:-full}"
 here_l="${labels%% *}"; arch_l="${labels##* }"
 unenf="$(conf lessons_unenforced)"; unenf="${unenf:-.ant/lessons-unenforced}"
+failures="$(conf failures)"; failures="${failures:-docs/failures.md}"
+fmax_kb="$(conf failures_max_kb)"; fmax_kb="${fmax_kb:-64}"
+FIELDS=("Task" "Prompt and context" "Check" "Observed" "Rerun when")
+OUTCOME_ERE='^- Rerun [0-9]{4}-[0-9]{2}-[0-9]{2} [(]approved: .*[^ ].*[)]: (still-failing|evolved|now-possible) -- .*[^ ]'
 
 # Highest number ever used with <prefix> in the record itself: the lessons
 # file (its index lists archived ids too) or the decisions directory's file
@@ -238,6 +253,33 @@ enforce_problem() {  # <lesson file>
   done
   echo "\"Enforced by:\" names no file that exists ($(printf '%s' "$v" | cut -c1-80))"
 }
+# ---------------------------------------------------------------- failure ledger
+# One file per entry in <dir>, named by id, without trailing blank lines.
+split_failures() {  # <file> <dir>
+  mkdir -p "$2"
+  [ -f "$1" ] || return 0
+  awk -v d="$2" '
+    function flush(  i) {
+      if (id != "") { while (n > 0 && l[n] ~ /^[ \t]*$/) n--
+        printf "" > (d "/" id); for (i = 1; i <= n; i++) print l[i] > (d "/" id); close(d "/" id) }
+      n = 0 }
+    /^## I-[0-9]+/ { flush(); match($2, /^I-[0-9]+/); id = substr($2, 1, RLENGTH) }
+    id != "" { l[++n] = $0 }
+    END { flush() }' "$1"
+}
+# What is wrong with one entry: empty fields, outcome lines not in rerun's form.
+failure_problems() {  # <entry file> <id>
+  local f v
+  for f in "${FIELDS[@]}"; do
+    v="$(grep -m1 -F -- "- $f:" "$1" | sed "s/^- $f://; s/[[:space:]]//g")"
+    [ -n "$v" ] || echo "$2: \"$f\" is empty -- the ledger keeps the task, prompt and context, check, observed output and rerun condition"
+  done
+  awk -v ere="$OUTCOME_ERE" -v id="$2" '
+    pend { if ($0 !~ /^  - New check: .*[^ ]/) print id ": evolved names no new check -- ant record rerun --check"; pend = 0 }
+    /^- Rerun/ && !/^- Rerun when:/ { if ($0 !~ ere) print id ": an outcome line not in the form ant record rerun writes: " substr($0, 1, 60)
+                 else if ($0 ~ /[)]: evolved -- /) pend = 1 }
+    END { if (pend) print id ": evolved names no new check -- ant record rerun --check" }' "$1"
+}
 list_ids() { sed -nE 's/^[[:space:]]*(L-[0-9]+)[[:space:]]*$/\1/p'; }
 need_archive() {
   [ -n "$archive" ] || { echo "ant record: $1 needs lessons_archive= in .ant/config" >&2; exit 2; }
@@ -313,6 +355,41 @@ case "${1:-} ${2:-}" in
       { print }' "$lessons" > "$w"
     cat "$w" > "$lessons"; rm -f "$w"
     echo "ant record archive: $id -> $archive"
+    ;;
+  "new failure")
+    title="${3:-}"; [ -n "$title" ] || { echo "ant record: a title is required" >&2; exit 2; }
+    id="$(next_id I "$failures")"
+    mkdir -p "$(dirname "$failures")"
+    [ -f "$failures" ] || printf '# Failures\n\nWhat could not be done, append-only: ant record new failure, ant record rerun.\n' > "$failures"
+    { printf '\n## %s %s (%s)\n\n' "$id" "$title" "$today"; for f in "${FIELDS[@]}"; do printf -- '- %s:\n' "$f"; done; } >> "$failures"
+    echo "ant record: $id -> $failures (fill in the five fields before the commit)"
+    ;;
+  "rerun "*)
+    id="${2:-}"; shift 2
+    by="" outcome="" note="" newcheck=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --by) by="${2:-}" ;; --outcome) outcome="${2:-}" ;; --note) note="${2:-}" ;; --check) newcheck="${2:-}" ;;
+        *) echo "ant record rerun: unknown argument '$1'" >&2; exit 2 ;;
+      esac
+      shift 2 || { echo "ant record rerun: $1 needs a value" >&2; exit 2; }
+    done
+    one() { printf '%s' "$1" | tr '\n\r' '  '; }
+    [[ "$id" =~ ^I-[0-9]+$ ]] || { echo "ant record rerun: I-<n> first" >&2; exit 2; }
+    [ -n "${by//[[:space:]]/}" ] || { echo "ant record rerun: --by \"<the words that approved it>\" is required -- a rerun is never automatic" >&2; exit 2; }
+    case "$outcome" in still-failing|evolved|now-possible) ;; *) echo "ant record rerun: --outcome still-failing|evolved|now-possible" >&2; exit 2 ;; esac
+    [ -n "${note//[[:space:]]/}" ] || { echo "ant record rerun: --note \"<what ran and what it showed>\" is required" >&2; exit 2; }
+    [ "$outcome" != evolved ] || [ -n "${newcheck//[[:space:]]/}" ] || { echo "ant record rerun: evolved needs --check \"<the new check>\"; the original stays beside it" >&2; exit 2; }
+    grep -qE "^## $id([^0-9]|\$)" "$failures" 2>/dev/null || { echo "ant record rerun: no entry $id in $failures" >&2; exit 2; }
+    add="$(mktemp)"
+    printf -- '- Rerun %s (approved: %s): %s -- %s\n' "$today" "$(one "$by")" "$outcome" "$(one "$note")" > "$add"
+    [ "$outcome" != evolved ] || printf -- '  - New check: %s\n' "$(one "$newcheck")" >> "$add"
+    # After the entry's last line that is not blank: before the next entry.
+    end="$(awk -v id="$id" '/^## I-[0-9]+/ { match($2, /^I-[0-9]+/); on = (substr($2, 1, RLENGTH) == id) } on && $0 !~ /^[ \t]*$/ { e = NR } END { print e }' "$failures")"
+    w="$(mktemp)"
+    awk -v e="$end" -v add="$add" '{ print } NR == e + 0 { while ((getline l < add) > 0) print l }' "$failures" > "$w"
+    cat "$w" > "$failures"; rm -f "$w" "$add"
+    echo "ant record rerun: $id $outcome -> $failures"
     ;;
   "new decision")
     title="${3:-}"; [ -n "$title" ] || { echo "ant record: a title is required" >&2; exit 2; }
@@ -411,6 +488,30 @@ case "${1:-} ${2:-}" in
       done
       rm -rf "$w"
     fi
+    nf=0
+    if [ -f "$failures" ]; then
+      nf="$(grep -cE '^## I-[0-9]+' "$failures")"
+      dup="$(grep -oE '^## I-[0-9]+' "$failures" | sort | uniq -d | sed 's/^## //' | tr '\n' ' ')"
+      [ -z "$dup" ] || say_bad "$failures: failure id used twice: $dup"
+      kb=$(( $(wc -c < "$failures") / 1024 ))
+      [ "$kb" -le "$fmax_kb" ] || say_bad "$failures is ${kb} KB, cap ${fmax_kb} KB -- move the entries whose rerun condition can no longer change to an archive file"
+      w="$(mktemp -d)"
+      split_failures "$failures" "$w/now"
+      for f in "$w"/now/I-*; do [ -f "$f" ] || continue; while IFS= read -r p; do say_bad "$p"; done < <(failure_problems "$f" "${f##*/}"); done
+      # S-failures-004: against HEAD's copy, every entry only grows at its end.
+      if git cat-file -e "HEAD:$failures" 2>/dev/null; then
+        git show "HEAD:$failures" > "$w/head.md" 2>/dev/null
+        split_failures "$w/head.md" "$w/head"
+        for f in "$w"/head/I-*; do
+          [ -f "$f" ] || continue
+          id="${f##*/}"
+          if [ ! -f "$w/now/$id" ] || ! head -n "$(wc -l < "$f")" "$w/now/$id" | cmp -s - "$f"; then
+            say_bad "$id: rewrites or deletes what HEAD holds -- the ledger is append-only: ant record rerun appends an outcome"
+          fi
+        done
+      fi
+      rm -rf "$w"
+    fi
     if [ -d "$decisions" ]; then
       nd="$(find "$decisions" -name 'D-[0-9]*.md' | wc -l | tr -d ' ')"
       dup="$(find "$decisions" -name 'D-[0-9]*.md' -exec basename {} \; | grep -oE '^D-[0-9]+' | sort | uniq -d | tr '\n' ' ')"
@@ -440,8 +541,8 @@ case "${1:-} ${2:-}" in
       done < <(grep -E '^\| ' "$g")
     done
     enf_sum=""; [ -n "$enf_note" ] || enf_sum="; Enforced by: $ne named, $nu listed before the rule"
-    if [ "$problems" -eq 0 ]; then echo "ant record lint: OK ($nl lessons, $nd decisions, $ng glossary rows$enf_sum)"
+    if [ "$problems" -eq 0 ]; then echo "ant record lint: OK ($nl lessons, $nd decisions, $ng glossary rows, $nf failures$enf_sum)"
     else echo "ant record lint: $problems problem(s)"; exit 1; fi
     ;;
-  *) echo "ant record: new lesson|decision <title> | grandfather | sync | archive L-<n> | lint" >&2; exit 2 ;;
+  *) echo "ant record: new lesson|decision|failure <title> | rerun I-<n> | grandfather | sync | archive L-<n> | lint" >&2; exit 2 ;;
 esac

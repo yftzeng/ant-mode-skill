@@ -25,7 +25,9 @@
 #          ahead: keep them off the table and name them under it), and the
 #          open entries of --pri (default the top two of the scale) with their
 #          line numbers. Exit 1 on drift.
-# table    rows.json = [{"n","item","why","size","cost"}, ...]; a cell with
+# table    rows.json = [{"n","item","why","size","cost"}, ...], optionally
+#          "route" (ready + "check" | checks-first + "owner" | owner-decision:
+#          a Route column); a cell with
 #          markdown is refused (it renders shorter than it was padded).
 #          table and timeline print the drawing and nothing else, so it can
 #          be pasted as it is; a refusal goes to stderr with exit 1.

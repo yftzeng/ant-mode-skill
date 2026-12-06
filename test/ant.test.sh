@@ -44,6 +44,12 @@ check "init --force: overwrites it with the kit's" '"$ANT" init --force >/dev/nu
 printf '#!/bin/sh\necho mine\n' > scripts/logged.sh
 check "init: a file the kit did not write is refused even with --force" '! "$ANT" init --force > "$T/i3" 2>&1 && grep -q "not a kit file" "$T/i3" && grep -q "echo mine" scripts/logged.sh'
 rm -f scripts/logged.sh; "$ANT" init >/dev/null 2>&1
+# @S-pin-006: the pin launcher is a kit file like the others.
+check "init: the pin launcher lands as scripts/ant, executable" '[ -x scripts/ant ] && cmp -s scripts/ant "$HOME_DIR/kit/scripts/ant"'
+printf '#!/bin/sh\necho hand-written\n' > scripts/ant
+check "init: a hand-written scripts/ant is left as it is and named" '! "$ANT" init --force > "$T/i4" 2>&1 && grep -q "scripts/ant exists and is not a kit file" "$T/i4" && grep -q hand-written scripts/ant'
+check "doctor: a hand-written scripts/ant is named as drift" '! "$ANT" doctor > "$T/i5" 2>&1 && grep -qF "drift: scripts/ant differs from the kit" "$T/i5"'
+rm -f scripts/ant; "$ANT" init >/dev/null 2>&1
 
 # ---------------------------------------------------------------- doctor
 check "doctor: a fresh init is healthy" '"$ANT" doctor > "$T/d1" 2>&1 && last "$T/d1" | grep -q "^ant doctor: OK"'

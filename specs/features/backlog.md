@@ -97,6 +97,20 @@ Feature: backlog
   Scenario: the counter ships in the kit
     Given a repo where ant init ran
     Then  scripts/_backlog_ranking.py and scripts/_backlog_dangling_shas.py are vendored, ant doctor reports drift when the repo's copy differs from the plugin's, and python3 scripts/_backlog_ranking.py check runs without the plugin with the same verdict as ant backlog check
+
+  @S-backlog-013
+  Scenario: a route per row, optional
+    Given rows.json rows that carry "route": ready, checks-first or owner-decision
+    When  ant backlog table runs
+    Then  the table gains a Route column in the table's language (ready / checks / owner; 就緒 / 先建檢查 / 待決定 and 就绪 / 先建检查 / 待决定), still every line one display width
+    And   a row whose route is ready and that names no "check" (the exact test), a row whose route is checks-first and that names no "owner", and a route of another value are refused with exit 1 naming the row
+    And   rows with no route draw the table as before (no Route column); a table mixing both shows "-" for the untagged rows
+
+  @S-backlog-014
+  Scenario: an item without a check never enters a batch as ready
+    Given a plan milestone in state ready
+    When  ant backlog timeline runs
+    Then  a row in it whose route is checks-first or owner-decision is refused naming the row and the milestone; untagged rows pass
 ```
 
 ## Must NOT
@@ -124,3 +138,4 @@ Feature: backlog
 - 2026-12-01 · ~S-backlog-012 · decision: none -- review B round 14 (opus security lens), same rule: the tag header was read from a tag's first 256 bytes, so a tag git peels -- a name over about 190 bytes (plain git tag -a makes one), an id in upper-case hex -- named nothing and its dangling commit read "OK"; the header is now read as git's tag parser reads it, inside the tag's own bytes (each line ending in an LF of the tag, the id in either case), so one git would not parse still names nothing
 - 2026-12-01 · ~S-backlog-012 · decision: none -- review B round 15 (opus security lens), same rule, the last round: git's tag parser ends the type at a NUL (a type line under 20 bytes) and refuses a tag shorter than the id length + 24 bytes; the reader compared the whole type line (a tag git peels to a dangling commit read "OK") and followed a tag git refuses. It now does both as git does
 - 2026-12-01 · ~S-backlog-012 · decision: none -- coordinator 2026-12-01, after review B rounds 14 and 15: the same fail-open came back three times as a gap between the scan's tag reader and git's (a header window, a NUL in the type, a short tag), and copying git's lenient parser byte by byte has no end. The class is closed by shape: a cited tag is followed only when its header is the form git itself writes (git mktag, fsck --strict: object <full lower-case id>, type commit|tree|blob|tag, tag <name>, tagger, then a blank line or the tag's end), within the 1 MiB and 8-tag bounds; any other shape -- git peels some (NUL in the type, upper-case id, CR, no tagger, a header after the tagger) and refuses others -- leaves the citations unreadable, FAILED naming the tag. git writes no other shape, so a repository of git-written tags never sees it; a 200-byte name (plain git tag -a) is that form and is followed. Round 16 was one narrow check (one reviewer, a git differential), no full round
+- 2026-12-06 · +S-backlog-013 +S-backlog-014 · decision: none -- the ranking never asked whether an item can be verified; a route per row (ready needs its check, checks-first its owner) and a ready batch that holds only ready or untagged rows; optional, so a backlog that does not tag yet draws as before (P0 batch part 7)

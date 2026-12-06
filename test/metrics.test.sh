@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # @S-metrics-001 @S-metrics-002 @S-metrics-003 @S-metrics-004 @N-metrics-001
+# @S-metrics-005 @S-metrics-006 @S-metrics-007
 set -uo pipefail
 HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANT="$HOME_DIR/bin/ant"
@@ -87,6 +88,70 @@ rm -f .ant/config
 check "a repository not trusted: its hotfix ledger is not read, and one line says how to trust it" \
   'grep -q "hotfixes: not read" "$T/m6" && grep -q "ant.trustedRepo" "$T/m6" && lq "$T/m6" -q " 0 hotfixes\$" || { cat "$T/m6"; false; }'
 rm -rf .ant
+
+# ---------------------------------------------------------------- revert rate
+# Two windows of 10 days. Previous: bot's p1 p2 p3 (p1 reverted then, p2 reverted
+# inside the current window), a human's h1 reverted. Current: bot's c1 (reverted
+# twice), c2 (reverted, and that revert reverted), c3 (a subject-only "Revert"),
+# c4; c1 and c4 carry the trailer "Agent: yes". A subject-only revert has no
+# trailer: it reverts nothing here and is an original like any other commit.
+R2="$T/rr"; mkdir -p "$R2"; cd "$R2" || exit 2
+git init -q . && git config user.email h@example.invalid && git config user.name human
+git config --global --add ant.trustedRepo "$(cd -P "$R2" && pwd -P)"
+bot() { GIT_AUTHOR_NAME=bot GIT_AUTHOR_EMAIL=bot@example.invalid at "$@"; }
+mk() { echo "$2" > "$2"; git add "$2"; shift; local f="$1"; shift; "$@" -m "feat: $f"; git rev-parse HEAD; }
+rv() { echo "r$RANDOM" >> rv; git add rv; "$@"; }
+echo s > s; git add s; at 40 -m "seed"
+p1="$(mk x p1 bot 18)"; p2="$(mk x p2 bot 17)"; mk x p3 bot 16 >/dev/null; h1="$(mk x h1 at 15)"
+rv bot 12 -m "Revert \"feat: p1\"" -m "This reverts commit $p1."
+rv at 11 -m "Revert \"feat: h1\"" -m "This reverts commit $h1."
+echo c1 > c1; git add c1; bot 8 -m "feat: c1" -m "Agent: yes"; c1="$(git rev-parse HEAD)"
+c2="$(mk x c2 bot 7)"; mk x c3 bot 7 >/dev/null
+echo c4 > c4; git add c4; bot 6 -m "feat: c4" -m "Agent: yes"
+rv bot 5 -m "Revert \"feat: c1\"" -m "This reverts commit $c1."
+rv bot 4 -m "Revert \"feat: c1\" again" -m "This reverts commit $c1."
+rv bot 3 -m "Revert \"feat: c2\"" -m "This reverts commit $c2."; r2="$(git rev-parse HEAD)"
+rv bot 2 -m "Revert \"Revert \"feat: c2\"\"" -m "This reverts commit $r2."
+rv bot 2 -m "Revert \"feat: c3\""
+rv bot 1 -m "Revert \"feat: p2\"" -m "This reverts commit $p2."
+git checkout -q -b side; echo m > m; git add m; at 1 -m "feat: side"; git checkout -q -
+git merge -q --no-ff --no-edit side >/dev/null 2>&1
+
+"$ANT" metrics revert-rate --days 10 --scope "author:bot@" > "$T/r1" 2>&1; echo $? > "$T/r1.rc"
+check "revert-rate: exit 0" '[ "$(cat "$T/r1.rc")" = 0 ] || cat "$T/r1"'
+check "revert-rate: the current window counts each original once (double revert, revert of a revert, subject-only)" \
+  'grep -qE "^  current: +2/5 \(40\.0%\)" "$T/r1" || { cat "$T/r1"; false; }'
+check "revert-rate: an original reverted after its window still counts in its window; the human's is out of scope" \
+  'grep -qE "^  previous: +2/3 \(66\.7%\)" "$T/r1"'
+check "revert-rate: the change in percentage points" 'grep -qE "^  change: +-26\.7 pp" "$T/r1"'
+check "revert-rate: the attribution rule and its source are stated" 'grep -qE "^  scope: +author:bot@ \(from --scope\)$" "$T/r1"'
+check "revert-rate: the last line" \
+  'lq "$T/r1" -qx "ant metrics revert-rate: current 2/5 (40.0%), previous 2/3 (66.7%), change -26.7 pp; scope author:bot@"'
+"$ANT" metrics revert-rate --days 10 --scope all > "$T/r2" 2>&1
+check "revert-rate: scope all counts every original, never a revert or a merge" \
+  'lq "$T/r2" -qx "ant metrics revert-rate: current 2/6 (33.3%), previous 3/4 (75.0%), change -41.7 pp; scope all"'
+"$ANT" metrics revert-rate --days 10 --scope "trailer:Agent" > "$T/r3" 2>&1
+check "revert-rate: a window with no in-scope original is unavailable, never 0, and so is the change" \
+  'grep -qE "^  previous: +unavailable -- no in-scope commits" "$T/r3" && lq "$T/r3" -qx "ant metrics revert-rate: current 1/2 (50.0%), previous unavailable, change unavailable; scope trailer:Agent"'
+"$ANT" metrics revert-rate --days 10 > "$T/r4" 2>&1; echo $? > "$T/r4.rc"
+check "revert-rate: no attribution rule is unavailable, exit 0" \
+  '[ "$(cat "$T/r4.rc")" = 0 ] && lq "$T/r4" -q "^ant metrics revert-rate: unavailable -- no attribution rule" && ! grep -q "0\.0%" "$T/r4"'
+check "revert-rate: a rule of another form exits 2" '"$ANT" metrics revert-rate --scope "bot" >/dev/null 2>&1; [ $? = 2 ]'
+mkdir -p .ant; printf 'metrics_scope=message:^feat: c\n' > .ant/config
+"$ANT" metrics revert-rate --days 10 > "$T/r5" 2>&1
+check "revert-rate: metrics_scope= from a trusted repository, said" \
+  'grep -qE "^  scope: +message:\^feat: c \(from metrics_scope= in \.ant/config\)$" "$T/r5" && lq "$T/r5" -q "current 2/4 (50.0%), previous unavailable"'
+git config --global --unset-all ant.trustedRepo
+"$ANT" metrics revert-rate --days 10 > "$T/r6" 2>&1
+check "revert-rate: metrics_scope= in a repository not trusted is not read" \
+  'lq "$T/r6" -q "^ant metrics revert-rate: unavailable -- no attribution rule" && grep -q "not trusted" "$T/r6"'
+rm -rf .ant
+
+R3="$T/rr0"; mkdir -p "$R3"; cd "$R3" || exit 2
+git init -q . && git config user.email h@example.invalid && git config user.name human
+echo a > a; git add a; at 1 -m "feat: a"
+check "revert-rate: a branch with no revert at all is 0/1, not unavailable" \
+  '"$ANT" metrics revert-rate --scope all 2>&1 | lq /dev/stdin -qx "ant metrics revert-rate: current 0/1 (0.0%), previous unavailable, change unavailable; scope all"'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

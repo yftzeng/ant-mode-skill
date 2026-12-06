@@ -218,6 +218,15 @@ check "the plan traces every system the change touches, in SKILL.md and the work
 # @S-review-setup-021
 check "review.md: what blocks, Dismissed with a disproof, Dropped, the certainty ladder, the comment checks" \
   '( for w in "bug a user can hit, a gate that fails, or a shipped document that is wrong" "a run shows it" "file:line" "never dismissed by the author alone" "disproof:" "**Dropped** lists" "1. **said**" "5. **reproduced**" "- safe because:" "constraint comment" "load-bearing comment" "**narration**"; do grep -qF -- "$w" "$RVW" || { echo "     missing: $w"; exit 1; }; done ) && sed -n "/^## Reviewer prompt/,/^## review.md/p" "$RVW" | grep -q "the command you ran and what it printed" && sed -n "/^## Reviewer prompt/,/^## review.md/p" "$RVW" | grep -q "load-bearing comment"'
+# @S-review-setup-022
+check "review.md: the assumed load first, four parts per finding, one numbering, the callers, the reuse lens" \
+  '( for w in "states the load it assumed" "what the code does" "what goes wrong, with a concrete case" "the smallest fix" "what happens if skipped" "numbered once across" "callers of every changed signature"; do grep -qF -- "$w" "$RVW" || { echo "     missing: $w"; exit 1; }; done ) && ( p="$(sed -n "/^## Reviewer prompt/,/^## review.md/p" "$RVW")"; for w in "Load:" "does:" "goes wrong:" "fix:" "if skipped:" "callers of every" "reuse: name the existing path"; do grep -qF -- "$w" <<<"$p" || { echo "     missing in the prompt: $w"; exit 1; }; done ) && ( e="$(sed -n "/^## review.md/,\$p" "$RVW")"; grep -q "^- load: " <<<"$e" && grep -q "does: .* -- goes wrong: .* -- fix: .* -- if skipped: " <<<"$e" )'
+# @S-reuse-006
+check "SKILL.md: Surgical has the reuse ladder and its limits; the rule row; no subtracting neighbours" \
+  '( l="$(grep "^\*\*Surgical\*\*" "$S")"; for w in "read the code you touch" "first rung that holds" "not needed" "already here (name the path)" "standard library or platform" "an installed dependency" "one readable line" "never cut trust-boundary validation, data-loss handling, security or accessibility" "remove only what your change orphaned"; do grep -qF -- "$w" <<<"$l" || { echo "     missing: $w"; exit 1; }; done ) && grep -qE "first rung that holds.*existing path \| judgment \|$" "$rows" && ! grep -qi "subtract before you add" "$S"'
+# @S-evidence-037
+check "SKILL.md: every task reply ends with not done / not checked / risk, or none; and the rule row" \
+  'sed -n "/^## 6\./,/^## 7\./p" "$S" | grep -qF "end each task reply with \"not done / not checked / risk: <each>\", or \"none\"" && grep -qE "reply ends with \"not done / not checked / risk\" or \"none\" \| judgment \|$" "$rows"'
 # @S-nightly-001
 # shellcheck disable=SC2034
 NREF="$P/skills/ant-mode/references/nightly.md"

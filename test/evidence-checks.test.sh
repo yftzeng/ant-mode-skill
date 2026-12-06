@@ -30,6 +30,7 @@ RV=.ant/work/burst-reset/review.md
 review() {  # <model>... [-- <buckets, |-separated>] -- author opus, a full header
   : > "$RV"
   echo "- author: opus" >> "$RV"
+  [ -n "${LOAD-x}" ] && echo "- load: ${LOAD:-one operator, a few runs a day (README)}" >> "$RV"
   while [ $# -gt 0 ] && [ "$1" != -- ]; do echo "- reviewer: $1 · 2 findings" >> "$RV"; shift; done
   printf -- '- security: security-audit, security-review -- classes: authz\n- security by: opus (fresh context)\n- rounds: 1\n- unverified fixes: none\n' >> "$RV"
   [ "${1:-}" = -- ] && shift
@@ -56,9 +57,9 @@ bucket "Act on" "the reset skips the lock -- raised by sonnet -- shown by: bash 
 check "evidence: an Act on finding that says nothing of what it blocks fails" '! "$ANT" evidence burst-reset --tier 3 > "$T/b1" 2>&1 && grep -q "blocks:" "$T/b1"'
 bucket "Act on" "the reset skips the lock -- raised by sonnet -- blocks: user-hit bug -- it reads wrong"
 check "evidence: an Act on finding with no run and no trace fails" '! "$ANT" evidence burst-reset --tier 3 > "$T/b2" 2>&1 && grep -q "shown by:" "$T/b2"'
-bucket "Act on" "the reset skips the lock -- raised by sonnet -- blocks: user-hit bug -- shown by: bash tests/race.sh printed 11 accepted -- fixed in the lock"
+bucket "Act on" "the reset skips the lock -- raised by sonnet -- blocks: user-hit bug -- shown by: bash tests/race.sh printed 11 accepted -- does: the reset reads then writes -- goes wrong: two resets 1 ms apart leave 11 accepted -- fix: take the bucket lock -- if skipped: a burst passes the limit"
 check "evidence: an Act on finding with what it blocks and the run that shows it passes" '"$ANT" evidence burst-reset --tier 3 > "$T/b3" 2>&1 || { cat "$T/b3"; false; }'
-bucket "Act on" "two resets interleave -- raised by sonnet -- blocks: user-hit bug"
+bucket "Act on" "two resets interleave -- raised by sonnet -- blocks: user-hit bug -- does: the reset reads then writes -- goes wrong: two resets 1 ms apart leave 11 accepted -- fix: take the bucket lock -- if skipped: a burst passes the limit"
 printf '  trace: app/limit.py:40 reads, app/limit.py:52 writes, no lock between\n' > "$T/cont"
 awk -v c="$(cat "$T/cont")" '{ print } /^- two resets interleave/ { print c }' "$RV" > "$RV.t" && mv "$RV.t" "$RV"
 check "evidence: a race's file:line trace on a continuation line counts" '"$ANT" evidence burst-reset --tier 3 > "$T/b4" 2>&1 || { cat "$T/b4"; false; }'
@@ -80,6 +81,32 @@ printf 'review_never_dismiss=quota\n' >> .ant/config
 bucket Dismissed "the quota drifts by one -- sonnet -- disproof: tests/limit.py::test_drift passes"
 check "evidence: review_never_dismiss= adds words to the floor" '! "$ANT" evidence burst-reset --tier 3 > "$T/b9" 2>&1 && grep -q "never dismissed" "$T/b9"'
 sed -i.bak '/^review_never_dismiss=/d' .ant/config && rm -f .ant/config.bak
+review sonnet
+
+# @S-evidence-036
+# The load the reviewers assumed, and four parts per finding.
+LOAD="" review sonnet
+check "evidence: a review with no load line fails and names it" '! "$ANT" evidence burst-reset --tier 3 > "$T/l1" 2>&1 && grep -q -- "- load:" "$T/l1" && last "$T/l1" | grep -q "nothing ran"'
+LOAD="tbd" review sonnet
+check "evidence: a load line that says only tbd fails" '! "$ANT" evidence burst-reset --tier 3 > "$T/l2" 2>&1 && grep -q -- "- load:" "$T/l2"'
+review sonnet; sed -i.bak 's/^- load:.*/- Load: 10 req\/s at peak (deploy config)/' "$RV" && rm -f "$RV.bak"
+check "evidence: the load key is read case-insensitively" '"$ANT" evidence burst-reset --tier 3 > "$T/l3" 2>&1 || { cat "$T/l3"; false; }'
+LOAD="" review sonnet; printf '\n## Notes\n- load: quoted below the header\n' >> "$RV"
+check "evidence: a load line below the first heading declares nothing" '! "$ANT" evidence burst-reset --tier 3 > "$T/l4" 2>&1 && grep -q -- "- load:" "$T/l4"'
+bucket "Act on" "the reset skips the lock -- raised by sonnet -- blocks: user-hit bug -- shown by: bash tests/race.sh printed 11 accepted -- does: the reset reads then writes -- goes wrong: two resets leave 11 accepted -- fix: take the bucket lock"
+check "evidence: an Act on finding missing a part fails and names it" '! "$ANT" evidence burst-reset --tier 3 > "$T/q1" 2>&1 && grep -q "if skipped:" "$T/q1" && grep -q "the reset skips the lock" "$T/q1"'
+bucket Consider "the log line is noisy -- sonnet -- does: logs every request"
+check "evidence: a Consider finding missing parts fails and names each" '! "$ANT" evidence burst-reset --tier 3 > "$T/q2" 2>&1 && grep -q "goes wrong:, fix:, if skipped:" "$T/q2"'
+bucket Consider "the log line is noisy -- sonnet -- does: logs every request -- goes wrong: 10 req/s fills 1 GB a day -- fix: log at debug -- if skipped: the disk fills in a month"
+check "evidence: a Consider finding with the four parts passes" '"$ANT" evidence burst-reset --tier 3 > "$T/q3" 2>&1 || { cat "$T/q3"; false; }'
+bucket Consider "the log line is noisy -- sonnet -- Does: logs every request; Goes wrong: 1 GB a day; Fix: debug level; If skipped: the disk fills"
+check "evidence: labels are read case-insensitively, after \"; \" too" '"$ANT" evidence burst-reset --tier 3 > "$T/q3b" 2>&1 || { cat "$T/q3b"; false; }'
+bucket Consider "the log line is noisy -- sonnet -- it does: logs; it goes wrong: often; the fix: debug; if skipped: fills"
+check "evidence: a label inside a sentence is not a label" '! "$ANT" evidence burst-reset --tier 3 > "$T/q3c" 2>&1 && grep -q "does:, goes wrong:, fix:" "$T/q3c"'
+review sonnet; awk '{ print } $0 == "## Consider" { getline; print "The log is noisy, worth a look." }' "$RV" > "$RV.t" && mv "$RV.t" "$RV"
+check "evidence: prose under Consider that is not an item fails" '! "$ANT" evidence burst-reset --tier 3 > "$T/q4" 2>&1 && grep -q "each Consider finding as a list item" "$T/q4"'
+bucket Consider "known limit (budget stop): low: a log line is noisy"
+check "evidence: a known limit written by a budget stop needs no parts" '"$ANT" evidence burst-reset --tier 3 > "$T/q5" 2>&1 || { cat "$T/q5"; false; }'
 review sonnet
 
 # @S-evidence-026

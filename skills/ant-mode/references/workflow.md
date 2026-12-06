@@ -16,6 +16,8 @@ specs/                        product knowledge: readable without ant-mode
 
 Decision records sit beside the features, not inside them. Features are renamed, split and merged; decisions are history and often span several features. A decision names its features in a `| Features | a, b |` header row, and the index shows the decisions of each feature. A repo with its own layout maps it: `features=docs/specs`, `decisions=docs/decisions`. A file in a features directory without a ```gherkin block is a prose spec and is left alone.
 
+A repository that pins its ant (`ant_mode_version=`, `ant_mode_tree=` in `.ant/config`) calls `scripts/ant <cmd>`, the kit's launcher, instead of the plugin's `bin/ant`: it runs only the pinned ant-mode, exits 127 when none is found and 126 when none matches, and hashes only the payload ant loads, so a docs-only ant-mode commit re-pins nobody (specs/features/pin.md in ant-mode). A hand-written launcher is replaced by the vendored one, and the pin moves once.
+
 ## A feature spec
 
 ````markdown
@@ -119,6 +121,10 @@ A correction is enforced from the first time it is made, not the second: prose i
 - `Enforced by: judgment: <why it cannot be mechanised>` -- the escape hatch, when no check can see it (tone, a trade-off, a question to ask the user). The reason is the point: a reviewer can argue with it.
 
 `ant record lint` fails a lesson without one; whether the named check really sees the rule is review, never lint. The lessons written before the rule are listed by id in `.ant/lessons-unenforced` (`lessons_unenforced=`; `ant record grandfather` writes it once, and `ant init` does when there is none); against HEAD's copy the list only shrinks, and a listed lesson that gains a check has to leave it.
+
+## The failure ledger
+
+What could not be done is a record of its own, not a lesson (how to work) or a backlog entry (what is left): `ant record new failure "<title>"` writes the next `I-<n>` to `failures=` (default `docs/failures.md`) with five fields to fill before the commit -- the task, the prompt and context, the exact check, its observed output, and the condition that would make a rerun worth it (a new model, a new input or fixture, a better check). When that condition changes, someone approves a rerun by name; after running it, `ant record rerun I-<n> --by "<their words>" --outcome still-failing|evolved|now-possible --note "<what ran, what it showed>"` appends a dated outcome (`evolved` adds `--check "<new check>"` beside the original). Nothing reruns an entry by itself. `ant record lint` fails an empty field and, against HEAD, any entry that no longer starts with what HEAD holds: the original failure stays readable after a later success.
 
 ## Where the evidence goes
 

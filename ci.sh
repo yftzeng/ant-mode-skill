@@ -96,8 +96,8 @@ step "every kit script is executable"
 # `ant init` copies with cp -p, so a mode missing here is missing in every repo
 # that vendors the kit -- and a repo that runs `scripts/x.sh` gets a
 # permission error instead of the script.
-noexec="$(find kit -type f \( -name '*.sh' -o -name '*.hook' \) ! -perm -u+x | sort)"
-if [ -z "$noexec" ]; then echo "ok    $(find kit -type f \( -name '*.sh' -o -name '*.hook' \) | wc -l | tr -d ' ') files"
+noexec="$(find kit -type f \( -name '*.sh' -o -name '*.hook' -o -name ant \) ! -perm -u+x | sort)"
+if [ -z "$noexec" ]; then echo "ok    $(find kit -type f \( -name '*.sh' -o -name '*.hook' -o -name ant \) | wc -l | tr -d ' ') files"
 else echo "$noexec" | sed 's/^/  not executable: /'; fail=1; fi
 
 step "shellcheck"
@@ -105,6 +105,7 @@ shell_files=()
 while IFS= read -r f; do shell_files+=("$f"); done < <(
   { dirs kit bin libexec hooks test plugins | xargs -I{} find {} -type f \( -name '*.sh' -o -name '*.hook' \)
     dirs bin | xargs -I{} find {} -type f -perm -u+x
+    dirs kit | xargs -I{} find {} -type f -name ant
     echo ci.sh; } | sort -u)
 if command -v shellcheck >/dev/null 2>&1; then
   # An `if`, not `&& echo clean`: set -e exempts the left operand of an AND

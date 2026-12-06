@@ -45,7 +45,7 @@ from pathlib import Path
 # No __pycache__ in the plugin's libexec/.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from render_table import pad, width  # noqa: E402
+from render_table import pad, route_problems, width  # noqa: E402
 
 GLYPH = {"done": "●", "ready": "◐", "wait": "○"}
 SIZES = {"S": "S", "M": "M", "L": "L", "small": "S", "medium": "M", "large": "L",
@@ -146,6 +146,14 @@ def check(rows: list[dict], plan: dict) -> list[str]:
         bad.append(f"timeline item {n} is not a row")
     if not plan.get("milestones"):
         bad.append("no milestones")
+    # S-backlog-014: an item without a check never enters a batch as ready.
+    bad += route_problems(rows)
+    route = {str(r.get("n")): r.get("route") for r in rows}
+    for m in plan.get("milestones", []):
+        if m.get("state") == "ready":
+            for n in m.get("items", []):
+                if route.get(str(n)) in ("checks-first", "owner-decision"):
+                    bad.append(f"row {n} is {route[str(n)]} and sits in ready batch {m.get('id')}: only a row with a check is ready")
     for m in plan.get("milestones", []):
         st = m.get("state")
         if st not in GLYPH:

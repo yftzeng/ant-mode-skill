@@ -15,6 +15,10 @@ draws, and refuses what it cannot draw truthfully.
     render_table.py --selftest
 
 rows.json = [{"n": "1", "item": "...", "why": "...", "size": "M", "cost": "0"}, ...]
+
+A row may carry "route": ready (with "check", the exact test), checks-first
+(with "owner") or owner-decision; when any row does, the table gains a Route
+column and an untagged row shows "-" (S-backlog-013).
 """
 
 from __future__ import annotations
@@ -34,6 +38,29 @@ LOCALES = {
     "zh-CN": {"headers": ("#", "项目", "理由", "量", "费用"), "widths": (4, 28, 46, 4, 12)},
 }
 KEYS = ("n", "item", "why", "size", "cost")
+# The Route column takes its width from Why, so the total stays 100.
+ROUTE_W = 10
+ROUTES = {
+    "en": {"header": "Route", "ready": "ready", "checks-first": "checks", "owner-decision": "owner"},
+    "zh-TW": {"header": "路線", "ready": "就緒", "checks-first": "先建檢查", "owner-decision": "待決定"},
+    "zh-CN": {"header": "路线", "ready": "就绪", "checks-first": "先建检查", "owner-decision": "待决定"},
+}
+
+
+def route_problems(rows: list[dict]) -> list[str]:
+    """A route must be one of three, and a ready one names its check, a checks-first one its owner."""
+    bad = []
+    for i, r in enumerate(rows):
+        route = r.get("route")
+        if route is None:
+            continue
+        if route not in ROUTES["en"] or route == "header":
+            bad.append(f"row {i + 1}: route is ready, checks-first or owner-decision, got {route!r}")
+        elif route == "ready" and not str(r.get("check") or "").strip():
+            bad.append(f"row {i + 1}: route ready names no check (\"check\": the exact test that reproduces it)")
+        elif route == "checks-first" and not str(r.get("owner") or "").strip():
+            bad.append(f"row {i + 1}: route checks-first names no owner (\"owner\": who builds the check)")
+    return bad
 
 # The consumer renders cells as markdown, so a cell must be plain text: `**no**`
 # is 6 columns raw and 2 rendered, the renderer pads for 6, the chat eats 4,
@@ -116,8 +143,18 @@ def render(rows: list[dict], lang: str = "en") -> str:
     headers, widths = LOCALES[lang]["headers"], LOCALES[lang]["widths"]
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         raise ValueError('rows.json is a list of objects ({"n": ..., "item": ...})')
+    bad = route_problems(rows)
+    if bad:
+        raise ValueError("; ".join(bad))
+    keys = KEYS
+    if any("route" in r for r in rows):
+        names = ROUTES[lang]
+        headers = headers + (names["header"],)
+        widths = widths[:2] + (widths[2] - ROUTE_W - 1,) + widths[3:] + (ROUTE_W,)
+        rows = [dict(r, route=names.get(r.get("route"), "-")) for r in rows]
+        keys = KEYS + ("route",)
     for i, r in enumerate(rows):
-        for k in KEYS:
+        for k in keys:
             hz = markdown_hazards(str(r.get(k, "")))
             if hz:
                 raise ValueError(
@@ -133,7 +170,7 @@ def render(rows: list[dict], lang: str = "en") -> str:
 
     out = [rule("┌", "┬", "┐"), row(list(headers), "center"), rule("├", "┼", "┤")]
     for i, r in enumerate(rows):
-        cols = [wrap(str(r.get(k, "")), w - 2) for k, w in zip(KEYS, widths)]
+        cols = [wrap(str(r.get(k, "")), w - 2) for k, w in zip(keys, widths)]
         height = max(len(c) for c in cols)
         # Vertically centred: a three-line row puts # / size / cost on the middle line.
         placed = [[""] * height for _ in cols]

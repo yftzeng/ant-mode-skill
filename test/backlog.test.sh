@@ -634,6 +634,37 @@ check "table: backlog_lang= picks the language (trailing spaces ignored), stdin 
 rm .ant/config
 check "renderer self-tests pass" 'python3 "$HOME_DIR/libexec/render_table.py" --selftest > /dev/null && python3 "$HOME_DIR/libexec/render_timeline.py" --selftest > /dev/null'
 
+# @S-backlog-013 @S-backlog-014
+cat > "$T/rrows.json" <<'EOF2'
+[{"n": "1", "item": "refund total can go negative", "why": "no lower bound, no alert", "size": "M", "cost": "0", "route": "ready", "check": "tests/test_refund.py::test_negative"},
+ {"n": "2", "item": "export job retries forever", "why": "no reproduction yet", "size": "S", "cost": "0", "route": "checks-first", "owner": "ops"},
+ {"n": "3", "item": "drop the legacy plan", "why": "a release call", "size": "L", "cost": "—", "route": "owner-decision"},
+ {"n": "4", "item": "an untagged one", "why": "the backlog does not tag it", "size": "S", "cost": "0"}]
+EOF2
+uniform() { python3 -c "import sys,unicodedata as u; w=lambda s: sum(0 if u.combining(c) else (2 if u.east_asian_width(c) in \"WF\" else 1) for c in s); L=open(sys.argv[1],encoding=\"utf-8\").read().splitlines(); sys.exit(0 if len(L) > 8 and len({w(x) for x in L}) == 1 else 1)" "$1"; }
+for l in en zh-TW zh-CN; do
+  "$ANT" backlog table --lang "$l" "$T/rrows.json" > "$T/rt-$l" 2>&1
+  check "route ($l): a Route column, every line one display width" 'uniform "$T/rt-$l" || cat "$T/rt-$l"'
+done
+check "route: the column and its words, - for an untagged row" \
+  'grep -q " Route " "$T/rt-en" && grep -q "│ ready " "$T/rt-en" && grep -q "│ checks " "$T/rt-en" && grep -q "│ owner " "$T/rt-en" && grep -qE "│ - +│$" "$T/rt-en" && grep -q "路線" "$T/rt-zh-TW" && grep -q "先建檢查" "$T/rt-zh-TW" && grep -q "先建检查" "$T/rt-zh-CN"'
+check "route: rows with no route draw no Route column" '! grep -q "Route" "$T/t-en"'
+printf '[{"n":"1","item":"x","why":"y","size":"M","cost":"0","route":"ready"}]' > "$T/rb1.json"
+check "route: ready without a check is refused, naming the row" '! "$ANT" backlog table "$T/rb1.json" > "$T/rb1" 2>&1 && grep -q "row 1" "$T/rb1" && grep -q "names no check" "$T/rb1"'
+printf '[{"n":"1","item":"x","why":"y","size":"M","cost":"0","route":"checks-first"}]' > "$T/rb2.json"
+check "route: checks-first without an owner is refused" '! "$ANT" backlog table "$T/rb2.json" > "$T/rb2" 2>&1 && grep -q "row 1" "$T/rb2" && grep -q "names no owner" "$T/rb2"'
+printf '[{"n":"1","item":"x","why":"y","size":"M","cost":"0","route":"soon"}]' > "$T/rb3.json"
+check "route: an unknown route is refused" '! "$ANT" backlog table "$T/rb3.json" > "$T/rb3" 2>&1 && grep -q "ready, checks-first or owner-decision" "$T/rb3"'
+cat > "$T/rplan.json" <<'EOF2'
+{"fastest": "1 -> 4", "milestones": [
+  {"id": "B1", "title": "ready ones", "state": "ready", "items": ["1", "4"]},
+  {"id": "B2", "title": "checks first", "state": "wait", "wait": "ops", "items": ["2", "3"]}]}
+EOF2
+check "route: a ready batch of ready and untagged rows is drawn" '"$ANT" backlog timeline "$T/rrows.json" "$T/rplan.json" > "$T/rtl" 2>&1 || { cat "$T/rtl"; false; }'
+sed 's/"items": \["1", "4"\]/"items": ["1", "4", "2"]/; s/"items": \["2", "3"\]/"items": ["3"]/' "$T/rplan.json" > "$T/rplan2.json"
+check "route: a checks-first row in a ready batch is refused, naming row and batch" \
+  '! "$ANT" backlog timeline "$T/rrows.json" "$T/rplan2.json" > "$T/rtl2" 2>&1 && grep -q "row 2 is checks-first and sits in ready batch B1" "$T/rtl2"'
+
 # @S-backlog-010
 cat > "$T/plan.json" <<'EOF'
 {"cost": "one-off US$7", "milestones": [

@@ -56,6 +56,14 @@ A finding is **Act on** (it blocks the change) only when it is a bug a user can 
 
 **Dropped** lists, per reviewer, how many findings were dropped for want of a run or a trace and why ("sonnet: 3 -- style; one needs a future change"). It is how the next reader sees what the review did not keep.
 
+## How a finding is written
+
+The reviewer states the load it assumed (from the README or the deploy config: users, requests, rows, how often it runs) before judging scale; without it a scale finding is a guess. Each finding has four parts: what the code does, what goes wrong, with a concrete case, the smallest fix, and what happens if skipped. Findings are numbered once across the severity groups, never restarting per group, so the user can say "fix 2 and 5". The review reads the callers of every changed signature, not only the diff, and names the existing path when new code repeats one (the reuse lens).
+
+`ant evidence` checks review.md's header for `- load: <the assumed load> (<source>)` and each Act on and Consider item for the labels `does:`, `goes wrong:`, `fix:` and `if skipped:` (at the item's start or after ` -- ` or `; `). A known limit a budget stop wrote needs none. A review.md from before the rule fails with the line or part to add.
+
+Adapted from ponytail's `ponytail-review` (MIT, DietrichGebert/ponytail): the load line, the four parts and one numbering. The reuse lens, and the reuse ladder under Surgical in SKILL.md, are adapted from ponytail's `ponytail` skill and pstack's `principle-laziness-protocol` (MIT); pstack's `principle-subtract-before-you-add` was read and deliberately not adopted (it contradicts "remove only what your change orphaned").
+
 ## Comments in the diff
 
 Not pstack's no-comments: a comment that states a constraint stays, but it is not where the constraint is enforced. Review checks:
@@ -170,13 +178,24 @@ one place instead of reconstructing them). Prefer the fix that improves all
 three; name the trade-off when one would get worse.
 Only state this diff touches; say "no implicit state" if it touches none.
 
+Load: before judging scale, state the load you assumed and where it came
+from (README, deploy config) as "Load: <load> (<source>)".
+
+Read the callers of every changed signature, not only the diff.
+
+Reuse: where new code repeats what this codebase, the standard library or an
+installed dependency already does, say "reuse: name the existing path".
+
 Comments: a constraint comment that could be a test or lint; a changed line
 under a load-bearing comment ("safe because", "deliberately not", "do not
 remove") that makes the comment false; narration, commented-out code and
 banners (LOW).
 
-For each finding: severity (critical | warning | nit), location (file:line),
-what is wrong, and the evidence: the command you ran and what it printed, or
+Number the findings once across the severity groups (1, 2, 3 ..., never
+restarting per group). For each finding: severity (critical | warning | nit),
+location (file:line), four parts -- does: <what the code does> -- goes wrong:
+<a concrete case> -- fix: <the smallest fix> -- if skipped: <what happens> --
+and the evidence: the command you ran and what it printed, or
 for a race or a design flaw a file:line trace. A finding you did not run or
 trace is at most a warning, listed as such. Optionally what to do instead.
 Report what this diff breaks, not everything wrong in the files it touches.
@@ -187,6 +206,7 @@ No findings is a valid answer: say "no findings".
 
 ```markdown
 - author: opus
+- load: one operator, about 20 runs a day (README)
 - reviewer: astra · 1 finding · usage: US$0.82 (est. at 2026-10-23 prices; 168,284 in, 118,706 cached, 49,563 cache-write, 1,637 out)
 - security: security-audit, security-review -- classes: data isolation, web and auth, resource exhaustion
 - security by: opus (fresh context)
@@ -194,16 +214,16 @@ No findings is a valid answer: say "no findings".
 - unverified fixes: none
 
 ## Act on
-- <finding> -- raised by fable, astra -- blocks: user-hit bug -- shown by: <command, and what it printed> -- <the fix, or the commit>
+1. <finding> -- raised by fable, astra -- blocks: user-hit bug -- shown by: <command, and what it printed> -- does: <what the code does> -- goes wrong: <a concrete case> -- fix: <the smallest fix> -- if skipped: <what happens> -- <the commit>
 
 ## Consider
-- <finding> -- <model> -- <the trade-off, for the user>
+2. <finding> -- <model> -- does: <...> -- goes wrong: <...> -- fix: <...> -- if skipped: <...> -- <the trade-off, for the user>
 
 ## Noted
 none
 
 ## Dismissed
-- <finding> -- <model> -- disproof: <the run or the file:line that shows it is not a problem>
+3. <finding> -- <model> -- disproof: <the run or the file:line that shows it is not a problem>
 
 ## Dropped
 - astra: 2 -- one style preference, one needs a future change to matter

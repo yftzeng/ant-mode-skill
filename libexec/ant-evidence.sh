@@ -27,6 +27,7 @@
 #                                           optional) --
 #                                           and the buckets Act on, Consider, Noted,
 #                                           Dismissed (or a skip line for `review`);
+#                                           "- load:" and four parts per finding (S-evidence-036);
 #                                           a row of the layer table, quoted in the report.
 #                                           "- reviewer: <author> (self, fresh context)"
 #                                           counts once, never cross-vendor; "- security:
@@ -542,6 +543,16 @@ bucket_items() {  # <text> <bucket>
 # authorisation or money is never dismissed by the author alone: the user's
 # words go with it. The class is read from the finding's own text, before its
 # first " -- " (a keyword floor; review_never_dismiss= adds words). Sets items_bad.
+# S-evidence-036: the four parts of a finding, by their labels, at the item's
+# start or after " -- " or "; ". Sets parts_missing.
+finding_parts() {  # <item, lower-case>
+  local p; parts_missing=""
+  for p in "does" "goes wrong" "fix" "if skipped"; do
+    grep -qE -- "(^| -- |; )$p: *[^[:space:]]" <<<"$1" || parts_missing="${parts_missing:+$parts_missing, }$p:"
+  done
+  [ -z "$parts_missing" ]
+}
+parts_msg() { items_bad="review.md: a finding has four parts -- \"does: <what the code does>\", \"goes wrong: <a concrete case>\", \"fix: <the smallest fix>\", \"if skipped: <what happens>\"; missing $parts_missing: '$(cell "${1:0:80}")'"; }
 TRUST_ERE='secur|auth|permission|privilege|tenant|isolation|billing|payment|money|invoice|refund|data loss|lose data|losing data|corrupt|delet|privacy|personal data|pii|secret|credential|password|injection|xss|csrf|ssrf|traversal'
 review_items_ok() {  # <review.md text>
   local it l f ere extra rc=0
@@ -558,7 +569,14 @@ review_items_ok() {  # <review.md text>
       items_bad="review.md: an Act on finding says what it blocks -- \"blocks: user-hit bug\", \"failed gate\" or \"wrong shipped doc\"; anything else goes to Consider: '$(cell "${it:0:80}")'"; return 1 ;; esac
     case "$l" in *"shown by: "[![:space:]]*|*"trace: "[![:space:]]*) ;; *)
       items_bad="review.md: an Act on finding carries the run that shows it (\"shown by: <command, and what it printed>\") or, for a race or a design flaw, \"trace: <file:line> ...\"; without one it goes to Consider: '$(cell "${it:0:80}")'"; return 1 ;; esac
+    finding_parts "$l" || { parts_msg "$it"; return 1; }
   done < <(bucket_items "$1" "Act on")
+  while IFS= read -r it; do
+    l="$(tr '[:upper:]' '[:lower:]' <<<"$(trim "$it")")"
+    case "$l" in ""|none|none.|"known limit (budget stop):"*) continue ;; esac
+    case "$it" in '!'*) items_bad="review.md: write each Consider finding as a list item (\"- <finding> -- ...\"): '$(cell "${it:1:80}")'"; return 1 ;; esac
+    finding_parts "$l" || { parts_msg "$it"; return 1; }
+  done < <(bucket_items "$1" Consider)
   while IFS= read -r it; do
     l="$(tr '[:upper:]' '[:lower:]' <<<"$(trim "$it")")"
     case "$l" in ""|none|none.) continue ;; esac
@@ -571,6 +589,12 @@ review_items_ok() {  # <review.md text>
     fi
   done < <(bucket_items "$1" Dismissed)
   return 0
+}
+# S-evidence-036: the load the reviewers assumed, read from the header only.
+load_ok() {  # <header>
+  local l
+  l="$(trim "$(grep -iE '^- load:' <<<"$1" | head -1 | sed -E 's/^- [^:]*: *//')")"
+  case "$(tr '[:upper:]' '[:lower:]' <<<"$l")" in ""|none|none.|n/a|na|tbd|unknown|"?"|-) return 1 ;; esac
 }
 review_bad="" review_text="" review_usage="" bud_row="" bud_override="" bud_stop="" bud_raise=""
 # S-review-budget-002: where a budget is set, every round has a usage line and
@@ -649,6 +673,7 @@ if [ "$tier" -ge 3 ]; then
     elif [ -z "$author" ]; then review_bad="review.md names no author -- add \"- author: <model>\": the model that wrote the change never counts as its reviewer"
     elif [ "$n_models" -lt "$need" ]; then review_bad="review.md names no reviewer other than the author ($author)"
     elif [ -n "$missing" ]; then review_bad="review.md has no bucket for: $missing"
+    elif ! load_ok "$hdr"; then review_bad="review.md: state the load the reviewers assumed, in the header -- \"- load: <users, requests, rows, how often it runs> (<source: README, deploy config>)\""
     elif ! review_items_ok "$text"; then review_bad="$items_bad"
     elif [ "$tier" -eq 4 ] && [ -z "$cross" ] && [ -n "$xv" ] && ! { [ "${xv%% *}" = unavailable ] && record_skip cross-vendor "$xv"; }; then
       review_bad="a cross-vendor review not done says \"unavailable\" and a reason"

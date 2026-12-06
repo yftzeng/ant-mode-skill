@@ -69,13 +69,36 @@ Three rules: **an unbounded item gets a round of its own**; **a domain switch is
 
 Before ranking, ask of each item: **can a minutes-long first half be split off?** Work blocked on a person almost always can (sending the request and doing the work are two things); unbounded work often can (first add the signal that makes it speak next time; that half is bounded). The split halves go into batch 0. Write them `1a` / `1b` and say under the table that this round split them: the backlog has one entry.
 
+### Routes: can it be verified?
+
+The three axes say what to do first; none says whether "done" could be shown. Before a candidate enters a batch it gets exactly one route:
+
+| Route | When | What it needs |
+|---|---|---|
+| **ready** | a check that reproduces it exists: a failing test, a script, a query | the exact check, by name (`tests/test_refund.py::test_negative`) |
+| **checks-first** | no reproduction yet | building the check is the work, with an owner; the fix is a later item |
+| **owner-decision** | a product or release call, not engineering | the person who decides; it takes no round of ours |
+
+An item without a check never enters a batch as ready: it is checks-first (the check is its minutes-long first half, `1a`) or an owner decision. A backlog that does not tag routes yet is not wrong: untagged rows draw as before.
+
+### The batch run contract
+
+A batch that is approved to run names, before it starts:
+
+1. **its item ids**, and nothing outside them;
+2. **the exact test per item** -- the ready route's check, or for checks-first the check it will build;
+3. **the stop condition** -- the first red that is not the item's own, the budget, or a named time;
+4. **the approval** -- who said go, in their words.
+
+It ends by reporting each item's outcome: done (its test, red before and green after), not done (why, and the evidence), or moved to another route. A batch report that lists only what landed hides what did not.
+
 ## 4. The table
 
 ```
 ant backlog table [--lang en|zh-TW|zh-CN] rows.json
 ```
 
-`rows.json` = `[{"n", "item", "why", "size", "cost"}, ...]`. Never draw the table by hand: column widths are counted by East Asian Width (a CJK character is two columns) and a hand-drawn table skews at its first wrapped line, where it looks like odd data, not a broken drawing.
+`rows.json` = `[{"n", "item", "why", "size", "cost"}, ...]`, and optionally per row `"route"` (`ready` with `"check"`, `checks-first` with `"owner"`, or `owner-decision`): any route adds a Route column (an untagged row shows `-`), a ready row without its check or a checks-first row without its owner is refused, and `ant backlog timeline` refuses a ready batch holding a checks-first or owner-decision row. Never draw the table by hand: column widths are counted by East Asian Width (a CJK character is two columns) and a hand-drawn table skews at its first wrapped line, where it looks like odd data, not a broken drawing.
 
 - **4-6 rows**, ordered by **Impact alone**, and say so above the table. Past six it is another backlog, not a decision; the totals line from section 1 covers the rest. Do not number the rows in Fastest or Optimal order: one plan would then read `1 -> 2 -> 3 -> 4`, as if it had no opinion.
 - **Cells are plain text.** The renderer refuses markdown in a cell (`**`, `__`, `~~`, backticks, links, emphasis): the consumer renders it away and that row comes out shorter. Emphasis goes outside the table, and the table goes outside a code fence.
@@ -148,10 +171,11 @@ The counter is the kit's `scripts/_backlog_ranking.py` (vendored by `ant init`, 
 [ ] 2. time-gated entries off the table, named under it with their dates
 [ ] 3. candidates through ant stale (and ant backlog check --deployed); fixed ones dropped, with the sha
 [ ] 4. every row answers Domain / Dependence / Impact; the priority label is not the order
-[ ] 5. each row asked "can a minutes-long first half split off?"
+[ ] 5. each row asked "can a minutes-long first half split off?"; each row has a route, and a ready one names its check
 [ ] 6. size by the criteria; cost has one-off and recurring, labelled, 0 apart from —; noted as estimates
 [ ] 7. ant backlog table: 4-6 rows, plain cells, ordered by Impact alone
 [ ] 8. ant backlog timeline: Optimal, batches cut (more than 3 items or anything unbounded), names = cut reasons
-[ ] 9. one Fastest line naming where it differs from Optimal, and why
-[ ] 10. the backlog untouched, and no word that it was edited
+[ ] 9. a batch that runs names its ids, the test per item, the stop condition and the approval, and reports each item's outcome
+[ ] 10. one Fastest line naming where it differs from Optimal, and why
+[ ] 11. the backlog untouched, and no word that it was edited
 ```
