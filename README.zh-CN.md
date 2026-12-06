@@ -135,6 +135,10 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.13.1 的变更
+
+- `/backlog` 把 backlog 排序方法变成可直接下的指令，与 `/antchup` 相同；方法仍只在 `references/backlog.md`。钉住版本的 repo 要重新钉（`scripts/ant --tree-hash`）。
+
 ## 0.13.0 的变更
 
 - **每个钉选的 repo 都要重新钉选一次。** `ant init` 会 vendor 钉选启动器 `scripts/ant`，`ant doctor` 像检查 kit 其他文件一样检查它。它只哈希 ant 加载的 payload（`bin/`、`libexec/`、`kit/`、`skills/`、`hooks/`、`agents/`、`plugins/`、`.claude-plugin/`、`VERSION`）并列出这个集合，所以之后只改文档的 commit 不会移动钉选；这一版改了哈希的集合，请执行 `scripts/ant --tree-hash <ant-mode 目录>`，更新 `ant_mode_version=` 与 `ant_mode_tree=`。手写的启动器改用 vendor 的那份。

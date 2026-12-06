@@ -159,6 +159,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.13.1
+
+- `/backlog` runs the backlog ranking method as a command, as `/antchup` does; the method stays in `references/backlog.md`. Pinned repositories re-pin (`scripts/ant --tree-hash`).
+
 ## Changes in 0.13.0
 
 - **Every pinned repository re-pins once.** `ant init` vendors the pin launcher, `scripts/ant`, and `ant doctor` checks it like the rest of the kit. It hashes only the payload ant loads (`bin/`, `libexec/`, `kit/`, `skills/`, `hooks/`, `agents/`, `plugins/`, `.claude-plugin/`, `VERSION`) and names that set, so from now on a docs-only commit moves no pin; the hashed set changed with this release, so run `scripts/ant --tree-hash <ant-mode dir>` and update `ant_mode_version=` and `ant_mode_tree=`. A hand-written launcher is replaced by the vendored one.
