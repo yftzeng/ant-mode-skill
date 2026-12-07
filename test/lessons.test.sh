@@ -265,6 +265,22 @@ cp "$T/x-plain-a" "$A"
 printf 'lessons=docs/LESSONS.md\nlessons_loaded=index\n' > .ant/config
 check "index only: lint names lessons_loaded=index without lessons_archive=" \
   '! "$ANT" record lint > "$T/x5" 2>&1 && grep -q "lessons_loaded=index needs lessons_archive=" "$T/x5" || { cat "$T/x5"; false; }'
+# @S-lessons-012
+# Each part of the count union, alone: a lesson only the archive holds, only
+# the index holds, only the loaded file holds.
+P=$(mkrepo countparts)
+cd "$P" || exit 2
+mkdir -p .ant docs/lessons
+printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\nlessons_loaded=index\n' > .ant/config
+printf '# LESSONS\n\n| ID | Rule |\n|---|---|\n| L-001 | one |\n' > "$L"
+printf '# Archive\n\n## L-001 one\n\nBody of one.\n\n## L-002 only archived\n\nBody of two.\n' > "$A"
+check "count: a lesson only the archive holds is counted" '"$ANT" record lint > "$T/cp1" 2>&1 && last "$T/cp1" | grep -q "OK (2 lessons," || { cat "$T/cp1"; false; }'
+printf 'lessons=docs/LESSONS.md\n' > .ant/config; rm -f "$A"
+printf '# LESSONS\n\n| ID | Rule | Where |\n|---|---|---|\n| **L-001** | one | here |\n| **L-003** | only indexed | here |\n\n## L-001 one\n\nBody of one.\n' > "$L"
+check "count: a lesson only the index holds is counted" '"$ANT" record lint > "$T/cp2" 2>&1 && last "$T/cp2" | grep -q "OK (2 lessons," || { cat "$T/cp2"; false; }'
+printf '# LESSONS\n\n| ID | Rule | Where |\n|---|---|---|\n| **L-001** | one | here |\n\n## L-001 one\n\nBody of one.\n\n## L-004 only loaded\n\nBody of four.\n' > "$L"
+check "count: a lesson only the loaded file holds is counted" '"$ANT" record lint > "$T/cp3" 2>&1 && last "$T/cp3" | grep -q "OK (2 lessons," || { cat "$T/cp3"; false; }'
+cd "$X" || exit 2
 check "index only: new refuses without lessons_archive=, and writes nothing" \
   'cp "$L" "$T/L.before"; ! "$ANT" record new lesson "Three" > "$T/x6" 2>&1 && grep -q "lessons_loaded=index needs lessons_archive=" "$T/x6" && cmp -s "$L" "$T/L.before"'
 printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\nlessons_loaded=some\n' > .ant/config
