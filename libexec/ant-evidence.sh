@@ -779,7 +779,7 @@ if [ "$tier" -ge 3 ] && [ -z "$review_bad" ]; then
     elif none_word "${fm_proof%% -- *}" && none_word "${fm_proof#* -- }"; then
       review_bad="failure-model.md: \"- proved by: none -- <why no command proves it>\" -- the reason is not optional"
     elif [ -n "$fm_badmode" ]; then review_bad="failure-model.md: each mode under ## Modes is \"<how it can hurt> -- <the layer that covers it, or known limit: why>\": '$(cell "${fm_badmode:0:80}")'"
-    elif [ "$fm_modes" -eq 0 ]; then review_bad="failure-model.md has no ## Modes item -- how can it hurt (race, partial write, hostile input, overflow, unbounded growth, failed rollback, an illegal state)?"
+    elif [ "$fm_modes" -eq 0 ]; then review_bad="failure-model.md has no ## Modes item -- how can it hurt (race, partial write, hostile input, overflow, unbounded growth, failed rollback, an illegal state, duplicate delivery, a burst on recovery)?"
     else
       fm_row="safe because: $(cell "${fm_safe:0:200}") (certainty: $fm_cert; proved by: $(cell "${fm_proof:0:120}"); $fm_modes mode(s))"
       echo "  ✓ failure model: $fm_row"

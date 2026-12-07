@@ -134,6 +134,8 @@ fm "the lock" tested "bash tests/rate_limit.test.sh" "- two resets race -- suite
 check "evidence: one bad mode among good ones fails" '! "$ANT" evidence burst-reset --tier 3 > "$T/f7b" 2>&1 && grep -q "a reset during a deploy" "$T/f7b"'
 fm "the lock" tested "bash tests/rate_limit.test.sh" ""
 check "evidence: no mode fails" '! "$ANT" evidence burst-reset --tier 3 > "$T/f8" 2>&1 && grep -q "no ## Modes item" "$T/f8"'
+# @S-evidence-026
+check "evidence: the no-mode hint names duplicate delivery and a burst on recovery" 'grep -q "duplicate delivery, a burst on recovery" "$T/f8"'
 fm
 check "evidence: a filled failure model is a row, quoted in the report" \
   '"$ANT" evidence burst-reset --tier 3 > "$T/f9" 2>&1 && grep -q "^| failure model | 3 | failure-model.md | safe because: the reset runs under the bucket lock (certainty: tested; proved by: bash tests/rate_limit.test.sh; 1 mode(s)) |" .ant/work/burst-reset/EVIDENCE.md && sed -n "/^## Failure model/,/^## /p" .ant/work/burst-reset/EVIDENCE.md | grep -q "^> - certainty: tested" || { cat "$T/f9"; false; }'

@@ -46,6 +46,8 @@ Written before the review, by the author, in `.ant/work/<name>/failure-model.md`
 - a reset during a deploy hits the old schema -- known limit: the migration is additive
 ```
 
+Work that goes through a queue, a retry or a writing step also answers two modes: duplicate delivery -- a test that delivers every message twice and sees one effect; a burst on recovery -- a restart-under-backlog test whose downstream stays under its limit.
+
 `proved by: none -- <why>` is allowed below tested, and the report warns that the fact is unproven. The reviewers get the file with the diff: the fact is the first thing to attack.
 
 ## What blocks, and what is dropped
