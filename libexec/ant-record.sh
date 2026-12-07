@@ -509,8 +509,12 @@ case "${1:-} ${2:-}" in
     problems=0
     say_bad() { echo "  ✗ $*"; problems=$((problems + 1)); }
     nl=0 nd=0 ng=0
+    # S-lessons-012
+    nl="$( { [ ! -f "$lessons" ] || grep -oE '^## L-[0-9]+' "$lessons" | sed 's/^## //'
+             index_rows | cut -d' ' -f1
+             [ -z "$archive" ] || [ ! -f "$archive" ] || grep -oE '^## L-[0-9]+' "$archive" | sed 's/^## //'
+           } | sort -u | wc -l | tr -d " " )"
     if [ -f "$lessons" ]; then
-      nl="$(grep -cE '^## L-[0-9]+' "$lessons")"
       dup="$(grep -oE '^## L-[0-9]+' "$lessons" | sort | uniq -d | sed 's/^## //' | tr '\n' ' ')"
       [ -z "$dup" ] || say_bad "$lessons: lesson id used twice: $dup"
       kb=$(( $(wc -c < "$lessons") / 1024 ))

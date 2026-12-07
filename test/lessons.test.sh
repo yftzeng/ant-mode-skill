@@ -239,6 +239,8 @@ check "index only: new writes the full text to the archive and only a plain inde
   '[ "$rc" = 0 ] && ! grep -q "^## L-002" "$L" && [ "$(grep "^| L-" "$L" | tail -1)" = "| L-002 | Gates must be one command |" ] && ! grep -q "\*\*L-" "$L" && section "$A" L-002 | head -1 | grep -q "^## L-002 Gates must be one command (" && section "$A" L-002 | grep -q "^\*\*Enforced by\*\*:" || { cat "$T/x1" "$L" "$A"; false; }'
 check "index only: new says where the full text went" 'grep -q "^ant record: L-002 -> $A (full text; index row in $L)" "$T/x1"'
 check "index only: lint is green right after" '"$ANT" record lint > "$T/x2" 2>&1 || { cat "$T/x2"; false; }'
+# @S-lessons-012
+check "index only: lint counts the lessons in the index and the archive" 'last "$T/x2" | grep -q "OK (2 lessons," || { cat "$T/x2"; false; }'
 F=$(mkrepo indexfresh)
 cd "$F" || exit 2
 mkdir -p .ant docs; printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\nlessons_loaded=index\n' > .ant/config
@@ -255,6 +257,7 @@ check "index only: lint names a full text in the loaded file, and the way out" \
 "$ANT" record archive L-003 >/dev/null 2>&1
 check "index only: archived, the row stays plain and lint is green again" \
   'grep -qx "| L-003 | loaded |" "$L" && "$ANT" record lint > "$T/x4" 2>&1 || { cat "$T/x4" "$L"; false; }'
+check "index only: an archived lesson is counted once" 'last "$T/x4" | grep -q "OK (3 lessons," || { cat "$T/x4"; false; }'
 cp "$L" "$T/x-plain"; cp "$A" "$T/x-plain-a"
 awk '/^## L-001/ { skip = 1; next } /^## L-/ { skip = 0 } !skip' "$T/x-plain-a" > "$A"
 check "index only: lint fails for a plain row whose full text is not in the archive" '! "$ANT" record lint > "$T/x4c" 2>&1 && grep -q "L-001: index says" "$T/x4c" || { cat "$T/x4c"; false; }'

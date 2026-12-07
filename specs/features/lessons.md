@@ -66,6 +66,11 @@ Feature: lessons
     Then  it prints each line it would change as "- <old>" and "+ <new>", says "dry run: <k> line(s) would change -- ant record migrate-index --apply", and writes nothing
     And   with --apply the header becomes "| ID | Rule |", its separator "|---|---|", each row "| L-<n> | <title> |", every other line is unchanged, and lint is green
     And   it refuses (exit 1, nothing written) without lessons_loaded=index, and while a row says here (ant record archive L-<n> first); an index already plain is "nothing to migrate"
+  @S-lessons-012
+  Scenario: lint counts every lesson the record holds, whichever file holds its text
+    Given lessons_loaded=index, an index of n rows "| L-<n> | <title> |" and their full texts in the archive
+    When  ant record lint
+    Then  its OK line says "(n lessons, ...)": the distinct L-<n> ids among the loaded file's headings, its index rows and the archive's headings, never only the loaded file's headings
 ```
 
 ## Must NOT
@@ -80,3 +85,4 @@ Feature: lessons
 - 2026-12-01 · +S-lessons-006 +S-lessons-007 ~N-lessons-001 +N-lessons-003 · decision: none -- a correction becomes a check the first time it is made, not the second; a lessons file of prose loaded every session enforces nothing by itself, so each lesson names its check, and the lessons written before the rule are listed by id so the list can only shrink (salvaged from an earlier in-repo branch)
 - 2026-12-01 · +S-lessons-008 · decision: none -- a repo that keeps its loaded lessons file index-only (a small lessons_max_kb) still got the full text of every new lesson in the loaded file from ant record new lesson, to be archived by hand; lessons_loaded=index writes it straight to the archive
 - 2026-12-07 · ~S-lessons-008 +S-lessons-009 +S-lessons-010 +S-lessons-011 ~N-lessons-002 · decision: none -- sync with no full text in the loaded file turned every archive line blank (an awk FNR==NR test read an empty first file as the archive) and an unknown argument ran it; under index mode the third index column always said archived, so the index takes the plain two-column form, with a one-command migration for an index in the old form
+- 2026-12-07 · +S-lessons-012 · decision: none -- under lessons_loaded=index the OK line counted only full-text headings in the loaded file, which holds none, so a record of 135 lessons reported 0 lessons
