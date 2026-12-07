@@ -159,6 +159,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.13.6
+
+- `ant backlog timeline` names the Optimal plan: its first line is `Optimal: B0 6 → B1 1, 2 → ...`, derived from the milestones in order and never written in the plan (the header with the hours and count follows it). Fastest becomes structured, `"fastest": {"order": ["5", "1", "2", "3", "4"], "why": "<short reason>"}`, drawn as `Fastest: 5 → 1 → 2 → 3 → 4, <why>` or `Fastest: same as Optimal`; the renderer refuses an id that is not a row, a row missing or there twice, an order that differs with no why, and a why that repeats the Fastest label. The string form still draws, with a warning on stderr, for 0.13.6 only. Schedule timelines are unchanged. Pinned repositories re-pin (`scripts/ant --tree-hash`).
+
 ## Changes in 0.13.5
 
 - A change states its outcome before approval: `ant change new <name> --outcome "<who can do or see what>" --not "<what it will not do>"` (or `ant change outcome <name>`). From tier 2 up `ant change approve`, and the auto approval in `ant evidence`, refuse without it (`--tier 1` waives it); approvals recorded before 0.13.5 are not re-checked. An edit to the outcome after approval is drift. `ant evidence` needs one walk line `Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how> [outcome <hash>]` (the hash `ant change outcome` prints; a walk of another outcome fails); `scripts/commit.sh --change` adds `Outcome`, `Outcome-not` and `Outcome-walk` trailers. Why and how to use it: `references/workflow.md`, "The outcome". Pinned repositories re-pin (`scripts/ant --tree-hash`) and copy the kit again (`ant init`).

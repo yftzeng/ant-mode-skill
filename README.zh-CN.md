@@ -135,6 +135,10 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.13.6 的变更
+
+- `ant backlog timeline` 标出 Optimal 方案：第一行是 `Optimal：B0 6 → B1 1、2 → ...`，由 milestones 依序推导，不写在 plan 里（时数与条数的标头接在它后面）。Fastest 改为结构化：`"fastest": {"order": ["5", "1", "2", "3", "4"], "why": "<简短理由>"}`，画成 `Fastest：5 → 1 → 2 → 3 → 4、<why>` 或 `Fastest：与 Optimal 相同`；不是 row 的 id、漏掉或重复的 row、顺序与 Optimal 不同却没有 why、why 重复 Fastest 标签，都会被拒绝。字符串形式仍可画出并在 stderr 警告，只保留到 0.13.6。schedule 时间轴不变。钉住版本的 repo 要重新钉（`scripts/ant --tree-hash`）。
+
 ## 0.13.5 的变更
 
 - 变更在批准前先写下成果：`ant change new <name> --outcome "<谁能做到或看到什么>" --not "<不做什么>"`（或 `ant change outcome <name>`）。tier 2 以上 `ant change approve` 与 `ant evidence` 的自动批准没有它就拒绝（`--tier 1` 免除）；0.13.5 之前记录的批准不再检查。批准后改动成果算漂移。`ant evidence` 需要一行 walk 记录 `Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <怎么走的> [outcome <hash>]`（hash 由 `ant change outcome` 打印；走的是别的成果就失败）；`scripts/commit.sh --change` 加上 `Outcome`、`Outcome-not`、`Outcome-walk` trailer。原因与用法：`references/workflow.md` 的 "The outcome"。钉住版本的 repo 要重新钉（`scripts/ant --tree-hash`）并重新复制 kit（`ant init`）。
