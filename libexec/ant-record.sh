@@ -510,10 +510,11 @@ case "${1:-} ${2:-}" in
     say_bad() { echo "  ✗ $*"; problems=$((problems + 1)); }
     nl=0 nd=0 ng=0
     # S-lessons-012
-    nl="$( { [ ! -f "$lessons" ] || grep -oE '^## L-[0-9]+' "$lessons" | sed 's/^## //'
-             index_rows | cut -d' ' -f1
-             [ -z "$archive" ] || [ ! -f "$archive" ] || grep -oE '^## L-[0-9]+' "$archive" | sed 's/^## //'
-           } | sort -u | wc -l | tr -d " " )"
+    ids_here="" ids_arch=""
+    [ ! -f "$lessons" ] || ids_here="$(grep -oE '^## L-[0-9]+' "$lessons" | sed 's/^## //')"
+    ids_index="$(index_rows | cut -d' ' -f1)"
+    [ -z "$archive" ] || [ ! -f "$archive" ] || ids_arch="$(grep -oE '^## L-[0-9]+' "$archive" | sed 's/^## //')"
+    nl="$(printf '%s\n' "$ids_here" "$ids_index" "$ids_arch" | awk 'NF' | sort -u | wc -l | tr -d " ")"
     if [ -f "$lessons" ]; then
       dup="$(grep -oE '^## L-[0-9]+' "$lessons" | sort | uniq -d | sed 's/^## //' | tr '\n' ' ')"
       [ -z "$dup" ] || say_bad "$lessons: lesson id used twice: $dup"
