@@ -49,6 +49,7 @@ Feature: review setup
     And   a listed reviewer equal to the author is dropped; a reviewer whose vendor is not available here is replaced by the default for that tier, and the plan says which
     And   tier 3-4 are topped up from the defaults to their count; a tier 4 with no reviewer from another vendor does not gain one and names no model outside .ant/config: it prints ".ant/config names no reviewer from another vendor for tier 4 -- the operator's choice; run the list below, do not add one" (and nothing when the config already has one); a tier 3-4 with no reviewer available fails
     And   tier 1 or 2 with nothing chosen ends "ant review plan: none (optional at tier <N>)"; a tier never set up uses the defaults
+    And   review_tier<N> is found wherever it sits in .ant/config, however long the file: a key that is there is never read as never set up
 
   @S-review-setup-008
   Scenario: an OpenAI reviewer's usage is a cost when a price is set
@@ -181,3 +182,4 @@ Feature: review setup
 - 2026-11-28 · +S-review-setup-021 · decision: none -- operator (2026-11-27, QA uplift from pstack): the review standard follows pstack's current interrogate (only findings a run proves survive, a Dropped list) and blast-radius (the one safety fact); comments are kept but checked, not pstack's no-comments
 - 2026-12-01 · ~S-review-setup-016 · decision: none -- coordinator 2026-12-01: a repo may set a budget that grows with the change (review_budget_tier<N>_base=), and a set budget is checked before each round by plan --change (feature review-budget); none stays the default
 - 2026-12-06 · +S-review-setup-022 · decision: none -- backlog P0 parts 2 and 3 (ponytail-review, MIT): the reviewer states the load it assumed, every finding has four parts and one numbering across groups, the callers of a changed signature are read, and a reuse lens names the existing path the change duplicates
+- 2026-12-07 · ~S-review-setup-005 · decision: none -- a 16 KB .ant/config read as "tier 4 was never set up" and the plan named the default reviewer, another vendor, in place of the configured one: the key test piped the file into grep -q, which exits at the first match, and under pipefail the writer's SIGPIPE (141) made a found key read as absent; the file is now read whole before it is matched, at every site that did this

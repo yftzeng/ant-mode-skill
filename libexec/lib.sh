@@ -567,7 +567,7 @@ gate_env_run() {  # <command...>
   done
   env -i "${a[@]}" "$@"
 }
-conf_has() { repo_file "$ROOT/.ant/config" | grep -q "^$1="; }
+conf_has() { local t; t="$(repo_file "$ROOT/.ant/config")" || return 1; grep -q "^$1=" <<<"$t"; }  # read whole: grep -q in a pipe is SIGPIPE (S-review-setup-005)
 # Set a key, replacing its first line or appending one.
 conf_set() {  # <key> <value>
   local f="$ROOT/.ant/config" t c="" crc=0

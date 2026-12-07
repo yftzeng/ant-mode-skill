@@ -162,6 +162,7 @@ every caller the day the plugin is removed.
 ## Changes in 0.13.5
 
 - A change states its outcome before approval: `ant change new <name> --outcome "<who can do or see what>" --not "<what it will not do>"` (or `ant change outcome <name>`). From tier 2 up `ant change approve`, and the auto approval in `ant evidence`, refuse without it (`--tier 1` waives it); approvals recorded before 0.13.5 are not re-checked. An edit to the outcome after approval is drift. `ant evidence` needs one walk line `Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how>`; `scripts/commit.sh --change` adds `Outcome`, `Outcome-not` and `Outcome-walk` trailers. Why and how to use it: `references/workflow.md`, "The outcome". Pinned repositories re-pin (`scripts/ant --tree-hash`) and copy the kit again (`ant init`).
+- A key in `.ant/config` is found however long the file: `review_tier<N>=` and other keys were piped into `grep -q`, whose early exit killed the reader with SIGPIPE under `pipefail`, so a 16 KB config read as "tier 4 was never set up" and `ant review plan` named the default reviewer, another vendor. The same fix in `ant nightly` and the session-start and stop hooks; `test/raw-read.test.sh` bans the form.
 - `ant record lint`: each part of the lesson count (loaded headings, index rows, archive headings) has a test of its own. Behaviour unchanged.
 
 ## Changes in 0.13.4

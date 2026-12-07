@@ -138,6 +138,7 @@ kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼
 ## 0.13.5 的變更
 
 - 變更在核准前先寫下成果：`ant change new <name> --outcome "<誰能做到或看到什麼>" --not "<不做什麼>"`（或 `ant change outcome <name>`）。tier 2 以上 `ant change approve` 與 `ant evidence` 的自動核准沒有它就拒絕（`--tier 1` 免除）；0.13.5 之前記錄的核准不再檢查。核准後改動成果算漂移。`ant evidence` 需要一行 walk 紀錄 `Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <怎麼走的>`；`scripts/commit.sh --change` 加上 `Outcome`、`Outcome-not`、`Outcome-walk` trailer。原因與用法：`references/workflow.md` 的 "The outcome"。釘住版本的 repo 要重新釘（`scripts/ant --tree-hash`）並重新複製 kit（`ant init`）。
+- `.ant/config` 的鍵不論檔案多長都讀得到：`review_tier<N>=` 等鍵原本以管線交給 `grep -q`，它找到就提早結束，在 `pipefail` 下讀取端收到 SIGPIPE，於是 16 KB 的設定被讀成「tier 4 從未設定」，`ant review plan` 改列預設審查者（另一家廠商）。`ant nightly` 與 session-start、stop hook 同樣修正；`test/raw-read.test.sh` 禁止這種寫法。
 - `ant record lint`：lessons 計數的每一部分（載入檔標題、索引列、封存檔標題）各有自己的測試。行為不變。
 
 ## 0.13.4 的變更

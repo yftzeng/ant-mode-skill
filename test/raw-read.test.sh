@@ -69,5 +69,12 @@ scan "$T/tree" > "$T/stale" 2>&1; rs=$?
 check "an allow-list entry that matches no read any more fails the check" \
   '[ "$rs" -eq 1 ] && grep -q "^stale raw-read.allow entry .*cat .ant/gone" "$T/stale"'
 
+# @S-review-setup-005
+# A repository file piped into a reader that stops early (grep -q, head) dies
+# of SIGPIPE under pipefail, and a found key reads as absent. Read it whole.
+hits="$(grep -nE 'repo_file[^|]*\|[[:space:]]*grep[[:space:]]+-q' "$HOME_DIR"/libexec/*.sh "$HOME_DIR"/hooks/*.sh 2>/dev/null)"
+check "no repo_file is piped into grep -q (SIGPIPE under pipefail reads a found key as absent)" '[ -z "$hits" ] || { printf "%s\n" "$hits"; false; }'
+probe="$(grep -cE 'repo_file[^|]*\|[[:space:]]*grep[[:space:]]+-q' <<<'repo_file "$f" | grep -q "^k="')"
+check "the scan matches the form it bans" '[ "$probe" = 1 ]'
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

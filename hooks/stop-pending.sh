@@ -10,6 +10,6 @@ have git || exit 0
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 # Through lib.sh repo_file (S-antchup-012): a committed .ant/config linked to
 # /dev/zero made this hook read forever at every stop, in any repository.
-( cd "$top" && . "$(dirname "${BASH_SOURCE[0]}")/../libexec/lib.sh" 2>/dev/null && repo_file .ant/config | grep -qx 'review_stop_hook=on' ) 2>/dev/null || exit 0
+( cd "$top" && . "$(dirname "${BASH_SOURCE[0]}")/../libexec/lib.sh" 2>/dev/null && t="$(repo_file .ant/config)" && grep -qx 'review_stop_hook=on' <<<"$t" ) 2>/dev/null || exit 0
 have python3 || exit 0
 exec python3 "$(dirname "${BASH_SOURCE[0]}")/../libexec/ant-review-budget.py" pending --hook

@@ -68,7 +68,7 @@ fi
 # S-antchup-012: the repository's files are read through lib.sh repo_file
 # (conf included) -- no link, a regular file, capped: this text goes into the
 # session's context in any repository, a clone included.
-if [ -f "$root/.ant/config" ] && ( cd "$root" && . "$HERE/libexec/lib.sh" 2>/dev/null && repo_file .ant/config | grep -q '^nightly=on' ) 2>/dev/null; then
+if [ -f "$root/.ant/config" ] && ( cd "$root" && . "$HERE/libexec/lib.sh" 2>/dev/null && t="$(repo_file .ant/config)" && grep -q '^nightly=on' <<<"$t" ) 2>/dev/null; then
   ( cd "$root" && bash "$HERE/libexec/ant-nightly.sh" line 2>/dev/null | head -1 | LC_ALL=C tr -d '[:cntrl:]' | cut -c1-300; echo ) 2>/dev/null | grep .
 fi
 # The vendored kit's version, only as a version: anything else says nothing.

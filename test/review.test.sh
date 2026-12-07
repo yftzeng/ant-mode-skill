@@ -305,5 +305,13 @@ check "doctor: a retired review_rounds_tier3= key is named, with its successor" 
 printf 'gate=true\n' > .ant/config
 check "doctor: no retired key, no retired line" 'HOME="$H" "$ANT" doctor > "$T/rr2" 2>&1; ! grep -q "is retired" "$T/rr2"'
 
+# @S-review-setup-005
+# A key early in a long .ant/config is still set: grep -q stopping at the
+# match must not turn the reader's SIGPIPE into "never set up".
+mkdir -p "$T/long"; ( cd "$T/long" && git init -q . )
+{ printf 'review_tier4=sonnet\n'; for i in $(seq 1 2000); do printf '# filler line %04d so the file is far longer than one pipe write\n' "$i"; done; } > "$T/long/.ant-config"
+mkdir -p "$T/long/.ant" && mv "$T/long/.ant-config" "$T/long/.ant/config"
+check "plan: a key early in a long .ant/config is read, not taken for never set up" \
+  '( cd "$T/long" && "$ANT" review plan --tier 4 --author opus --available claude > "$T/lg" 2>&1 ) && ! grep -q "never set up" "$T/lg" && last "$T/lg" | grep -qx "ant review plan: sonnet" || { tail -3 "$T/lg"; false; }'
 echo "review.test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
