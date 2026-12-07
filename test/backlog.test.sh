@@ -710,6 +710,17 @@ fast_refused "a why that starts with the label" 'p["fastest"]["why"]="fastest fi
 fast_refused "a string that repeats the label" 'p["fastest"]="Fastest: 1 -> 2"' "repeats the Fastest label"
 fast_refused "an order that is not a list" 'p["fastest"]["order"]="1,2"' '"order": [<n>, ...]'
 fast_refused "a line over the width limit" 'p["fastest"]["why"]="x"*120' "wider than 100 columns"
+fast_refused "a why with a newline (a second, unchecked Fastest line)" 'p["fastest"]["why"]="ok\nFastest  9 -> 8"' "control or format character"
+fast_refused "a why with an escape sequence" 'p["fastest"]["why"]="\x1b]0;t\x07 ok"' "control or format character"
+fast_refused "a why with a zero-width character inside the label" 'p["fastest"]["why"]="Fast\u200best: 1 -> 2"' "control or format character"
+fast_refused "a string fastest with a newline" 'p["fastest"]="1 -> 2\nOptimal: X"' "control or format character"
+fast_refused "a fullwidth label in the why" 'p["fastest"]["why"]="\uff26\uff41\uff53\uff54\uff45\uff53\uff54\uff1a 1 -> 2"' "repeats the Fastest label"
+python3 -c "import json,sys; p=json.load(open(sys.argv[1])); p['fastest']['why']='x'*5000; json.dump(p, open(sys.argv[2],'w'))" "$T/plan.json" "$T/widef.json"
+"$ANT" backlog timeline "$T/rows.json" "$T/widef.json" > "$T/tlw" 2>&1; rc=$?
+check "timeline: the width refusal quotes a clipped line, not the whole of it" '[ $rc -eq 1 ] && grep -q "wider than 100 columns" "$T/tlw" && [ "$(wc -c < "$T/tlw")" -lt 600 ]'
+python3 -c "import sys; open(sys.argv[1],'w').write('['*100000 + ']'*100000)" "$T/deep.json"
+"$ANT" backlog timeline "$T/rows.json" "$T/deep.json" > "$T/tld" 2>&1; rc=$?
+check "timeline: JSON nested too deep is refused with exit 1, not a traceback" '[ $rc -eq 1 ] && ! grep -q Traceback "$T/tld"'
 python3 -c "import json,sys; p=json.load(open(sys.argv[1])); p['fastest']='1 -> 2, the cheap one waits'; json.dump(p, open(sys.argv[2],'w'))" "$T/plan.json" "$T/oldf.json"
 "$ANT" backlog timeline "$T/rows.json" "$T/oldf.json" > "$T/tlo" 2> "$T/tlo.err"; rc=$?
 check "fastest: the string form still draws for 0.13.6, with a deprecation line on stderr" \

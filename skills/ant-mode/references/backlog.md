@@ -50,7 +50,7 @@ Every candidate must answer three questions; one that cannot is not understood y
 
 Give both orderings. They differ in what they optimise, not in what they include; giving only one decides for the user what to optimise.
 
-- **Fastest = Impact -> Domain -> Dependence**: when does the first fix land? It skips what is blocked (and says where) and accepts leaving debt. State the tie-break: among unblocked items compare Impact, but **landable beats large** -- a defect with no reproduction cannot be the first thing fixed; say "first make it observable, then fix it".
+- **Fastest = Impact -> Domain -> Dependence**: when does the first fix land? It puts what is blocked last (and its why says where) and accepts leaving debt. State the tie-break: among unblocked items compare Impact, but **landable beats large** -- a defect with no reproduction cannot be the first thing fixed; say "first make it observable, then fix it".
 - **Optimal = Dependence -> Domain -> Impact**: what does finishing all of it cost? Unblockers first, same domain together, Impact only breaks ties within a layer.
 
 When the two disagree, the disagreement is the information: it points at the items that hurt now but would be done twice, or that hurt little but block three others.

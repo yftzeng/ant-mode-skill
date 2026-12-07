@@ -47,6 +47,7 @@ import json
 import math
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 # No __pycache__ in the plugin's libexec/.
@@ -197,12 +198,21 @@ def optimal_order(plan: dict) -> list[str]:
     return [str(n) for m in plan.get("milestones", []) for n in m.get("items", [])]
 
 
+def _text_problems(what: str, v: str) -> list[str]:
+    """A newline in it would add a line nobody checked (review r1)."""
+    if any(unicodedata.category(c) in ("Cc", "Cf") for c in v):
+        return [f"{what} holds a control or format character (newline, escape, zero-width, bidi)"]
+    if _LABEL.search(unicodedata.normalize("NFKC", v)):
+        return [f"{what} repeats the Fastest label: the renderer writes it"]
+    return []
+
+
 def fastest_problems(ns: list[str], plan: dict) -> list[str]:
     f = plan.get("fastest")
     if not f:
         return ["no fastest (where Fastest differs from Optimal, and why)"]
     if isinstance(f, str):
-        return ["fastest repeats the Fastest label: the renderer writes it"] if _LABEL.search(f) else []
+        return _text_problems("fastest", f)
     if not isinstance(f, dict) or not isinstance(f.get("order"), list) \
             or not all(isinstance(n, (str, int)) for n in f["order"]) or not isinstance(f.get("why", ""), str):
         return ['fastest is {"order": [<n>, ...], "why": "<short reason>"}']
@@ -214,8 +224,7 @@ def fastest_problems(ns: list[str], plan: dict) -> list[str]:
     for n in sorted(set(order) - set(ns)):
         bad.append(f"fastest order item {n} is not a row")
     why = f.get("why", "").strip()
-    if _LABEL.search(why):
-        bad.append("fastest why repeats the Fastest label: the renderer writes it")
+    bad += _text_problems("fastest why", why)
     if not bad and order != optimal_order(plan) and not why:
         bad.append("fastest differs from Optimal and gives no why")
     return bad
@@ -296,7 +305,7 @@ def render(rows: list[dict], plan: dict, lang: str = "en") -> str:
     wide = [ln for ln in out if width(ln) > MAX_W]
     if wide:
         raise ValueError(f"{len(wide)} line(s) wider than {MAX_W} columns; shorten a title, "
-                         f"the aside, fastest or the batches: {wide[0]!r}")
+                         f"the aside, fastest or the batches: {clip(wide[0], 120)!r}")
     return "\n".join(out)
 
 
@@ -350,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         rows = json.loads(Path(args[0]).read_text(encoding="utf-8"))
         plan = json.loads(Path(args[1]).read_text(encoding="utf-8"))
         print(render(rows, plan, lang))
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as e:
         print(f"render_timeline: {e}", file=sys.stderr)
         return 1
     return 0
