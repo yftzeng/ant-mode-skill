@@ -102,6 +102,8 @@ _RANGE = re.compile(
 # The doubled prefix ("Fastest: Fastest: 6 -> 3") drew fine before 0.13.6.
 _LABEL = re.compile(r"(?i)^\s*fastest\b|\bfastest\s*[:：]")
 ARROW = " → "
+# Characters that draw a line, or a look, nobody checked (review r1, r2).
+_CTL = ("Cc", "Cf", "Zl", "Zp")
 _DATE = re.compile(r"\b(?:19|20)\d\d-\d{1,2}\b")
 
 
@@ -200,8 +202,8 @@ def optimal_order(plan: dict) -> list[str]:
 
 def _text_problems(what: str, v: str) -> list[str]:
     """A newline in it would add a line nobody checked (review r1)."""
-    if any(unicodedata.category(c) in ("Cc", "Cf") for c in v):
-        return [f"{what} holds a control or format character (newline, escape, zero-width, bidi)"]
+    if any(unicodedata.category(c) in _CTL for c in v):
+        return [f"{what} holds a control or format character (newline, line separator, escape, zero-width, bidi)"]
     if _LABEL.search(unicodedata.normalize("NFKC", v)):
         return [f"{what} repeats the Fastest label: the renderer writes it"]
     return []
@@ -302,6 +304,10 @@ def render(rows: list[dict], plan: dict, lang: str = "en") -> str:
             print('render_timeline: a string fastest is deprecated and goes after 0.13.6: write '
                   '{"order": [<n>, ...], "why": "<short reason>"}', file=sys.stderr)
         out.append(t["fastest"] + fastest_text(plan, t))
+    ctl = [i for i, ln in enumerate(out) if any(unicodedata.category(c) in _CTL for c in ln)]
+    if ctl and not sched:
+        raise ValueError(f"line {ctl[0] + 1} holds a control or format character (newline, line separator, "
+                         f"escape, zero-width, bidi): {clip(out[ctl[0]], 120)!r}")
     wide = [ln for ln in out if width(ln) > MAX_W]
     if wide:
         raise ValueError(f"{len(wide)} line(s) wider than {MAX_W} columns; shorten a title, "

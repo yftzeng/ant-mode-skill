@@ -714,6 +714,12 @@ fast_refused "a why with a newline (a second, unchecked Fastest line)" 'p["faste
 fast_refused "a why with an escape sequence" 'p["fastest"]["why"]="\x1b]0;t\x07 ok"' "control or format character"
 fast_refused "a why with a zero-width character inside the label" 'p["fastest"]["why"]="Fast\u200best: 1 -> 2"' "control or format character"
 fast_refused "a string fastest with a newline" 'p["fastest"]="1 -> 2\nOptimal: X"' "control or format character"
+fast_refused "a why with a line separator (U+2028)" 'p["fastest"]["why"]="ok\u2028Optimal: forged"' "control or format character"
+fast_refused "a milestone title with a newline (any field, not only fastest)" 'p["milestones"][0]["title"]="t\nFastest: forged"' "control or format character"
+fast_refused "an aside with an escape sequence" 'p["aside"]=["x\x1b[31mred"]' "control or format character"
+fast_refused "a cost with an escape sequence" 'p["cost"]="\x1b[2J"' "control or format character"
+python3 -c "import json,sys; r=json.load(open(sys.argv[1])); r[0]['item']='a\nFastest: 7'; json.dump(r, open(sys.argv[2],'w'))" "$T/rows.json" "$T/rowsnl.json"
+check "fastest refuses: a row item with a newline" '! "$ANT" backlog timeline "$T/rowsnl.json" "$T/plan.json" > "$T/tln" 2>&1 && grep -q "control or format character" "$T/tln"'
 fast_refused "a fullwidth label in the why" 'p["fastest"]["why"]="\uff26\uff41\uff53\uff54\uff45\uff53\uff54\uff1a 1 -> 2"' "repeats the Fastest label"
 python3 -c "import json,sys; p=json.load(open(sys.argv[1])); p['fastest']['why']='x'*5000; json.dump(p, open(sys.argv[2],'w'))" "$T/plan.json" "$T/widef.json"
 "$ANT" backlog timeline "$T/rows.json" "$T/widef.json" > "$T/tlw" 2>&1; rc=$?
