@@ -135,6 +135,10 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.13.7 的變更
+
+- tier 3 的 failure model 多列兩種要考慮的模式：重複投遞（duplicate delivery）與恢復時的突發（a burst on recovery）。SKILL.md 列出它們，`## Modes` 空白時 `ant evidence` 的提示會點名它們，`references/review.md` 說明各由哪一層涵蓋，`references/gauntlet.md` 各有一列（每則訊息投遞兩次的測試；積壓下重啟的測試）。釘住版本的 repo 要重新釘（`scripts/ant --tree-hash`）；kit 不變。
+
 ## 0.13.6 的變更
 
 - `ant backlog timeline` 標出 Optimal 方案：第一行是 `Optimal：B0 6 → B1 1、2 → ...`，由 milestones 依序推導，不寫在 plan 裡（時數與條數的標頭接在它後面）。Fastest 改為結構化：`"fastest": {"order": ["5", "1", "2", "3", "4"], "why": "<簡短理由>"}`，畫成 `Fastest：5 → 1 → 2 → 3 → 4、<why>` 或 `Fastest：與 Optimal 相同`；不是 row 的 id、漏掉或重複的 row、順序與 Optimal 不同卻沒有 why、why 重複 Fastest 標籤，都會被拒絕。字串形式仍可畫出並在 stderr 警告，只保留到 0.13.6。schedule 時間軸不變。釘住版本的 repo 要重新釘（`scripts/ant --tree-hash`）。

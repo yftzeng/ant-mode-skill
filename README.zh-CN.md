@@ -135,6 +135,10 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.13.7 的变更
+
+- tier 3 的 failure model 多列两种要考虑的模式：重复投递（duplicate delivery）与恢复时的突发（a burst on recovery）。SKILL.md 列出它们，`## Modes` 为空时 `ant evidence` 的提示会点名它们，`references/review.md` 说明各由哪一层覆盖，`references/gauntlet.md` 各有一行（每条消息投递两次的测试；积压下重启的测试）。钉住版本的 repo 要重新钉（`scripts/ant --tree-hash`）；kit 不变。
+
 ## 0.13.6 的变更
 
 - `ant backlog timeline` 标出 Optimal 方案：第一行是 `Optimal：B0 6 → B1 1、2 → ...`，由 milestones 依序推导，不写在 plan 里（时数与条数的标头接在它后面）。Fastest 改为结构化：`"fastest": {"order": ["5", "1", "2", "3", "4"], "why": "<简短理由>"}`，画成 `Fastest：5 → 1 → 2 → 3 → 4、<why>` 或 `Fastest：与 Optimal 相同`；不是 row 的 id、漏掉或重复的 row、顺序与 Optimal 不同却没有 why、why 重复 Fastest 标签，都会被拒绝。字符串形式仍可画出并在 stderr 警告，只保留到 0.13.6。schedule 时间轴不变。钉住版本的 repo 要重新钉（`scripts/ant --tree-hash`）。

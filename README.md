@@ -159,6 +159,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.13.7
+
+- The tier 3 failure model names two more modes to consider, duplicate delivery and a burst on recovery: SKILL.md lists them, the hint `ant evidence` prints for an empty `## Modes` names them, `references/review.md` says which layer covers each and `references/gauntlet.md` has a row for each (a test that delivers every message twice; a restart-under-backlog test). Pinned repositories re-pin (`scripts/ant --tree-hash`); the kit is unchanged.
+
 ## Changes in 0.13.6
 
 - `ant backlog timeline` names the Optimal plan: its first line is `Optimal: B0 6 → B1 1, 2 → ...`, derived from the milestones in order and never written in the plan (the header with the hours and count follows it). Fastest becomes structured, `"fastest": {"order": ["5", "1", "2", "3", "4"], "why": "<short reason>"}`, drawn as `Fastest: 5 → 1 → 2 → 3 → 4, <why>` or `Fastest: same as Optimal`; the renderer refuses an id that is not a row, a row missing or there twice, an order that differs with no why, and a why that repeats the Fastest label. The string form still draws, with a warning on stderr, for 0.13.6 only. Schedule timelines are unchanged. Pinned repositories re-pin (`scripts/ant --tree-hash`).
