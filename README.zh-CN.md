@@ -135,6 +135,12 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.13.2 的变更
+
+- **`ant record sync` 不再把归档文件清成空白。** 加载的 lessons 文件没有任何全文时（`lessons_loaded=index` 下只有索引的文件），sync 会把归档文件每一行变成空行，还打印 OK：awk 的 `FNR == NR` 判断把空的“加载 id 列表”当成归档文件来读。现在没有内容要复制时 sync 什么都不改写；某一节在加载文件里没有对应全文、却会少掉一行时，它拒绝并且不写入。曾在这种形状下运行过 sync 的 repo，请从 git 还原归档文件。
+- 每个 `ant record` 子命令都会拒绝它不接受的参数（exit 2，打印用法）；以前 `ant record sync --check` 会真的执行一次 sync。
+- `lessons_loaded=index` 下，索引改用纯文本两列 `| L-<n> | <title> |`：第三列永远只会写“已归档”。旧格式的索引仍可读取，写入时沿用它自己的格式，但 `ant record lint` 会失败，直到运行 `ant record migrate-index`（试运行，逐行打印会改的内容）再运行 `ant record migrate-index --apply`。钉住版本的 repo 要重新钉（`scripts/ant --tree-hash`）。
+
 ## 0.13.1 的变更
 
 - `/backlog` 把 backlog 排序方法变成可直接下的指令，与 `/antchup` 相同；方法仍只在 `references/backlog.md`。钉住版本的 repo 要重新钉（`scripts/ant --tree-hash`）。

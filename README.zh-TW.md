@@ -135,6 +135,12 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.13.2 的變更
+
+- **`ant record sync` 不再把封存檔清成空白。** 載入的 lessons 檔沒有任何全文時（`lessons_loaded=index` 下只有索引的檔），sync 會把封存檔每一行變成空行，還印出 OK：awk 的 `FNR == NR` 判斷把空的「載入 id 清單」當成封存檔來讀。現在沒有東西要複製時 sync 什麼都不改寫；某一節在載入檔沒有對應全文、卻會少掉一行時，它拒絕並且不寫入。曾在這種形狀下跑過 sync 的 repo，請從 git 還原封存檔。
+- 每個 `ant record` 子指令都會拒絕它不接受的參數（exit 2，印出用法）；以前 `ant record sync --check` 會真的執行一次 sync。
+- `lessons_loaded=index` 下，索引改用純文字兩欄 `| L-<n> | <title> |`：第三欄永遠只會寫「已封存」。舊格式的索引仍可讀取，寫入時沿用它自己的格式，但 `ant record lint` 會失敗，直到執行 `ant record migrate-index`（試跑，逐行印出會改的內容）再執行 `ant record migrate-index --apply`。釘住版本的 repo 要重新釘（`scripts/ant --tree-hash`）。
+
 ## 0.13.1 的變更
 
 - `/backlog` 把 backlog 排序方法變成可直接下的指令，與 `/antchup` 相同；方法仍只在 `references/backlog.md`。釘住版本的 repo 要重新釘（`scripts/ant --tree-hash`）。

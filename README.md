@@ -159,6 +159,12 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.13.2
+
+- **`ant record sync` no longer blanks the archive.** With no full text in the loaded lessons file (an index-only file under `lessons_loaded=index`), sync turned every line of the archive into a blank line and printed OK: an awk `FNR == NR` test read the empty list of loaded ids as the archive. Sync now rewrites nothing when there is nothing to copy, and refuses, writing nothing, when a section it has no loaded text for would lose a line. A repo that ran sync in that shape restores its archive from git.
+- Every `ant record` subcommand refuses an argument it does not take (exit 2, usage); `ant record sync --check` used to run a real sync.
+- Under `lessons_loaded=index` the index takes the plain form `| L-<n> | <title> |`: the third column could only say archived. An old-form index is still read and written in its own form, but `ant record lint` fails it until `ant record migrate-index` (a dry run that prints each line it would change) and then `ant record migrate-index --apply`. Pinned repositories re-pin (`scripts/ant --tree-hash`).
+
 ## Changes in 0.13.1
 
 - `/backlog` runs the backlog ranking method as a command, as `/antchup` does; the method stays in `references/backlog.md`. Pinned repositories re-pin (`scripts/ant --tree-hash`).
