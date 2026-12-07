@@ -48,14 +48,15 @@ Feature: Rate limit per API key
 ## One requirement or one bug
 
 0. **Trace every system it touches** before the plan (adapted from pstack's `architect`): the callers and what they assume, the data and its migrations, wire formats and the other languages or services reading the same bytes, jobs and workers, feature flags, the UI that shows it. The plan's steps name them; one the plan does not name is how a change breaks something nobody tested.
-1. **`ant change new <name>`** records the base commit.
+1. **`ant change new <name> --outcome "<text>" [--not "<text>"]`** records the base commit and the outcome (next section); `ant change outcome <name> "<text>" [--not "<text>"]` sets or replaces it before approval.
 2. **Find before creating.** Run `ant spec find <the requirement's words>` and revise what it lists.
    - A bug is a missing or wrong scenario: add or correct the scenario that reproduces it, then go RED. When its cause is not yet known, find it first (next section).
    - A new feature file is allowed only with `ant spec new-feature <slug> --because "<why none fits>"`. The same holds for `ant record new decision "<title>" --because`. Both refuse while related ones exist, and the reason is written into the new file, where review sees it.
 3. **Approve.**
+   - From tier 2 up approval needs the outcome (`--tier 1` waives it and records so; `ant evidence` passes its `--tier`). Changes approved before 0.13.5 are not re-checked.
    - `approval=auto`: `ant change approve <name>`, or let `ant evidence` do it. The commit says `Spec-approval: auto`, and `ant push-scope` lists it with the `git show` command for its spec diff. That is where a human reads the spec, after the fact.
    - `approval=human`: show the spec diff, then `ant change approve <name> --by "<their words>"`. An answer to your question is not approval.
-   - Either way, an edit to a changed feature or to the gauntlet after approval is drift. An auto approval is re-recorded by `ant evidence`; a human one is never replaced by auto.
+   - Either way, an edit to a changed feature, the gauntlet or the outcome after approval is drift. An auto approval is re-recorded by `ant evidence`; a human one is never replaced by auto.
 4. **RED, GREEN, REFACTOR.** Each scenario added or changed needs a tagged test.
 5. **Decisions.** A design choice extends or supersedes an existing record. A superseded section is reversed in place, never deleted.
 6. **`ant spec lint`** passes, and `ant spec index` is current.
@@ -65,6 +66,20 @@ Feature: Rate limit per API key
    - layers not run, as `<layer> n-a|unavailable|substituted <reason>` lines in `.ant/work/<name>/skip`;
    - the honest notes, from `.ant/work/<name>/notes.md`.
 8. **`scripts/commit.sh --change <name> -F - -- <code> <tests> <features> <decisions>`** checks every link above and appends the trailers.
+
+## The outcome: one line before approval
+
+Misalignment is a gap between the outcome the user means and the one built. It runs two ways: **under-reach**, the literal task done and the outcome not reached (a deadline added, but the page gave up at 30 s, so the admin never saw the result), and **over-reach**, work nobody asked for. Writing the request as an outcome tells them apart:
+
+- `Outcome:` who can do or see what, when the change is done -- the target user's view, not the code's (".ant/work/<name>/outcome", two lines, `Not:` may be `none`).
+- **Depth** is everything that outcome needs to be true: do it, without asking; it is the definition of done (section 6 of the skill, moved to the start).
+- **Breadth** is a different outcome: propose it with its cost, or put it in the backlog; do not do it. `Not:` names the nearest one.
+- Show the outcome line to the user only when it differs from their literal words; otherwise just work to it.
+- Ask only when the request reads as two or more different outcomes: list two or three, each with the sign that tells it apart from the others, and say which you would pick and why (adapted from pstack's `reframe`).
+- At evidence, walk the outcome through its real entry point -- the page, the CLI, the API, the job -- and write one line in `.ant/work/<name>/walk`: `Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how it was walked, or why not>`. A change with no user-visible surface walks it the same way. `ant evidence` fails without the line; the last two words are debt, as for a journey, and the commit carries `Outcome:`, `Outcome-not:` and `Outcome-walk:` trailers.
+- A correction from the user is classed **under-reach** or **over-reach** and becomes a lesson (`ant record new lesson`) with the check that would have caught it.
+
+Whether the outcome is the right one stays judgment; the tools check only that it was stated and walked.
 
 ## A bug whose cause is unknown
 

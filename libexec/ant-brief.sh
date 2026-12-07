@@ -31,6 +31,10 @@ Written to hand over: a fresh agent resumes from this file, never the agent that
 ## Goal
 <what this task is for, in one or two lines; the brief it started from>
 
+## Outcome
+Outcome: <who can do or see what when this is done>
+Not: <what it will not do, or none>
+
 ## Decisions
 - <a choice made, and why; a question for the operator, with your recommendation first>
 
@@ -66,6 +70,9 @@ Invoke the ant-mode skill before acting: a sub-agent gets no SessionStart hook, 
 - Gates and noisy commands: scripts/logged.sh <name> -- <cmd>; the last line is the verdict.
 - Never pipe a command into tail or head when you act on its exit code: redirect to a log, capture rc=\$?, then read the log.
 - Commit only through scripts/commit.sh, and only when the task brief says so. Never push.
+
+## Outcome
+The task states an Outcome line (who can do or see what) and a Not line: everything that outcome needs is yours to do (depth); a different outcome is proposed with its cost, not done (breadth). Walk the outcome at the end and say how it came out.
 
 ## Reviews
 The reviewers .ant/config names (tier 3 = $(rv 3); tier 4 = $(rv 4)) cannot be spawned by a sub-agent: the parent runs reviews. Say in your report what needs one.

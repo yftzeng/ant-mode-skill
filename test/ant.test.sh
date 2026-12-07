@@ -12,6 +12,8 @@ bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
 # shellcheck disable=SC2016
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 last() { tail -n 1 "$1"; }
+# A change that states its outcome and has walked it (S-change-006, S-evidence-038).
+newch() { "$ANT" change new "$1" --outcome "a user sees $1 work" >/dev/null 2>&1 && printf 'Outcome: VERIFIED ran %s in the fixture\n' "$1" > ".ant/work/$1/walk"; }
 
 mkrepo() {
   local r="$T/$1"
@@ -64,6 +66,9 @@ check "doctor: a missing hook is named" '! "$ANT" doctor > "$T/d3" 2>&1 && grep 
 # @S-change-001
 check "change new: records the base commit" '"$ANT" change new rate-limit > "$T/s1" 2>&1 && [ "$(cat .ant/work/rate-limit/base)" = "$(git rev-parse HEAD)" ]'
 check "change new: refuses a name with a slash" '! "$ANT" change new ../x >/dev/null 2>&1'
+# S-change-006: from here on rate-limit states its outcome, and evidence walks it.
+printf 'Outcome: a client over the limit is refused\nNot: none\n' > .ant/work/rate-limit/outcome
+printf 'Outcome: VERIFIED ran ant evidence on the fixture and read its verdict\n' > .ant/work/rate-limit/walk
 check "change status: unapproved is not approved" '! "$ANT" change status rate-limit > "$T/s2" 2>&1 && last "$T/s2" | grep -q "unapproved"'
 # @S-change-002
 check "approval: auto by default" '"$ANT" approval > "$T/a1" 2>&1 && last "$T/a1" | grep -q "approval: auto"'
@@ -80,6 +85,34 @@ printf '# @S-limits-001\n' > tests/limits.test.sh
 check "change status: a feature changed since approval is drift" '! "$ANT" change status rate-limit > "$T/s4" 2>&1 && last "$T/s4" | grep -q "drifted"'
 "$ANT" change approve rate-limit --by "yes, with the feature" >/dev/null 2>&1
 check "change approve: binds the features changed since base" 'grep -q "^feature specs/features/limits.md [0-9a-f]\{40\}$" .ant/work/rate-limit/approval'
+# @S-change-005
+O=.ant/work/goal/outcome
+check "change new --outcome: writes the Outcome and Not lines" \
+  '"$ANT" change new goal --outcome "an admin sees the export finish" --not "no new export format" >/dev/null 2>&1 && [ "$(cat "$O")" = "$(printf "Outcome: an admin sees the export finish\nNot: no new export format")" ]'
+check "change outcome: replaces it; --not left out is none" \
+  '"$ANT" change outcome goal "a member can download the export" >/dev/null 2>&1 && [ "$(cat "$O")" = "$(printf "Outcome: a member can download the export\nNot: none")" ]'
+check "change outcome: an empty or placeholder outcome is refused and nothing is written" \
+  '! "$ANT" change outcome goal "tbd" > "$T/o1" 2>&1 && ! "$ANT" change outcome goal "" >/dev/null 2>&1 && grep -q "a member can download" "$O" && grep -q "who can do or see what" "$T/o1"'
+check "change outcome: control characters are removed, one line each" \
+  '"$ANT" change outcome goal "$(printf "a member\033[31m can\nread it")" >/dev/null 2>&1 && [ "$(wc -l < "$O" | tr -d " ")" = 2 ] && ! grep -q "$(printf "\033")" "$O"'
+check "change new: a placeholder outcome creates no change" '! "$ANT" change new goal2 --outcome "n/a" >/dev/null 2>&1 && [ ! -e .ant/work/goal2 ]'
+# @S-change-006
+"$ANT" change new bare >/dev/null 2>&1
+check "change approve: refused without an outcome, nothing recorded, the fix named" \
+  '! "$ANT" change approve bare --by "yes" > "$T/o2" 2>&1 && [ ! -e .ant/work/bare/approval ] && grep -q "ant change outcome bare" "$T/o2"'
+check "change approve --tier 1: approves without one and says so" \
+  '"$ANT" change approve bare --tier 1 --by "yes" >/dev/null 2>&1 && grep -qx "outcome none (tier 1)" .ant/work/bare/approval'
+check "change approve: a later approval at tier 2 needs it" '! "$ANT" change approve bare --by "yes" >/dev/null 2>&1'
+grep -v "^outcome " .ant/work/bare/approval > "$T/gf" && \cp -f "$T/gf" .ant/work/bare/approval
+check "change approve: an approval from before the rule is grandfathered" '"$ANT" change approve bare --by "yes again" >/dev/null 2>&1 && ! grep -q "^outcome" .ant/work/bare/approval'
+check "change approve: with an outcome, its hash is bound" \
+  '"$ANT" change approve goal --by "yes" >/dev/null 2>&1 && grep -qx "outcome $(git hash-object "$O")" .ant/work/goal/approval'
+# @S-change-007
+check "change status: an outcome edited after approval is drift" \
+  '"$ANT" change outcome goal "an owner sees it" >/dev/null 2>&1 && ! "$ANT" change status goal > "$T/o3" 2>&1 && last "$T/o3" | grep -q "drifted.*outcome"'
+"$ANT" change approve goal --by "yes" >/dev/null 2>&1; rm -f "$O"
+check "change status: an outcome removed after approval is drift" '! "$ANT" change status goal >/dev/null 2>&1'
+rm -rf .ant/work/goal .ant/work/bare
 
 # ---------------------------------------------------------------- evidence
 # Every edit of the gauntlet after approval is drift; the cases below that
@@ -185,7 +218,7 @@ check "evidence: a gauntlet that fails lint runs nothing" \
 printf '%s\n' "$base_conf" | setconf
 
 # Changed dependency manifests need the deps layer, whatever the tier.
-"$ANT" change new with-deps >/dev/null 2>&1
+newch with-deps
 "$ANT" change approve with-deps --by yes >/dev/null 2>&1
 check "evidence: no manifest changed says so" \
   '"$ANT" evidence with-deps --tier 1 >/dev/null 2>&1 && grep -q "dependency manifests: unchanged since" .ant/work/with-deps/EVIDENCE.md'
@@ -259,7 +292,7 @@ check "evidence: an edit during the run fails it" \
 printf 'suite | 1 | pass | true\n' | setconf; rm -f touched-during-run
 echo "- drift" >> specs/features/limits.md
 check "evidence: a feature changed since approval fails it" '! "$ANT" evidence rate-limit --tier 1 > "$T/e5" 2>&1 && grep -q "drifted" "$T/e5"'
-"$ANT" change new unapproved-one >/dev/null 2>&1
+newch unapproved-one
 check "evidence (human): an unapproved change runs but says approval was not obtained" \
   '"$ANT" evidence unapproved-one --tier 1 >/dev/null 2>&1 && grep -q "approval: not obtained" .ant/work/unapproved-one/EVIDENCE.md'
 "$ANT" approval auto >/dev/null 2>&1
@@ -354,7 +387,7 @@ cd "$C" || exit 2
 "$ANT" init >/dev/null 2>&1
 printf 'suite | 1 | pass | true\n' > .ant/gauntlet.conf
 git add .gitignore .ant scripts; git commit -q --no-verify -m init
-"$ANT" change new feat-x >/dev/null 2>&1
+newch feat-x
 mkdir -p specs/features tests
 printf '# Feature: x\n\n```gherkin\nFeature: x\n  @S-x-001\n  Scenario: x works\n    Then it works\n```\n\n## Revisions\n- 2026-10-18 · +S-x-001 · decision: none -- a test repo\n' > specs/features/x.md
 printf '# @S-x-001\ntrue\n' > tests/x.test.sh
@@ -376,7 +409,7 @@ pw=Sup3r; pw="${pw}S3cretPassw0rd"; key=AKIA; key="${key}IOSFODNN7EXAMPLE"
 printf 'FAIL tests/x.py::test_db - OperationalError: postgresql://appuser:%s@db:5432 %s\n' "$pw" "$key"
 exit 1
 EOF
-"$ANT" change new feat-y >/dev/null 2>&1
+newch feat-y
 printf 'suite | 1 | pass | true\nleaky | 1 | pass | bash %s/leaky.sh\n' "$T" > .ant/gauntlet.conf
 echo y > y; touch "$T/leaky-red"
 check "change -> commit: red log lines stay in the local report, never in the commit message" \

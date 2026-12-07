@@ -19,6 +19,8 @@ ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
 # shellcheck disable=SC2016
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+# A change that states its outcome and has walked it (S-change-006, S-evidence-038).
+newch() { "$ANT" change new "$1" --outcome "a user sees $1 work" >/dev/null 2>&1 && printf 'Outcome: VERIFIED ran %s in the fixture\n' "$1" > ".ant/work/$1/walk"; }
 lq() { local f="$1"; shift; grep "$@" <<<"$(tail -n 1 "$f")"; }
 gitq() { git -c user.email=t@example.invalid -c user.name=t "$@" >/dev/null 2>&1; }
 # Trust is per user (ant backlog's rule): a private home and its git config
@@ -58,7 +60,7 @@ plan() { "$ANT" review plan --tier "${TIER:-3}" --author opus --available claude
 
 # ---------------------------------------------------------------- no budget set
 # @N-review-budget-001
-"$ANT" change new nob >/dev/null 2>&1; fm nob
+newch nob; fm nob
 seq 1 50 > nob.txt
 RV=.ant/work/nob/review.md P=.ant/work/nob/review-pending.md
 : > "$T/py.log"
@@ -78,7 +80,7 @@ sedi '/^review_budget_tier3=/d' .ant/config
 # ---------------------------------------------------------------- a budget set
 printf 'review_budget_tier3_base=650000\nreview_budget_tier4_base=650000\nreview_budget_per_kloc=100000\n' >> .ant/config
 rm -f nob.txt; gitq add -A -- .ant/config; [ ! -d specs ] || gitq add -A -- specs; gitq commit -q --no-verify -m budget
-"$ANT" change new big >/dev/null 2>&1; fm big
+newch big; fm big
 seq 1 2345 > data.txt
 RV=.ant/work/big/review.md P=.ant/work/big/review-pending.md
 # @S-review-setup-016
@@ -168,7 +170,7 @@ check "prompt: the short form, its fields in order" \
 check "evidence while parked: PAUSED, exit 3, nothing run" \
   '[ "$rc" = 3 ] && lq "$T/e4" -q "^ant evidence: PAUSED" && lq .ant/work/big/EVIDENCE.md -q "^verdict: PAUSED (review budget: operator decision pending -- ant pending)" && ! grep -q "suite" .ant/work/big/EVIDENCE.md'
 # @S-review-budget-007
-"$ANT" change new other >/dev/null 2>&1
+newch other
 "$ANT" evidence other --tier 1 > "$T/e5" 2>&1
 check "another change: not held, the reminder before the verdict, which stays the last line" \
   'lq "$T/e5" -q "^ant evidence: PASS" && grep -q "^Reviews recommended to continue (1)" "$T/e5" && grep -q "^  1\. big: this round high 1 · nit 1, next round ~400k tok (US\\\$1.20)" "$T/e5" && [ "$(grep -n "^Reply \"continue 1\"" "$T/e5" | cut -d: -f1)" -lt "$(grep -n "^ant evidence: PASS" "$T/e5" | cut -d: -f1)" ]'
@@ -216,7 +218,7 @@ check "push-scope names the budget stop" 'grep -q "review budget stop: enough, r
 check "commit.sh --change carries Evidence-budget-raise, and push-scope names it" \
   'grep -q "^Evidence-budget-raise: +400000 tok by .one more round. (2026-11-17)" <<<"$(git log -1 --format=%B)" && grep -q "review budget raise: +400000 tok" "$T/ps" || { git log -1 --format=%B; cat "$T/ps"; false; }'
 
-"$ANT" change new rec >/dev/null 2>&1
+newch rec
 seq 1 10 > rec.txt
 RV=.ant/work/rec/review.md P=.ant/work/rec/review-pending.md
 recplan() { CH=rec plan > "$T/rp" 2>&1; rm -f "$P"; }
@@ -274,7 +276,7 @@ check "autocontinue: one round runs without asking, recorded in review.md" \
 CH=rec plan > "$T/a2" 2>&1; rc=$?
 check "autocontinue: the second over-budget round parks" '[ "$rc" = 3 ] && [ -f "$P" ]'
 
-"$ANT" change new third >/dev/null 2>&1
+newch third
 RV=.ant/work/third/review.md
 TOK=700000 review 2
 CH=third plan > /dev/null 2>&1
@@ -341,7 +343,7 @@ check "a parked review's summary is cut, not printed whole" 'grep -q "many1: xxx
 check "scripts/commit.sh's reminder: the same total and the same cut (review CD r3)" \
   'grep -q "many[0-9]*: unreadable (past the 8 MiB read for all parked reviews)" "$T/c8m" && grep -q "many1: xxx" "$T/c8m" && ! grep -qE "x{301}" "$T/c8m" || { grep -c many "$T/c8m"; false; }'
 rm -rf .ant/work/many*; rm -f .ant/work/.pending-reminded .ant/work/.backlog-auto.shown
-"$ANT" change new lnk >/dev/null 2>&1
+newch lnk
 printf 'mine\n' > "$T/mine.md"; ln -s "$T/mine.md" .ant/work/lnk/review.md
 CH=lnk plan > "$T/k9" 2>&1
 check "a link at review.md: refused, never read or written through" '[ "$(cat "$T/mine.md")" = mine ] && grep -q "FAILED" "$T/k9" || { cat "$T/k9"; false; }'
@@ -363,7 +365,7 @@ check "hooks.json registers the Stop hook" 'grep -q "\"Stop\"" "$HOME_DIR/hooks/
 # ---------------------------------------------------------------- unsafe text
 # @N-review-budget-002
 sedi '/^review_autocontinue_tier3=/d' .ant/config
-"$ANT" change new dirty >/dev/null 2>&1
+newch dirty
 RV=.ant/work/dirty/review.md P=.ant/work/dirty/review-pending.md
 TOK=700000 review 2 "- findings round 2: critical=0 high=1 medium=0 low=0 nit=0" "$(printf -- '- open: high: the refund\033]52;c;eA==\007 can be\342\200\256 applied\302\233 twice')"
 CH=dirty plan > "$T/u1" 2>&1

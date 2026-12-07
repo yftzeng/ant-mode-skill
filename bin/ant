@@ -6,7 +6,7 @@
 #   ant doctor                              kit drift, hook, config, platform probe
 #   ant capabilities                        which layers work here (git, python3, claude, hooks); never fails
 #   ant spec find|new-feature|next-id|lint|index  feature specs: reuse first, ids, tests, decisions
-#   ant change new|approve|status <name>    one requirement or bug: its base and its approval
+#   ant change new|outcome|approve|status <name>  one requirement or bug: its base, outcome and approval
 #   ant approval [auto|human]               is spec approval a human step (default auto)
 #   ant evidence-mode [trailer|commit]      where EVIDENCE goes (default trailer)
 #   ant evidence <name> --tier 1|2|3|4 [--because "<why>"]

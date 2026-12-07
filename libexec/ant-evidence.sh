@@ -133,19 +133,25 @@ fi
 # libexec, kit), so a report says what judged it whatever the install path.
 ant_id="$(cat "$ANT_HOME/VERSION" 2>/dev/null || echo unknown) (code $( (cd "$ANT_HOME" && find bin libexec kit plugins -type f ! -name '*.pyc' 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(git hash-object "$f")"; done) | git hash-object --stdin | cut -c1-12))"
 
+# S-change-006: the auto approval is an approval -- from tier 2 up it needs the outcome.
+auto_approve() {
+  local m
+  m="$(bash "$ANT_HOME/libexec/ant-change.sh" approve "$name" --tier "$tier" 2>&1)" ||
+    { echo "  ✗ ${m##*$'\n'}"; echo "ant evidence: FAILED (could not record the auto approval)"; exit 1; }
+}
 st="$(bash "$ANT_HOME/libexec/ant-change.sh" status "$name" 2>&1)"
 case "$st" in
   *drifted*)
     # An auto approval says no one reviewed the spec, so recording it again
     # hides nothing. A human approval that drifted is never replaced by auto.
     if [ "$(approval_mode)" = auto ] && [ "$(sed -n 's/^mode //p' "$dir/approval" 2>/dev/null)" = auto ]; then
-      bash "$ANT_HOME/libexec/ant-change.sh" approve "$name" >/dev/null || { echo "ant evidence: FAILED (could not record the auto approval)"; exit 1; }
+      auto_approve
     else
-      echo "  ✗ $st"; echo "ant evidence: FAILED (a feature spec or the gauntlet changed since approval)"; exit 1
+      echo "  ✗ $st"; echo "ant evidence: FAILED (a feature spec, the outcome or the gauntlet changed since approval)"; exit 1
     fi ;;
   *unapproved*)
     if [ "$(approval_mode)" = auto ]; then
-      bash "$ANT_HOME/libexec/ant-change.sh" approve "$name" >/dev/null || { echo "ant evidence: FAILED (could not record the auto approval)"; exit 1; }
+      auto_approve
     fi ;;
   *approved*) ;;
   *) echo "  ✗ $st"; exit 1 ;;
@@ -780,11 +786,11 @@ fi
 # lists; they do not fail the run. "FAILED <journey> -- ..." (a walk that ran
 # and failed, S-evidence-035) does: the journey is broken.
 walk_rows=""
+wn=0 won=0
 if [ -z "$review_bad" ] && [ -f "$dir/walk" ]; then
-  wn=0
   while IFS= read -r wl || [ -n "$wl" ]; do
     wl="$(trim "${wl%$'\r'}")"; [ -n "$wl" ] || continue
-    case "$wl" in '#'*) continue ;; esac
+    case "$wl" in '#'*) continue ;; Outcome:*) won=$((won + 1)); continue ;; esac
     wn=$((wn + 1))
     if [[ "$wl" =~ ^(VERIFIED|NOT\ VERIFIED|INCONCLUSIVE|FAILED)\ (.+[^[:space:]])\ --\ (.*[^[:space:]])$ ]]; then
       wv="${BASH_REMATCH[1]}" wj="$(trim "${BASH_REMATCH[2]}")" wt="$(trim "${BASH_REMATCH[3]}")"
@@ -801,9 +807,31 @@ if [ -z "$review_bad" ] && [ -f "$dir/walk" ]; then
       review_bad="walk: each line is \"VERIFIED|NOT VERIFIED|INCONCLUSIVE <journey> -- <what was seen | needs: ...>\": '$(cell "${wl:0:80}")'"; break
     fi
   done < "$dir/walk"
-  [ -n "$review_bad" ] || [ "$wn" -gt 0 ] || review_bad="walk: .ant/work/$name/walk names no journey -- remove it, or say how each journey came out"
+  [ -n "$review_bad" ] || [ "$wn" -gt 0 ] || [ "$won" -gt 0 ] || review_bad="walk: .ant/work/$name/walk names no journey -- remove it, or say how each journey came out"
   [ -z "$review_bad" ] || echo "  ✗ $review_bad"
   [ -n "$review_bad" ] || printf '%b' "$walk_rows" | sed -E 's/^\| walk \| [1-4] \| walk \| /  - walk: /; s/ \| \| \| \|$//'
+fi
+# S-evidence-038: a change that states its outcome (ant change outcome) walks
+# it -- through a page, a CLI, an API or a job -- and says how it came out in
+# one walk line, "Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how>". The last
+# two are debt, as for a journey.
+outcome_row=""
+o_txt="$(repo_file "$dir/outcome" 4096 2>/dev/null | sed -n 's/^Outcome:[[:space:]]*//p' | head -1)"
+if [ -z "$review_bad" ] && [ -n "$o_txt" ] && ! none_word "$o_txt"; then
+  o_lines="$(repo_file "$dir/walk" 2>/dev/null | sed 's/\r$//; s/^[[:space:]]*//' | grep '^Outcome:')"
+  o_n="$(grep -c . <<<"$o_lines")"
+  o_need="this change states an outcome (.ant/work/$name/outcome): walk it through its real entry point and write one line in .ant/work/$name/walk, \"Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how>\""
+  w_rc=0; repo_file_ok "$dir/walk" || w_rc=$?
+  if [ "$w_rc" -eq 2 ]; then review_bad="walk: .ant/work/$name/walk is not read (a link, not a regular file, or outside this checkout) -- $o_need"
+  elif [ "$o_n" -eq 0 ]; then review_bad="outcome not walked -- $o_need"
+  elif [ "$o_n" -gt 1 ]; then review_bad="walk: one Outcome line, not $o_n -- $o_need"
+  elif [[ "$(trim "$o_lines")" =~ ^Outcome:[[:space:]]+(VERIFIED|NOT\ VERIFIED|INCONCLUSIVE)[[:space:]]+(.*[^[:space:]])$ ]] && ! none_word "${BASH_REMATCH[2]}"; then
+    ov="${BASH_REMATCH[1]}" oh="${BASH_REMATCH[2]}"
+    outcome_row="| outcome | $tier | walk | $ov: $(cell "${oh:0:200}") | | | |\n"
+    echo "  - outcome: $ov: $(cell "${oh:0:200}")"
+  else review_bad="walk: the Outcome line says how it was walked or why not: '$(cell "${o_lines:0:80}")' -- $o_need"
+  fi
+  [ -z "$review_bad" ] || echo "  ✗ $review_bad"
 fi
 # S-evidence-032 / S-evidence-033: under ui_paths= a changed UI file is walked
 # (a VERIFIED line citing the ui-walk directory that shows it) or recorded as
@@ -864,7 +892,7 @@ if [ -z "$review_bad" ] && [ -f "$dir/walk" ]; then
     [ -z "$why" ] || { review_bad="UI unverified: $(cell "${wj:0:80}"): $why"; break; }
   done < "$dir/walk"
 fi
-if [ -z "$review_bad" ] && [ -n "$ui_files" ] && [ ! -f "$dir/walk" ]; then
+if [ -z "$review_bad" ] && [ -n "$ui_files" ] && [ "$wn" -eq 0 ]; then
   review_bad="UI unverified: $(grep -c . <<<"$ui_files") changed UI file(s) ($(cell "$(head -1 <<<"$ui_files" | cut -c1-120)")) under ui_paths= and no walk -- walk each journey (scripts/ui-walk.sh --change $name --journey <journey> --base-url <url> --role <role> -- <command>), or write \"NOT VERIFIED <journey> -- needs: <what it would take>\" in .ant/work/$name/walk"
 fi
 # S-evidence-035: the newest walk of each journey under ui/ decides whether it
@@ -983,7 +1011,7 @@ while IFS='|' read -r l_name l_tier l_expect l_cmd || [ -n "$l_name" ]; do
 done < "$conf_file"
 rows="$rows$rrows"
 [ -z "$fm_row" ] || rows="$rows| failure model | $tier | failure-model.md | $fm_row | | | |\n"
-rows="$rows$walk_rows"
+rows="$rows$walk_rows$outcome_row"
 after="$(source_tree)" || after="unreadable"
 reruns="$(cell "$(reruns_of head)")" reruns_body="$(reruns_of body)"
 [ -z "$reruns" ] || echo "  ! reruns: $reruns"

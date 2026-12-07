@@ -24,7 +24,9 @@ printf '# Feature: reset\n\n```gherkin\nFeature: reset\n  @S-reset-001\n  Scenar
 printf '# @S-reset-001\ntrue\n' > tests/reset.test.sh
 "$ANT" spec index >/dev/null 2>&1
 git add -A; git commit -q --no-verify -m reset
-"$ANT" change new burst-reset >/dev/null 2>&1
+"$ANT" change new burst-reset --outcome "an operator reads the reset's verdict in the report" >/dev/null 2>&1
+OL='Outcome: VERIFIED ran ant evidence on the fixture and read the verdict line'
+printf '%s\n' "$OL" > .ant/work/burst-reset/walk
 
 RV=.ant/work/burst-reset/review.md
 review() {  # <model>... [-- <buckets, |-separated>] -- author opus, a full header
@@ -139,18 +141,33 @@ fm
 
 # @S-evidence-027
 W=.ant/work/burst-reset/walk
-printf 'VERIFIED reset as admin -- the counter read 0 after reset\nNOT VERIFIED reset as viewer -- needs: a viewer account on dev\nINCONCLUSIVE reset during a burst -- needs: a load script that holds 11 req/min\n' > "$W"
+printf 'VERIFIED reset as admin -- the counter read 0 after reset\nNOT VERIFIED reset as viewer -- needs: a viewer account on dev\nINCONCLUSIVE reset during a burst -- needs: a load script that holds 11 req/min\n' > "$W"; echo "$OL" >> "$W"
 check "evidence: each walk outcome is a row; the run still passes" \
   '"$ANT" evidence burst-reset --tier 2 > "$T/w1" 2>&1 && grep -q "^| walk | 2 | walk | VERIFIED: reset as admin -- the counter read 0 after reset |" .ant/work/burst-reset/EVIDENCE.md && grep -q "^| walk | 2 | walk | NOT VERIFIED: reset as viewer -- needs: a viewer account on dev |" .ant/work/burst-reset/EVIDENCE.md && last "$T/w1" | grep -q PASS || { cat "$T/w1"; false; }'
-printf 'NOT VERIFIED reset as viewer -- could not log in\n' > "$W"
+printf 'NOT VERIFIED reset as viewer -- could not log in\n' > "$W"; echo "$OL" >> "$W"
 check "evidence: NOT VERIFIED without its concrete prerequisite fails" '! "$ANT" evidence burst-reset --tier 2 > "$T/w2" 2>&1 && grep -q "needs:" "$T/w2"'
-printf 'INCONCLUSIVE reset during a burst -- needs: tbd\n' > "$W"
+printf 'INCONCLUSIVE reset during a burst -- needs: tbd\n' > "$W"; echo "$OL" >> "$W"
 check "evidence: a vague prerequisite fails" '! "$ANT" evidence burst-reset --tier 2 > "$T/w3" 2>&1 && grep -q "concrete prerequisite" "$T/w3"'
-printf 'VERIFIED reset as admin -- none\n' > "$W"
+printf 'VERIFIED reset as admin -- none\n' > "$W"; echo "$OL" >> "$W"
 check "evidence: a VERIFIED journey says what was seen, not none" '! "$ANT" evidence burst-reset --tier 2 > "$T/w3b" 2>&1 && grep -q "says what was seen" "$T/w3b"'
-printf 'UI unverified -- no time\n' > "$W"
+printf 'UI unverified -- no time\n' > "$W"; echo "$OL" >> "$W"
 check "evidence: a line outside the three outcomes fails" '! "$ANT" evidence burst-reset --tier 2 > "$T/w4" 2>&1 && grep -q "VERIFIED|NOT VERIFIED|INCONCLUSIVE" "$T/w4"'
+# @S-evidence-038
+printf 'VERIFIED reset as admin -- the counter read 0\n' > "$W"
+check "evidence: an outcome with no Outcome line in the walk fails, naming the line" \
+  '! "$ANT" evidence burst-reset --tier 2 > "$T/x1" 2>&1 && grep -q "Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how>" "$T/x1" && last "$T/x1" | grep -q FAILED'
 rm -f "$W"
+check "evidence: an outcome and no walk file fails" '! "$ANT" evidence burst-reset --tier 2 > "$T/x2" 2>&1 && grep -q "Outcome:" "$T/x2"'
+printf 'Outcome: VERIFIED tbd\n' > "$W"
+check "evidence: a placeholder how fails" '! "$ANT" evidence burst-reset --tier 2 > "$T/x3" 2>&1 && grep -q "Outcome:" "$T/x3"'
+printf '%s\n%s\n' "$OL" "$OL" > "$W"
+check "evidence: two Outcome lines fail" '! "$ANT" evidence burst-reset --tier 2 > "$T/x4" 2>&1 && grep -q "one Outcome line" "$T/x4"'
+printf 'Outcome: INCONCLUSIVE needs: a viewer account on dev\n' > "$W"
+check "evidence: an INCONCLUSIVE outcome is a row and debt; the run passes, and it is not a UI journey" \
+  '"$ANT" evidence burst-reset --tier 2 > "$T/x5" 2>&1 && grep -q "^| outcome | 2 | walk | INCONCLUSIVE: needs: a viewer account on dev |" .ant/work/burst-reset/EVIDENCE.md && ! grep -q "^| walk |" .ant/work/burst-reset/EVIDENCE.md || { cat "$T/x5"; false; }'
+check "evidence: a VERIFIED outcome passes with its row" \
+  'echo "$OL" > "$W" && "$ANT" evidence burst-reset --tier 2 > "$T/x6" 2>&1 && grep -q "^| outcome | 2 | walk | VERIFIED: ran ant evidence" .ant/work/burst-reset/EVIDENCE.md || { cat "$T/x6"; false; }'
+echo "$OL" > "$W"
 
 # @S-evidence-028
 check "evidence: the report names the ant that ran, version and code hash" \

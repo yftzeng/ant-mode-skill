@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# ant change new <name>                       start a change: record the commit it starts from
-# ant change approve <name> [--by "<words>"]  record the approval of the feature specs as they are now
-# ant change status <name>                    approved | drifted | unapproved
+# ant change new <name> [--outcome "<text>" [--not "<text>"]]   start a change: record the commit it starts from
+# ant change outcome <name> "<text>" [--not "<text>"]            state or replace the outcome its target user gets
+# ant change approve <name> [--tier N] [--by "<words>"]          record the approval of the feature specs as they are now
+# ant change status <name>                                       approved | drifted | unapproved
 #
 # A change is one requirement or one bug: it revises one or more feature specs
 # (and their tests, code, decisions). Its working files live in
@@ -15,6 +16,12 @@
 # the change's base (change_base: the recorded one, or after a rebase the
 # merge-base with the mainline) and to .ant/gauntlet.conf: an edit after it is
 # drift.
+#
+# The outcome (S-change-005..007): .ant/work/<name>/outcome, "Outcome: <who can
+# do or see what>" and "Not: <what it will not do>", written before approval.
+# From tier 2 up approval needs it (--tier 1 waives it and says so); an
+# approval recorded before the rule (no outcome line) is not re-checked. Its
+# hash is part of what was approved, so an edit after it is drift.
 set -uo pipefail
 # shellcheck source=./lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -25,33 +32,97 @@ verb="${1:-}" name="${2:-}"
 dir="$ROOT/.ant/work/$name"
 shift 2
 
-# The approval-relevant state now: one line per changed feature, then the gauntlet.
+# The approval-relevant state now: one line per changed feature, the gauntlet,
+# and the outcome when there is one.
 state() {  # <base>
   local f
   changed_features "$1" | while IFS= read -r f; do
     if [ -f "$f" ]; then echo "feature $f $(git hash-object "$f")"; else echo "feature $f deleted"; fi
   done
   echo "gauntlet $(gauntlet_hash)"
+  outcome_hash
 }
+# The outcome file through repo_file (no link, a regular file, capped): absent
+# prints nothing, unreadable prints "outcome unreadable" -- never as absent.
+outcome_hash() {
+  local rc=0; repo_file_ok "$dir/outcome" || rc=$?
+  case "$rc" in
+    0) echo "outcome $(repo_file "$dir/outcome" 4096 | git hash-object --stdin)" ;;
+    1) ;;
+    *) echo "outcome unreadable" ;;
+  esac
+}
+one_line() { LC_ALL=C tr -d '\000-\037\177' <<<"$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+placeholder() { case "$(tr '[:upper:]' '[:lower:]' <<<"$1" | tr -d '[:punct:][:space:]')" in ""|none|na|tbd|todo|unknown|nothing|later) return 0 ;; esac; return 1; }
+OUTCOME_HOW="ant change outcome $name \"<who can do or see what>\" [--not \"<what it will not do>\"]"
+# Parses --outcome/--not (or a bare first word as the outcome) into o_text, o_not; o_set=1 when given.
+o_text="" o_not="none" o_set=0
+parse_outcome() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --outcome) o_text="${2-}" o_set=1; shift 2 || shift ;;
+      --not) o_not="${2-}"; shift 2 || shift ;;
+      --*) echo "ant change: unknown argument '$1'" >&2; exit 2 ;;
+      *) [ "$o_set" = 1 ] && { echo "ant change: one outcome, quoted" >&2; exit 2; }; o_text="$1" o_set=1; shift ;;
+    esac
+  done
+  o_text="$(one_line "$o_text")"; o_not="$(one_line "$o_not")"; [ -n "$o_not" ] || o_not=none
+}
+outcome_ok() { [ "$o_set" = 1 ] && ! placeholder "$o_text"; }
+outcome_refuse() { echo "ant change: an outcome says who can do or see what, not '$o_text' -- $OUTCOME_HOW" >&2; exit 1; }
+write_outcome() { printf 'Outcome: %s\nNot: %s\n' "$o_text" "$o_not" > "$dir/outcome"; }
+has_outcome() { local o; o="$(repo_file "$dir/outcome" 4096 2>/dev/null | sed -n 's/^Outcome:[[:space:]]*//p' | head -1)"; [ -n "$o" ] && ! placeholder "$o"; }
 
 case "$verb" in
   new)
     [ -f "$dir/base" ] && { echo "ant change: $name exists (base $(cut -c1-12 "$dir/base")) -- continue it, or pick another name"; exit 1; }
+    parse_outcome "$@"
+    [ "$o_set" = 0 ] || outcome_ok || outcome_refuse
     mkdir -p "$dir"
     git rev-parse -q --verify HEAD > "$dir/base" || { rm -rf "$dir"; echo "ant change: no commit to start from" >&2; exit 2; }
-    echo "ant change: started $name at $(cut -c1-12 "$dir/base") -- revise the feature specs (ant spec find first), then: ant change approve $name"
+    [ "$o_set" = 0 ] || write_outcome
+    if [ "$o_set" = 1 ]; then
+      echo "ant change: started $name at $(cut -c1-12 "$dir/base") with its outcome -- revise the feature specs (ant spec find first), then: ant change approve $name"
+    else
+      echo "ant change: started $name at $(cut -c1-12 "$dir/base") -- state its outcome ($OUTCOME_HOW), revise the feature specs (ant spec find first), then: ant change approve $name"
+    fi
+    ;;
+  outcome)
+    [ -f "$dir/base" ] || { echo "ant change: no change $name -- ant change new $name" >&2; exit 2; }
+    parse_outcome "$@"
+    outcome_ok || outcome_refuse
+    write_outcome
+    if [ -f "$dir/approval" ]; then echo "ant change: outcome of $name written -- it was approved before: approve again"
+    else echo "ant change: outcome of $name written -- next: ant change approve $name"; fi
     ;;
   approve)
     [ -f "$dir/base" ] || { echo "ant change: no change $name -- ant change new $name" >&2; exit 2; }
-    by=""
-    [ "${1:-}" = "--by" ] && by="${2:-}"
+    by="" atier=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --by) by="${2:-}"; shift 2 || shift ;;
+        --tier) atier="${2:-}"; shift 2 || shift ;;
+        *) echo "ant change: unknown argument '$1' -- ant change approve <name> [--tier N] [--by \"<words>\"]" >&2; exit 2 ;;
+      esac
+    done
+    case "$atier" in ""|1|2|3|4) ;; *) echo "ant change: --tier 1|2|3|4" >&2; exit 2 ;; esac
+    # S-change-006: from tier 2 up, the outcome first. An approval recorded
+    # before the rule (a file with no outcome line) is grandfathered.
+    oline=""
+    if has_outcome; then oline="$(outcome_hash)"
+    elif [ "$atier" = 1 ]; then oline="outcome none (tier 1)"
+    elif [ -f "$dir/approval" ] && ! grep -q '^outcome' "$dir/approval"; then oline=""
+    else
+      echo "ant change: $name states no outcome -- from tier 2 up, say before approval what its target user gets: $OUTCOME_HOW (tier 1: --tier 1)"; exit 1
+    fi
     mode="$(approval_mode)"
     if [ -n "$by" ]; then mode=human
     elif [ "$mode" = human ]; then
       echo "ant change: approval=human -- approve needs --by \"<the words that approved this spec>\""; exit 1
     fi
     st="$(state "$(change_base "$dir" | cut -f1)")"
-    { echo "mode $mode"; [ -n "$by" ] && echo "by $by"; echo "time $(date -u +%Y-%m-%dT%H:%M:%SZ)"; printf '%s\n' "$st"; } > "$dir/approval"
+    st="$(grep -v '^outcome ' <<<"$st")"
+    { echo "mode $mode"; [ -n "$by" ] && echo "by $by"; echo "time $(date -u +%Y-%m-%dT%H:%M:%SZ)"; printf '%s\n' "$st"; [ -z "$oline" ] || echo "$oline"; } > "$dir/approval"
     echo "ant change: approved ($mode$([ -n "$by" ] && echo ": $by"); specs $(grep '^feature ' <<<"$st" | git hash-object --stdin | cut -c1-12), $(grep -c '^feature ' <<<"$st") feature file(s))"
     ;;
   status)
@@ -62,9 +133,11 @@ case "$verb" in
     fi
     # A set, not a sequence: compared sorted.
     now="$(state "$(change_base "$dir" | cut -f1)" | sort)"
-    was="$(grep -E '^(feature|gauntlet) ' "$dir/approval" | sort)"
+    was="$(grep -E '^(feature|gauntlet) |^outcome [0-9a-f]+$' "$dir/approval" | sort)"
     if [ "$now" != "$was" ]; then
-      if [ "$(grep '^gauntlet ' <<<"$now")" != "$(grep '^gauntlet ' <<<"$was")" ]; then
+      if [ "$(grep '^outcome ' <<<"$now")" != "$(grep '^outcome [0-9a-f]*$' <<<"$was")" ]; then
+        echo "ant change: drifted -- the outcome (.ant/work/$name/outcome) changed since approval; show it and approve again"
+      elif [ "$(grep '^gauntlet ' <<<"$now")" != "$(grep '^gauntlet ' <<<"$was")" ]; then
         echo "ant change: drifted -- .ant/gauntlet.conf changed since approval; show the change and approve again"
       else
         echo "ant change: drifted -- $(diff <(grep '^feature ' <<<"$was") <(grep '^feature ' <<<"$now") | sed -n 's/^[<>] feature \([^ ]*\).*/\1/p' | sort -u | tr '\n' ' ')changed since approval; show the change and approve again"
@@ -73,5 +146,5 @@ case "$verb" in
     fi
     echo "ant change: approved ($(sed -n 's/^mode //p' "$dir/approval")$(sed -n 's/^by /: /p' "$dir/approval"))"
     ;;
-  *) echo "ant change: new | approve | status <name>" >&2; exit 2 ;;
+  *) echo "ant change: new | outcome | approve | status <name>" >&2; exit 2 ;;
 esac

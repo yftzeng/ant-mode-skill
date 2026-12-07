@@ -22,6 +22,23 @@ Feature: one change, one approval
   Scenario: an edit after approval is drift
     When  a feature in the change or the gauntlet changes after approval
     Then  ant change status says drifted, and ant evidence and commit.sh refuse
+  @S-change-005
+  Scenario: a change states its outcome
+    When  ant change new rate-limit --outcome "<who can do or see what>" [--not "<what it will not do>"], or ant change outcome rate-limit "<who can do or see what>" [--not "<what it will not do>"] on an existing one
+    Then  .ant/work/rate-limit/outcome holds two lines, "Outcome: <text>" and "Not: <text>" ("Not: none" when --not is left out), each one line with control characters removed
+    And   an outcome that is empty or says only none, n/a, tbd, todo or unknown is refused and nothing is written; ant change outcome replaces the file, and after approval that is drift (S-change-007)
+  @S-change-006
+  Scenario: approval needs the outcome from tier 2 up
+    Given a change whose outcome file has no Outcome line that says something
+    When  ant change approve rate-limit, or ant evidence approves it under approval=auto
+    Then  it is refused, nothing is recorded, and the message names ant change outcome
+    And   ant change approve rate-limit --tier 1 (ant evidence passes its --tier) approves without one and records "outcome none (tier 1)"; a later approval at tier 2+ needs it
+    And   a change whose approval was recorded before this rule (an approval file with no outcome line) is grandfathered: approving it again does not ask for an outcome
+  @S-change-007
+  Scenario: the outcome is part of what was approved
+    Given an approved change with an outcome file
+    When  the outcome file changes or is removed after approval
+    Then  ant change status says drifted, and ant evidence and scripts/commit.sh refuse, as for a feature spec
 ```
 
 ## Must NOT
@@ -30,3 +47,4 @@ Feature: one change, one approval
 ## Revisions
 - 2026-10-18 · created from the approved bdd-workflow SPEC (folding gauntlet-hardening and spec-lifecycle) · decision: none -- recorded before ant-mode-skill
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
+- 2026-12-07 · +S-change-005 +S-change-006 +S-change-007 · decision: none -- operator (2026-12-07, Optimal): misalignment is a gap between the outcome the user means and the one built, in two directions, under-reach (the literal task done, the outcome not reached) and over-reach (scope creep); the outcome line written before approval separates depth (all that outcome needs: the definition of done) from breadth (another outcome: proposed, not done). Approvals recorded before this rule are not re-checked; tier 1 needs no outcome (no spec change)

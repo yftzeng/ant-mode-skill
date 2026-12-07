@@ -30,7 +30,10 @@ ROUTING_MAX=2048
 # missing or the agent is not Claude Code (feature capabilities) measured 243
 # bytes with 27 left; it has to be in the skill itself, because outside Claude
 # Code no hook prints it. Its detail is in references/harness.md.
-SKILL_MAX=13056
+# 12.75 KB until 2026-12-07: the outcome line before approval (loop step 1, one
+# rule row, the walk in Done) measured 293 bytes with none left; the loop is
+# where an agent reads it before acting. Its detail is in workflow.md.
+SKILL_MAX=13440
 
 # ---------------------------------------------------------------- manifests
 check "plugin.json names the plugin" 'grep -q "\"name\": *\"ant-mode\"" "$P/.claude-plugin/plugin.json"'

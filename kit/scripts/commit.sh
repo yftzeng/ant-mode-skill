@@ -472,6 +472,12 @@ if [[ -n "$change" ]]; then
   was="$(grep -E '^(feature|gauntlet) ' "$W/approval" | sort || true)"
   [[ -n "$was" && "$was" == "$(ch_state "$base" | sort)" ]] ||
     ch_fail "$change drifted since approval (a feature spec or .ant/gauntlet.conf) -- show the change and approve again"
+  # S-commit-014: the outcome, when approved with one, is bound the same way.
+  a_out="$(sed -n 's/^outcome \([0-9a-f]\{40,64\}\)$/\1/p' "$W/approval" | head -1)"
+  if [[ -n "$a_out" ]]; then
+    [[ -f "$W/outcome" && "$(git hash-object "$W/outcome")" == "$a_out" ]] ||
+      ch_fail "$change drifted since approval (its outcome, .ant/work/$change/outcome) -- show it and approve again"
+  fi
   a_mode="$(sed -n 's/^mode //p' "$W/approval")" a_by="$(sed -n 's/^by //p' "$W/approval")"
   a_specs="$(grep '^feature ' "$W/approval" | git hash-object --stdin || true)"
   a_gauntlet="$(sed -n 's/^gauntlet //p' "$W/approval")"
@@ -577,6 +583,24 @@ Evidence-walk: $(walk_n VERIFIED) verified, $(walk_n 'NOT VERIFIED') not verifie
     debt="$(sed -nE 's/^\| walk \| [1-4] \| walk \| (NOT VERIFIED|INCONCLUSIVE): ([^|]*[^| ]) +\|.*/Evidence-walk-debt: \2 (\1)/p' <<<"$layers")"
     [[ -z "$debt" ]] || trailers="$trailers
 $debt"
+  fi
+  # S-commit-014: the outcome the change promised, and how it was walked.
+  if [[ -n "$a_out" ]]; then
+    o_t="$(sed -n 's/^Outcome:[[:space:]]*//p' "$W/outcome" | head -1 | LC_ALL=C tr -d '[:cntrl:]')"
+    o_x="$(sed -n 's/^Not:[[:space:]]*//p' "$W/outcome" | head -1 | LC_ALL=C tr -d '[:cntrl:]')"
+    [[ -z "$o_t" ]] || trailers="$trailers
+Outcome: $o_t"
+    [[ -z "$o_x" || "$o_x" == none ]] || trailers="$trailers
+Outcome-not: $o_x"
+    o_w="$(sed -nE 's/^\| outcome \| [1-4] \| walk \| (VERIFIED|NOT VERIFIED|INCONCLUSIVE): ([^|]*[^| ]) +\|.*/\1 \2/p' <<<"$layers" | head -1)"
+    [[ -z "$o_w" ]] || trailers="$trailers
+Outcome-walk: $o_w"
+    case "$o_w" in
+      "NOT VERIFIED "*) trailers="$trailers
+Evidence-walk-debt: outcome -- ${o_w#NOT VERIFIED } (NOT VERIFIED)" ;;
+      "INCONCLUSIVE "*) trailers="$trailers
+Evidence-walk-debt: outcome -- ${o_w#INCONCLUSIVE } (INCONCLUSIVE)" ;;
+    esac
   fi
   antline="$(sed -n 's/^- ant: \(.*\)/Evidence-ant: \1/p' <<<"$hdr" | head -1)"
   [[ -z "$antline" ]] || trailers="$trailers

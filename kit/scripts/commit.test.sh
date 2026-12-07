@@ -685,6 +685,25 @@ check "--change: a base line that is not a descendant of the recorded base is ig
 lev "- base: $M1 (merge-base with main; recorded $(cut -c1-12 .ant/work/landed/base); branch)"
 check "--change: the EVIDENCE's base stands for the recorded one; another change's decision stays out" \
   'scripts/commit.sh --gate true --change landed -q -m "feat: mine" -- w specs/features/mine.md >/dev/null 2>"$T/l1" && git log -1 --format=%B > "$T/lb" && grep -qx "Decision: none -- mine" "$T/lb" && ! grep -q "D-9" "$T/lb" && grep -qx "Spec-scenarios: +S-mine-001" "$T/lb" || { cat "$T/l1" "$T/lb"; false; }'
+# @S-commit-014
+check "--change: an approval with no outcome line leaves no Outcome trailer" '! grep -q "^Outcome" "$T/lb"'
+mkdir -p .ant/work/aim; git rev-parse HEAD > .ant/work/aim/base
+echo a > a; lf aim S-aim-001 "- 2026-12-07 · +S-aim-001 · decision: none -- aim"
+printf 'Outcome: an admin sees the export finish\nNot: no new format\n' > .ant/work/aim/outcome
+{ echo "mode auto"; echo "time x"; echo "gauntlet $(git hash-object .ant/gauntlet.conf)"; echo "feature specs/features/aim.md $(git hash-object specs/features/aim.md)"; echo "outcome $(git hash-object .ant/work/aim/outcome)"; } > .ant/work/aim/approval
+aev() {
+  local idx tree; idx="$(mktemp)"
+  GIT_INDEX_FILE="$idx" git read-tree HEAD && GIT_INDEX_FILE="$idx" git add -A -- . && tree="$(GIT_INDEX_FILE="$idx" git write-tree)"; rm -f "$idx"
+  { printf '# EVIDENCE: aim\n\n- run: 2026-12-07T00:00:00Z, tier 2, `ant evidence aim --tier 2`\n- source tree %s (HEAD x)\n' "$tree"
+    printf -- '- scenarios: +S-aim-001\n\n| layer | tier | expect | result | rc | time | log |\n|---|---|---|---|---|---|---|\n'
+    printf '| suite | 1 | pass | pass | 0 | 0s | logs/ant/x/suite.log |\n| outcome | 2 | walk | INCONCLUSIVE: needs: an admin account on dev | | | |\n\nverdict: PASS (1 run, 0 not run)\n'; } > .ant/work/aim/EVIDENCE.md
+}
+aev; cp .ant/work/aim/outcome "$T/aim.outcome"; echo "Not: changed" >> .ant/work/aim/outcome
+check "--change: an outcome edited after approval commits nothing" \
+  '! scripts/commit.sh --gate true --change aim -q -m "feat: aim" -- a specs/features/aim.md >/dev/null 2>"$T/o0" && grep -q "drifted since approval (its outcome" "$T/o0" || { cat "$T/o0"; false; }'
+\cp -f "$T/aim.outcome" .ant/work/aim/outcome
+check "--change: the outcome, its Not and its walk leave as trailers; an unverified walk is debt" \
+  'scripts/commit.sh --gate true --change aim -q -m "feat: aim" -- a specs/features/aim.md >/dev/null 2>"$T/o1" && t="$(git log -1 --format="%(trailers:only)")" && grep -qx "Outcome: an admin sees the export finish" <<<"$t" && grep -qx "Outcome-not: no new format" <<<"$t" && grep -qx "Outcome-walk: INCONCLUSIVE needs: an admin account on dev" <<<"$t" && grep -qx "Evidence-walk-debt: outcome -- needs: an admin account on dev (INCONCLUSIVE)" <<<"$t" || { cat "$T/o1"; git log -1 --format=%B; false; }'
 cd "$R" || exit 2
 
 # A skip must never read as a pass: it is on the last line, with its reason.

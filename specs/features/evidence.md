@@ -198,6 +198,12 @@ Feature: evidence per old-coder's report
   @S-evidence-037
   Scenario: a task reply ends with what was not done, not checked, or at risk
     Then  SKILL.md's Definition of Done says each task reply ends with "not done / not checked / risk: <each>", or "none", and the rule table has the row, enforced by judgment (a Stop hook would read every reply; not added until measured)
+  @S-evidence-038
+  Scenario: a change with an outcome walks it
+    Given .ant/work/<name>/outcome holds an Outcome line
+    Then  .ant/work/<name>/walk holds one line "Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how>", <how> saying how the outcome was walked through its real entry point (a page, a CLI, an API, a job) or why it was not; a change with no user-visible surface walks its outcome the same way
+    And   no such line, a second one, or a <how> that says only none, n/a, tbd or unknown fails the run before any layer runs, naming the line to add; the report has an "outcome" row with the verdict and the how, and NOT VERIFIED and INCONCLUSIVE are debt, as for a journey (S-evidence-027)
+    And   the Outcome line is not a journey: a walk file that holds only it names no UI journey (S-evidence-032)
 ```
 
 ## Revisions
@@ -243,3 +249,4 @@ Feature: evidence per old-coder's report
 - 2026-12-01 · ~S-evidence-027 ~S-evidence-034 +S-evidence-035 · decision: none -- operator (2026-12-01, "two cases"): a UI walk that ran and failed a step was recorded INCONCLUSIVE and the change passed with debt, so a broken journey could ship; a walk that ran and failed now fails ant evidence, and only a walk that could not run (no browser, the app not up, a runner error before the first step) stays debt -- the runner tells the two apart from the exit status and the step lines, not from log text
 - 2026-12-01 · ~S-evidence-033 · review C+D round 1 (sonnet, opus security lens) · decision: none -- OCD1-M5 (a VERIFIED journey could cite another journey's passing walk)
 - 2026-12-06 · +S-evidence-036 +S-evidence-037 · decision: none -- backlog P0 parts 3 and 4 (from ponytail-review, MIT): a finding without its concrete case, its smallest fix and its cost if skipped could not be weighed by the user, and the reviewer judged scale with no stated load; review files from before the rule fail with a message naming what to add rather than pass with a warning, because a warning-only check is never red (the losing alternative). Every reply ends with what was skipped; judgment, a Stop-hook lint deliberately not added
+- 2026-12-07 · +S-evidence-038 · decision: none -- operator (2026-12-07, Optimal): the target user's outcome, stated before approval (S-change-005), is walked at evidence, so Done (the target user can use it end to end) is checked against the outcome named at the start rather than judged at the end; under-reach (the literal task done, the page gave up before the user saw the result) is what the walk catches

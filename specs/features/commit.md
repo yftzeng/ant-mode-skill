@@ -92,6 +92,11 @@ Feature: the commit carries the change
     And   any other base line (not a descendant of the recorded base, not in HEAD's history, malformed) is ignored and the recorded base stands
     And   the line is trusted as written: an EVIDENCE edited by hand can name a later base, as it can claim a PASS -- the source-tree hash binds what ran, not the base
     And   "- gate env passed: <names> (ANT_GATE_ENV_PASS)" in the header leaves as "Evidence-env-pass: <names>"
+  @S-commit-014
+  Scenario: the outcome leaves as a trailer
+    Given scripts/commit.sh --change <name> and .ant/work/<name>/outcome
+    Then  its Outcome line leaves as "Outcome: <text>", its Not line, unless none, as "Outcome-not: <text>", and the walk's outcome line as "Outcome-walk: <VERIFIED|NOT VERIFIED|INCONCLUSIVE> <how>"
+    And   an outcome file that changed or went away since approval (its hash in the approval) refuses the commit as drift; an approval with no outcome line (tier 1, or recorded before the rule) leaves no Outcome trailer
 ```
 
 ## Must NOT
@@ -137,3 +142,4 @@ Feature: the commit carries the change
 - 2026-12-01 · ~S-commit-013 · decision: none -- review A round 1 (sonnet): the scenario had been inserted inside S-commit-012, taking its last clause; the base line's trust is now stated (an EVIDENCE edited by hand can name a later base, as it can claim a PASS)
 - 2026-12-01 · ~S-commit-002 · review C+D round 2 (sonnet, opus security lens) · decision: none -- SCD2-H1 (a recorded base reached git as an option and --output= wrote a file; the script runs the repository's gate= anyway, fixed as defence in depth)
 - 2026-12-06 · ~N-commit-002 · decision: none -- the kit now ships scripts/ant, the pin launcher, which runs the plugin by design; every other kit script still calls nothing from it
+- 2026-12-07 · +S-commit-014 · decision: none -- operator (2026-12-07, Optimal): the outcome a change promised and how it was walked travel with the commit, so ant push-scope and a later reader see what the change was for, not only what it touched

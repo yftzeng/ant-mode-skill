@@ -67,5 +67,8 @@ check "init: writes a short .ant/brief.md template when there is none" \
 check "init: leaves an existing .ant/brief.md as it is" \
   'echo "mine" > .ant/brief.md; "$ANT" init > "$T/i2" 2>&1; [ "$(cat .ant/brief.md)" = mine ] && ! grep -q "+ .ant/brief.md" "$T/i2"'
 
+# The outcome (S-change-005) travels in the brief and in the hand-over file.
+check "brief: tells the agent to work to the Outcome and Not lines" '"$ANT" brief > "$T/bo" 2>&1; grep -q "^## Outcome" "$T/bo" || { tail -3 "$T/bo"; false; }'
+check "brief --status: the hand-over file has the Outcome and Not lines" '"$ANT" brief --status 2>/dev/null > "$T/st" && grep -qx "Outcome: <who can do or see what when this is done>" "$T/st" && grep -qx "Not: <what it will not do, or none>" "$T/st"'
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

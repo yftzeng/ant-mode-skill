@@ -12,6 +12,8 @@ ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
 # shellcheck disable=SC2016
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+# A change that states its outcome and has walked it (S-change-006, S-evidence-038).
+newch() { "$ANT" change new "$1" --outcome "a user sees $1 work" >/dev/null 2>&1 && printf 'Outcome: VERIFIED ran %s in the fixture\n' "$1" > ".ant/work/$1/walk"; }
 last() { tail -n 1 "$1"; }
 
 mkrepo() {
@@ -133,7 +135,7 @@ rm -f specs/features/legacy.md
 
 # ---------------------------------------------------------------- evidence
 git add -A; git commit -q --no-verify -m third
-"$ANT" change new burst-reset >/dev/null 2>&1
+newch burst-reset
 feature rate-limit "Rate limit per API key" "S-rate-limit-001|a burst over the limit is refused
 S-rate-limit-002|the limit resets after thirty seconds
 S-rate-limit-004|a fourth, untested" "- 2026-10-18 · +S-rate-limit-001 +S-rate-limit-002 · decision: none -- first
@@ -613,7 +615,7 @@ rm -f .ant/work/burst-reset/skip
 # A feature that moves to another features directory keeps its scenarios:
 # ids are compared across every changed feature, not file by file.
 git add -A; git commit -q --no-verify -m before-move
-"$ANT" change new move-it >/dev/null 2>&1
+newch move-it
 mkdir -p moved/features
 sed '/^features=/d' .ant/config > "$T/cf" && { cat "$T/cf"; echo "features=specs/features moved/features"; } > .ant/config
 git mv -k specs/features/rate-limit.md moved/features/rate-limit.md
@@ -625,7 +627,7 @@ sed '/^features=/d' .ant/config > "$T/cf" && { cat "$T/cf"; echo "features=specs
 # directory from features=, so the files it held were never compared and
 # every scenario read as added. The base's own features= counts too.
 git add -A; git commit -q --no-verify -m back
-"$ANT" change new move-out >/dev/null 2>&1
+newch move-out
 mkdir -p moved/features; git mv -k specs/features/rate-limit.md moved/features/rate-limit.md
 sed '/^features=/d' .ant/config > "$T/cf" && { cat "$T/cf"; echo "features=moved/features"; } > .ant/config
 check "evidence: a feature moved out of a directory features= no longer names keeps its scenarios" \
@@ -638,7 +640,7 @@ sed '/^features=/d' .ant/config > "$T/cf" && { cat "$T/cf"; echo "features=specs
 # boundary sets a floor. The floor reads what this change has not committed
 # yet; commit.sh checks the files that actually leave (S-commit-006).
 git add -A; git commit -q --no-verify -m floor-base
-"$ANT" change new floor-it >/dev/null 2>&1
+newch floor-it
 mkdir -p auth db; echo keep > auth/session.py
 { grep -vE '^(tier[34]_paths|unskippable)=' .ant/config; echo 'tier4_paths=^auth/'; echo 'tier3_paths=^db/'; } > "$T/cf" && cp "$T/cf" .ant/config
 git add -A; git commit -q --no-verify -m "policy + a tier 4 file another session committed after this change began"
@@ -970,7 +972,7 @@ feature alpha "Alpha" "S-alpha-001|one" "- 2026-11-30 · +S-alpha-001 · decisio
 printf '# @S-alpha-001 @N-alpha-001\ntrue\n' > tests/alpha.test.sh
 git add -A; git commit -q --no-verify -m alpha
 git checkout -q -b wt-mine
-"$ANT" change new mine >/dev/null 2>&1
+newch mine
 feature beta "Beta" "S-beta-001|two" "- 2026-11-30 · +S-beta-001 · decision: none -- mine"
 printf '# @S-beta-001 @N-beta-001\ntrue\n' > tests/beta.test.sh
 git add -A; git commit -q --no-verify -m "wip: beta"
@@ -994,7 +996,7 @@ check "evidence: mainline= names the mainline when it is neither main nor master
 sed -i.bak '/^mainline=/d' .ant/config && rm -f .ant/config.bak; git commit -q --no-verify -m "no mainline=" -- .ant/config; git branch -q -m trunk main
 git checkout -q main
 check "evidence: on the mainline itself the recorded base stands" \
-  '"$ANT" change new trunkwork >/dev/null 2>&1 && "$ANT" evidence trunkwork --tier 1 > "$T/rb3" 2>&1 && grep -qE "^- base: [0-9a-f]{40} \(recorded; trunk\)$" .ant/work/trunkwork/EVIDENCE.md || { cat "$T/rb3"; false; }'
+  'newch trunkwork && "$ANT" evidence trunkwork --tier 1 > "$T/rb3" 2>&1 && grep -qE "^- base: [0-9a-f]{40} \(recorded; trunk\)$" .ant/work/trunkwork/EVIDENCE.md || { cat "$T/rb3"; false; }'
 git checkout -q wt-mine
 
 # @S-evidence-030
@@ -1013,16 +1015,16 @@ check "evidence: a guard call a WIP commit removed keeps its content floor (the 
   '! "$ANT" evidence mine --tier 1 > "$T/wf2" 2>&1 && grep -q "below the floor 3 set by api/route.py (tier3_content)" "$T/wf2" || { cat "$T/wf2"; false; }'
 git checkout -q main
 check "evidence: on the mainline a tier 4 file already committed still sets no floor" \
-  '"$ANT" change new trunk2 >/dev/null 2>&1; printf "tier4_paths=^auth/\n" >> .ant/config && mkdir -p auth && echo t > auth/t.py && git add -A && git commit -q --no-verify -m "another session: policy and an auth file" && "$ANT" evidence trunk2 --tier 1 > "$T/wf3" 2>&1 || { cat "$T/wf3"; false; }'
+  'newch trunk2; printf "tier4_paths=^auth/\n" >> .ant/config && mkdir -p auth && echo t > auth/t.py && git add -A && git commit -q --no-verify -m "another session: policy and an auth file" && "$ANT" evidence trunk2 --tier 1 > "$T/wf3" 2>&1 || { cat "$T/wf3"; false; }'
 # Review A r1 (opus L2, L3): on a branch the floor keys of the base's
 # .ant/config count too, and what is not committed against HEAD counts as on
 # the trunk.
-git checkout -q -b wt-pol main; "$ANT" change new pol >/dev/null 2>&1
+git checkout -q -b wt-pol main; newch pol
 sed -i.bak '/^tier4_paths=/d' .ant/config && rm -f .ant/config.bak; mkdir -p auth; echo x > auth/new.py
 git add -A; git commit -q --no-verify -m "wip: drop the policy, add an auth file"
 check "evidence: on a branch a WIP commit that drops a floor key keeps the base's floor" \
   '! "$ANT" evidence pol --tier 1 > "$T/wf4" 2>&1 && grep -q "below the floor 4 set by auth/new.py (tier4_paths)" "$T/wf4" || { cat "$T/wf4"; false; }'
-git checkout -q main; git checkout -q -b wt-rev; "$ANT" change new rev >/dev/null 2>&1
+git checkout -q main; git checkout -q -b wt-rev; newch rev
 echo y > auth/rev.py; git add -A; git commit -q --no-verify -m "wip: an auth file"; git rm -q auth/rev.py
 check "evidence: on a branch a WIP-committed tier 4 file the working tree removes still sets the floor (the land commits the removal)" \
   '! "$ANT" evidence rev --tier 1 > "$T/wf5" 2>&1 && grep -q "below the floor 4 set by auth/rev.py (tier4_paths)" "$T/wf5" || { cat "$T/wf5"; false; }'
@@ -1037,7 +1039,7 @@ MB=$(mkrepo mainline); cd "$MB" || exit 2
 "$ANT" init >/dev/null 2>&1; git branch -M main
 printf 'suite | 1 | pass | true\n' > .ant/gauntlet.conf; git add -A; git commit -q --no-verify -m init
 git init -q --bare "$T/mainline-origin.git"; git remote add origin "$T/mainline-origin.git"
-"$ANT" change new own >/dev/null 2>&1
+newch own
 feature delta "Delta" "S-delta-001|four" "- 2026-11-30 · +S-delta-001 · decision: none -- mine"
 git add -A; git commit -q --no-verify -m "delta, its test not written yet"
 check "evidence: on main the change's own committed scenario with no test is UNMAPPED (the recorded base)" \
@@ -1069,7 +1071,7 @@ AL=$(mkrepo alias); cd "$AL" || exit 2
 "$ANT" init >/dev/null 2>&1; git branch -M master
 printf 'suite | 1 | pass | true\n' > .ant/gauntlet.conf; git add -A; git commit -q --no-verify -m init
 git symbolic-ref refs/heads/main refs/heads/master
-"$ANT" change new own >/dev/null 2>&1
+newch own
 feature delta "Delta" "S-delta-001|four" "- 2026-12-01 · +S-delta-001 · decision: none -- mine"
 git add -A; git commit -q --no-verify -m "delta, its test not written yet"
 check "evidence: a branch main that is a symbolic ref to master is master: on master the change's own commits still count" \
@@ -1081,7 +1083,7 @@ check "evidence: a branch main that is a symbolic ref to master is master: on ma
 GF=$(mkrepo gitflow); cd "$GF" || exit 2
 "$ANT" init >/dev/null 2>&1; git branch -M main
 printf 'suite | 1 | pass | true\n' > .ant/gauntlet.conf; mkdir -p tests; git add -A; git commit -q --no-verify -m init
-git checkout -q -b develop; "$ANT" change new own >/dev/null 2>&1
+git checkout -q -b develop; newch own
 feature delta "Delta" "S-delta-001|four" "- 2026-12-01 · +S-delta-001 · decision: none -- mine"
 git add -A; git commit -q --no-verify -m "delta on develop, its test not written yet"
 git checkout -q main; git merge -q --no-ff --no-edit develop; git checkout -q develop
@@ -1092,7 +1094,7 @@ check "evidence: and so does main merged back into develop after the release" \
   '! "$ANT" evidence own --tier 1 > "$T/gf2" 2>&1 && grep -q "S-delta-001.*UNMAPPED" .ant/work/own/EVIDENCE.md && grep -qE "^- base: [0-9a-f]{40} \(recorded; the mainline took this branch.s commits; branch\)$" .ant/work/own/EVIDENCE.md || { cat "$T/gf2"; false; }'
 # A branch that merges the mainline in still moves its base: another
 # change's feature on main is not this change's.
-git checkout -q -b feat main; "$ANT" change new mine >/dev/null 2>&1
+git checkout -q -b feat main; newch mine
 feature eps "Eps" "S-eps-001|five" "- 2026-12-01 · +S-eps-001 · decision: none -- mine"
 printf '# @S-eps-001 @N-eps-001\ntrue\n' > tests/eps.test.sh
 git add -A; git commit -q --no-verify -m "wip: eps"
@@ -1104,7 +1106,7 @@ check "evidence: a branch that merged the mainline in counts only its own scenar
   '"$ANT" evidence mine --tier 1 > "$T/gf3" 2>&1 && grep -qx -- "- scenarios: +S-eps-001" .ant/work/mine/EVIDENCE.md && grep -qE "^- base: $(git rev-parse main) \(merge-base with main; recorded [0-9a-f]{12}; branch\)$" .ant/work/mine/EVIDENCE.md || { cat "$T/gf3"; grep "^- " .ant/work/mine/EVIDENCE.md; false; }'
 # A merge-base off the mainline's first-parent line is never the base: the
 # change's topic branch, merged into its branch and into main, stays its own.
-git checkout -q -- . && git checkout -q -b feat2 main; "$ANT" change new topic >/dev/null 2>&1
+git checkout -q -- . && git checkout -q -b feat2 main; newch topic
 git checkout -q -b topic-z; feature zeta "Zeta" "S-zeta-001|six" "- 2026-12-01 · +S-zeta-001 · decision: none -- mine"
 git add -A; git commit -q --no-verify -m "zeta on a topic branch, its test not written yet"
 git checkout -q feat2; git merge -q --no-ff --no-edit topic-z
@@ -1126,7 +1128,7 @@ G2=$(mkrepo gitflow-ff); cd "$G2" || exit 2
 "$ANT" init >/dev/null 2>&1; git branch -M main
 printf 'suite | 1 | pass | true\n' > .ant/gauntlet.conf; git add -A; git commit -q --no-verify -m init
 git checkout -q -b develop; echo e > earlier; git add earlier; git commit -q --no-verify -m "earlier work on develop"
-"$ANT" change new own >/dev/null 2>&1
+newch own
 feature delta "Delta" "S-delta-001|four" "- 2026-12-01 · +S-delta-001 · decision: none -- mine"
 git add -A; git commit -q --no-verify -m "delta on develop, its test not written yet"
 git checkout -q main; git merge -q --no-ff --no-edit develop; git checkout -q develop; git merge -q --no-edit main
