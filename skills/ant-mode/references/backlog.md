@@ -118,18 +118,18 @@ ant backlog table [--lang en|zh-TW|zh-CN] rows.json
 1. **One line of status**: open total and per-priority counts, saying they come from `ant backlog`.
 2. **The table** (section 4).
 3. **The note under it**: size and cost are estimates; candidates dropped as already fixed, with their sha; time-gated entries with their dates; this round's `1a` / `1b` splits; what `ant backlog check` found.
-4. **The timeline**: the Optimal plan, top down, one milestone per batch, inside a code fence (the indentation matters).
+4. **The timeline**: the Optimal plan, top down, one milestone per batch, inside a code fence (the indentation matters). Its first line names it, `Optimal: B0 6 → B1 1, 2 → ...`, derived from the milestones; its last line is Fastest.
 
 ```
 ant backlog timeline [--lang en|zh-TW|zh-CN] rows.json plan.json
 ```
 
-`plan.json` holds the milestones (`id`, `title`, `state` done / ready / wait, `wait` naming on whom, `items` by `n`), optional `cost` and `aside`, and `fastest`. The renderer takes the item names from `rows.json` (two copies of a name drift silently) and refuses a row missing or placed twice, a waiting batch that names no one, or a ready one that names someone.
+`plan.json` holds the milestones (`id`, `title`, `state` done / ready / wait, `wait` naming on whom, `items` by `n`), optional `cost` and `aside`, and `fastest`: `{"order": ["5", "1", "2", "3", "4"], "why": "<short reason>"}`. The renderer takes the item names from `rows.json` (two copies of a name drift silently) and refuses a row missing or placed twice, a waiting batch that names no one, or a ready one that names someone; in `fastest`, an id that is not a row, a row missing or there twice, an order that differs from Optimal with no `why`, and a `why` that repeats the Fastest label. A string `fastest` (before 0.13.6) still draws, with a warning, for 0.13.6 only.
 
 - **The glyphs speak for themselves, no legend**: ● done (when a batch is re-planned midway), ◐ can start, ○ waiting, followed by on whom: `waits on B1`, `waits on the operator`, `waits on 12-19`. That phrase is the dependency; no paragraph about it.
 - **A milestone's name is its cut reason** ("backend + DB", "unbounded, a round of its own", "send now, takes no round"). Cut when there are more than three items or any is unbounded or a vertical slice: an uncut long chain claims it fits one round.
 - **Time is a conversion, not a measurement**: S about 1 h, M about half a day, L a day or more, rounded up to the half day; a waiting batch shows no hours (its time is not ours).
-- **Fastest is one line**: `Fastest: <n> -> <n> | <n>, <where it differs from Optimal and why>`. The disagreement between the two orderings is the point of the output; it stays on that line, not in three paragraphs.
+- **Fastest is one line**: `Fastest: 5 → 1 → 2 → 3 → 4, <why>`, every row once, or `Fastest: same as Optimal` when the orders match. The disagreement between the two orderings is the point of the output; it stays on that line, not in three paragraphs, and `why` says where it differs and why.
 
 ## Settings
 

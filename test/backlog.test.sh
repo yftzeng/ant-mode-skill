@@ -656,7 +656,7 @@ check "route: checks-first without an owner is refused" '! "$ANT" backlog table 
 printf '[{"n":"1","item":"x","why":"y","size":"M","cost":"0","route":"soon"}]' > "$T/rb3.json"
 check "route: an unknown route is refused" '! "$ANT" backlog table "$T/rb3.json" > "$T/rb3" 2>&1 && grep -q "ready, checks-first or owner-decision" "$T/rb3"'
 cat > "$T/rplan.json" <<'EOF2'
-{"fastest": "1 -> 4", "milestones": [
+{"fastest": {"order": ["1", "4", "2", "3"], "why": ""}, "milestones": [
   {"id": "B1", "title": "ready ones", "state": "ready", "items": ["1", "4"]},
   {"id": "B2", "title": "checks first", "state": "wait", "wait": "ops", "items": ["2", "3"]}]}
 EOF2
@@ -670,13 +670,13 @@ cat > "$T/plan.json" <<'EOF'
 {"cost": "one-off US$7", "milestones": [
   {"id": "B0", "title": "send now", "state": "done", "items": ["2"]},
   {"id": "B1", "title": "unbounded, a round of its own", "state": "wait", "wait": "the vendor", "items": ["1"]}],
- "aside": ["7 waits on 12-19"], "fastest": "1 -> 2, the cheap one waits"}
+ "aside": ["7 waits on 12-19"], "fastest": {"order": ["1", "2"], "why": "the cheap one waits"}}
 EOF
 "$ANT" backlog timeline "$T/rows.json" "$T/plan.json" > "$T/tl" 2>&1; rc=$?
-check "timeline: first line hours left, done count, next step, cost" '[ $rc -eq 0 ] && head -1 "$T/tl" | grep -qxF "this batch ~4h · B0 done 1/2 items · all waiting · cost one-off US\$7"'
+check "timeline: first line hours left, done count, next step, cost" '[ $rc -eq 0 ] && sed -n 2p "$T/tl" | grep -qxF "this batch ~4h · B0 done 1/2 items · all waiting · cost one-off US\$7"'
 check "timeline: a glyph per milestone, waits on whom, rows under it with their size" \
   'grep -qxF "● B0 send now  ~1h" "$T/tl" && grep -qxF "○ B1 unbounded, a round of its own  waits on the vendor" "$T/tl" && grep -qE "^    1   退款.*  M · ~half a day$" "$T/tl"'
-check "timeline: the last line is Fastest" 'last "$T/tl" | grep -qxF "Fastest: 1 -> 2, the cheap one waits"'
+check "timeline: the last line is Fastest" 'last "$T/tl" | grep -qxF "Fastest: 1 → 2, the cheap one waits"'
 "$ANT" backlog timeline --lang zh-TW "$T/rows.json" "$T/plan.json" > "$T/tl2" 2>&1
 check "timeline (zh-TW): sizes and words in the language" 'grep -q "^本批 約 4h" "$T/tl2" && grep -q "中 · 約半天" "$T/tl2" && grep -q "等 the vendor" "$T/tl2"'
 refused() {  # <name> <python edit of the plan>
@@ -688,12 +688,40 @@ refused "a row placed twice" 'p["milestones"][0]["items"]=["2","1"]'
 refused "a wait that names no one" 'p["milestones"][1].pop("wait")'
 refused "a ready milestone that names someone" 'p["milestones"][0].update(state="ready", wait="B9")'
 refused "no Fastest" 'p.pop("fastest")'
+# @S-backlog-016
+check "timeline: the first line is Optimal, derived from the milestones" 'head -1 "$T/tl" | grep -qxF "Optimal: B0 2 → B1 1"'
+check "timeline (zh-TW): Optimal and Fastest labels in the language" 'head -1 "$T/tl2" | grep -qxF "Optimal：B0 2 → B1 1" && last "$T/tl2" | grep -qxF "Fastest：1 → 2、the cheap one waits"'
+check "timeline: a batch of several items, and Fastest equal to Optimal reads same as Optimal" \
+  'head -1 "$T/rtl" | grep -qxF "Optimal: B1 1, 4 → B2 2, 3" && last "$T/rtl" | grep -qxF "Fastest: same as Optimal"'
+"$ANT" backlog timeline --lang zh-CN "$T/rrows.json" "$T/rplan.json" > "$T/rtl3" 2>&1
+check "timeline (zh-CN): the join and same as Optimal in the language" \
+  'head -1 "$T/rtl3" | grep -qxF "Optimal：B1 1、4 → B2 2、3" && last "$T/rtl3" | grep -qxF "Fastest：与 Optimal 相同"'
+fast_refused() {  # <name> <python edit of the plan> <message the refusal names>
+  python3 -c "import json,sys; p=json.load(open(sys.argv[1])); $2; json.dump(p, open(sys.argv[2],'w'))" "$T/plan.json" "$T/badf.json"
+  fmsg="$3"
+  check "fastest refuses: $1" '! "$ANT" backlog timeline "$T/rows.json" "$T/badf.json" > "$T/tlf" 2>&1 && grep -qF -- "$fmsg" "$T/tlf"'
+}
+fast_refused "an order id that is not a row" 'p["fastest"]["order"].append("9")' "fastest order item 9 is not a row"
+fast_refused "a row missing from the order" 'p["fastest"]["order"]=["1"]' "row 2 is in the fastest order 0 time(s)"
+fast_refused "a row in the order twice" 'p["fastest"]["order"]=["1","2","2"]' "row 2 is in the fastest order 2 time(s)"
+fast_refused "an order that differs with no why" 'p["fastest"]["why"]=""' "differs from Optimal and gives no why"
+fast_refused "a why that repeats the label" 'p["fastest"]["why"]="Fastest: 1 -> 2"' "repeats the Fastest label"
+fast_refused "a why that starts with the label" 'p["fastest"]["why"]="fastest first"' "repeats the Fastest label"
+fast_refused "a string that repeats the label" 'p["fastest"]="Fastest: 1 -> 2"' "repeats the Fastest label"
+fast_refused "an order that is not a list" 'p["fastest"]["order"]="1,2"' '"order": [<n>, ...]'
+fast_refused "a line over the width limit" 'p["fastest"]["why"]="x"*120' "wider than 100 columns"
+python3 -c "import json,sys; p=json.load(open(sys.argv[1])); p['fastest']='1 -> 2, the cheap one waits'; json.dump(p, open(sys.argv[2],'w'))" "$T/plan.json" "$T/oldf.json"
+"$ANT" backlog timeline "$T/rows.json" "$T/oldf.json" > "$T/tlo" 2> "$T/tlo.err"; rc=$?
+check "fastest: the string form still draws for 0.13.6, with a deprecation line on stderr" \
+  '[ $rc -eq 0 ] && last "$T/tlo" | grep -qxF "Fastest: 1 -> 2, the cheap one waits" && grep -q "deprecated" "$T/tlo.err" && grep -qF "\"order\"" "$T/tlo.err"'
 cat > "$T/srows.json" <<'EOF'
 [{"n": "1", "item": "gate on the batch", "eta": "20-40 min"}, {"n": "2", "item": "deploy", "eta": "unknown"}]
 EOF
 printf '{"kind":"schedule","eta":"1-2 h","milestones":[{"id":"now","title":"gate","state":"ready","items":["1"]},{"id":"then","title":"deploy","state":"wait","wait":"the gate","items":["2"]}]}' > "$T/splan.json"
 "$ANT" backlog timeline "$T/srows.json" "$T/splan.json" > "$T/stl" 2>&1; rc=$?
 check "schedule: no Fastest, no sizes, ETA ranges shown" '[ $rc -eq 0 ] && head -1 "$T/stl" | grep -qF "all done 1-2 h" && grep -q "gate on the batch.*20-40 min" "$T/stl" && ! grep -q Fastest "$T/stl"'
+# @S-backlog-016
+check "schedule: no Optimal line either" '! grep -q Optimal "$T/stl"'
 sed 's/20-40 min/20 min/' "$T/srows.json" > "$T/srows2.json"
 check "schedule: a single-number ETA is refused" '! "$ANT" backlog timeline "$T/srows2.json" "$T/splan.json" > "$T/stl2" 2>&1 && grep -q "not a range" "$T/stl2"'
 sed 's/20-40 min/2026-12-01/' "$T/srows.json" > "$T/srows3.json"

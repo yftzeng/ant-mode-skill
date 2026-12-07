@@ -78,7 +78,7 @@ Feature: backlog
   Scenario: the timeline is drawn from the table's rows
     Given rows.json and a plan of milestones done, ready or waiting
     When  ant backlog timeline runs
-    Then  each milestone is one line with its glyph (● done, ◐ ready, ○ waiting) and its hours or "waits on <who>", each row appears under exactly one milestone with its size, the first line gives the hours left and the next milestone, and the last line is the Fastest ordering
+    Then  each milestone is one line with its glyph (● done, ◐ ready, ○ waiting) and its hours or "waits on <who>", each row appears under exactly one milestone with its size, the first line is the Optimal plan (S-backlog-016), the second gives the hours left and the next milestone, and the last line is the Fastest ordering
     And   a row missing or placed twice, a waiting milestone that names no one, a ready one that names someone, or a missing Fastest line is refused with exit 1
     And   a plan of kind schedule needs no Fastest and no sizes, and refuses an ETA that holds no range and is not "unknown" -- a single number, a date ("2026-12-01", "2026-12"), a "range" whose end is below its start with no unit on both sides ("12-01", "2026年12-01") -- while words around a range ("~20-40 min", "1-2 working days", "20 minutes - 40 minutes", "1 working day - 2 working days") and a range across units ("45 min - 1 h") are fine
     And   two rows with the same n, or rows, a plan, milestones or items of another shape, are refused with exit 1, not a traceback
@@ -111,6 +111,15 @@ Feature: backlog
     Given a plan milestone in state ready
     When  ant backlog timeline runs
     Then  a row in it whose route is checks-first or owner-decision is refused naming the row and the milestone; untagged rows pass
+
+  @S-backlog-016
+  Scenario: the timeline names Optimal and checks Fastest
+    Given rows.json and a backlog plan whose fastest is {"order": [<n>, ...], "why": "<short reason>"}
+    When  ant backlog timeline runs, in en, zh-TW or zh-CN
+    Then  the first line is "Optimal: " followed by each milestone in plan order with its items ("B0 6 → B1 1, 2 → B2 3", the join and the label's colon in the language), derived from the milestones and never written in the plan, and the line after it keeps the hours left, the count and the next milestone
+    And   the last line is "Fastest: " followed by the order as "5 → 1 → 2" and the why; an order equal to Optimal's reads "same as Optimal" (與 Optimal 相同, 与 Optimal 相同) instead of the ids
+    And   an order id that is not a row, a row missing from the order or in it twice, an order that differs from Optimal with no why, a why (or a string fastest) that repeats the Fastest label ("Fastest:", or starting with "Fastest"), or an order or why of another shape is refused with exit 1 naming it, as is any line wider than the width limit
+    And   a string fastest, the form before 0.13.6, still draws as written for this one version, with a deprecation line on stderr naming the structured form; a plan of kind schedule draws neither line
   @S-backlog-015
   Scenario: the method runs as a slash command
     Given the plugin is installed
@@ -145,3 +154,4 @@ Feature: backlog
 - 2026-12-01 · ~S-backlog-012 · decision: none -- coordinator 2026-12-01, after review B rounds 14 and 15: the same fail-open came back three times as a gap between the scan's tag reader and git's (a header window, a NUL in the type, a short tag), and copying git's lenient parser byte by byte has no end. The class is closed by shape: a cited tag is followed only when its header is the form git itself writes (git mktag, fsck --strict: object <full lower-case id>, type commit|tree|blob|tag, tag <name>, tagger, then a blank line or the tag's end), within the 1 MiB and 8-tag bounds; any other shape -- git peels some (NUL in the type, upper-case id, CR, no tagger, a header after the tagger) and refuses others -- leaves the citations unreadable, FAILED naming the tag. git writes no other shape, so a repository of git-written tags never sees it; a 200-byte name (plain git tag -a) is that form and is followed. Round 16 was one narrow check (one reviewer, a git differential), no full round
 - 2026-12-06 · +S-backlog-013 +S-backlog-014 · decision: none -- the ranking never asked whether an item can be verified; a route per row (ready needs its check, checks-first its owner) and a ready batch that holds only ready or untagged rows; optional, so a backlog that does not tag yet draws as before (P0 batch part 7)
 - 2026-12-06 · +S-backlog-015 · decision: none -- operator 2026-12-06 ("ant backlog should also run by typing / like antchup"): the method was reachable only through the routing hook's trigger words; a skill of its own makes /backlog a command, and it points at the reference instead of copying it, so the method stays one text
+- 2026-12-07 · ~S-backlog-010 +S-backlog-016 · decision: none -- operator 2026-12-07: the method says the timeline is the Optimal plan, but only Fastest was labelled and the first line read "this batch ~N days", so readers took Optimal for missing; Fastest was free text checked only for being non-empty (a doubled "Fastest:" prefix drew fine). Optimal is now a first line derived from the milestones, and Fastest a structured order the renderer checks against the rows; the string form is accepted, with a warning, for 0.13.6 only

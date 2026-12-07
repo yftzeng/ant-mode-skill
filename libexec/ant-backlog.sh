@@ -32,8 +32,10 @@
 #          table and timeline print the drawing and nothing else, so it can
 #          be pasted as it is; a refusal goes to stderr with exit 1.
 # timeline rows.json (the same file) + plan.json (milestones done / ready /
-#          wait, "wait" names on whom, "fastest" one line); every row exactly
-#          once. "kind": "schedule" is the antchup form (ETA ranges, no sizes).
+#          wait, "wait" names on whom, "fastest" {"order": [...], "why": ...});
+#          every row exactly once in the milestones and in the order; the
+#          first line is Optimal, derived. "kind": "schedule" is the antchup
+#          form (ETA ranges, no sizes, no Optimal or Fastest line).
 # check    the counts as in show; every cited commit (`<7-40 hex>`) git
 #          resolves and HEAD cannot reach (a rebase left it behind: a
 #          staleness check on it answers "not in", which reads like "not

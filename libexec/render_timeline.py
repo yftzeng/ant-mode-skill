@@ -23,9 +23,16 @@ plan.json = {
     {"id": "B2", "title": "unbounded, a round of its own", "state": "wait", "wait": "B1", "items": ["2b"]}
   ],
   "aside": ["7 waits on 12-19", "fixed, dropped: 3af2206"],   optional: off the main line
-  "fastest": "6 -> 3 | 2b, skips 4 (cannot finish today)"
+  "fastest": {"order": ["6", "3", "1a", "5a", "2b"], "why": "the backend first, the sends wait"}
 }
 state: done ● / ready ◐ / wait ○ -- the glyphs speak for themselves, no legend.
+
+The first line is the Optimal plan, derived from the milestones in order
+("Optimal: B0 1a, 5a → B2 2b"), never written in the plan: the timeline IS
+the Optimal plan, and a line nobody labels reads as missing. The last line is
+Fastest: every row exactly once, in its order, and why; an order equal to
+Optimal's reads "same as Optimal". The string form of fastest (before 0.13.6)
+still draws as written, with a warning on stderr, for 0.13.6 only.
 
 A schedule (the antchup skill) is the same shape with "kind": "schedule": no
 Fastest line, no sizes; a row may carry "eta" and a milestone "eta", each a
@@ -62,21 +69,24 @@ L10N = {
            "hours": "~{h}h", "days": "~{d} day", "days_pl": "~{d} days",
            "batch": "this batch {t}", "items": "{n} items", "done": "{ids} done {k}/{n} items",
            "next": "next {id}", "all_wait": "all waiting", "cost": "cost {c}",
-           "wait": "waits on {w}", "aside": "Off the main line  ", "fastest": "Fastest: ",
+           "wait": "waits on {w}", "aside": "Off the main line  ", "fastest": "Fastest: ", "optimal": "Optimal: ",
+           "same": "same as Optimal",
            "eta": "all done {e}", "join": ", "},
     "zh-TW": {"size": {"S": "小", "M": "中", "L": "大"},
               "size_label": {"S": "約 1h", "M": "約半天", "L": "1 天以上"},
               "hours": "約 {h}h", "days": "約 {d} 天", "days_pl": "約 {d} 天",
               "batch": "本批 {t}", "items": "{n} 條", "done": "{ids} 完成 {k}/{n} 條",
               "next": "下一步 {id}", "all_wait": "全部在等", "cost": "費用 {c}",
-              "wait": "等 {w}", "aside": "主線之外  ", "fastest": "Fastest：",
+              "wait": "等 {w}", "aside": "主線之外  ", "fastest": "Fastest：", "optimal": "Optimal：",
+              "same": "與 Optimal 相同",
               "eta": "預計 {e} 全部完成", "join": "、"},
     "zh-CN": {"size": {"S": "小", "M": "中", "L": "大"},
               "size_label": {"S": "约 1h", "M": "约半天", "L": "1 天以上"},
               "hours": "约 {h}h", "days": "约 {d} 天", "days_pl": "约 {d} 天",
               "batch": "本批 {t}", "items": "{n} 条", "done": "{ids} 完成 {k}/{n} 条",
               "next": "下一步 {id}", "all_wait": "全部在等", "cost": "费用 {c}",
-              "wait": "等 {w}", "aside": "主线之外  ", "fastest": "Fastest：",
+              "wait": "等 {w}", "aside": "主线之外  ", "fastest": "Fastest：", "optimal": "Optimal：",
+              "same": "与 Optimal 相同",
               "eta": "预计 {e} 全部完成", "join": "、"},
 }
 # An ETA is a range somewhere in the value ("20-40 min", "~1-2 h", "1h30-2h",
@@ -88,6 +98,9 @@ L10N = {
 _RANGE = re.compile(
     r"(?<![\d.:-])(\d+(?:[.:]\d+)?)\s*((?:[^\d\s-]{1,16}\s*){0,2})(?:\d+\s*[^\d\s-]{0,16}\s*)?"
     r"(?:-|–|~|to|到)\s*(\d+(?:\.\d+)?)(?![\d.:-])\s*([^\d\s-]?)", re.I)
+# The doubled prefix ("Fastest: Fastest: 6 -> 3") drew fine before 0.13.6.
+_LABEL = re.compile(r"(?i)^\s*fastest\b|\bfastest\s*[:：]")
+ARROW = " → "
 _DATE = re.compile(r"\b(?:19|20)\d\d-\d{1,2}\b")
 
 
@@ -173,12 +186,49 @@ def check(rows: list[dict], plan: dict) -> list[str]:
             if r.get("eta") and not is_range(r["eta"]):
                 bad.append(f"{r.get('n')}: eta {r['eta']!r} is not a range (10-20 min) or unknown")
     else:
-        if not plan.get("fastest"):
-            bad.append("no fastest (where Fastest differs from Optimal, and why)")
+        bad += fastest_problems(ns, plan)
         for r in rows:
             if str(r.get("size")) not in SIZES:
                 bad.append(f"{r.get('n')}: size is S, M or L, got {r.get('size')!r}")
     return bad
+
+
+def optimal_order(plan: dict) -> list[str]:
+    return [str(n) for m in plan.get("milestones", []) for n in m.get("items", [])]
+
+
+def fastest_problems(ns: list[str], plan: dict) -> list[str]:
+    f = plan.get("fastest")
+    if not f:
+        return ["no fastest (where Fastest differs from Optimal, and why)"]
+    if isinstance(f, str):
+        return ["fastest repeats the Fastest label: the renderer writes it"] if _LABEL.search(f) else []
+    if not isinstance(f, dict) or not isinstance(f.get("order"), list) \
+            or not all(isinstance(n, (str, int)) for n in f["order"]) or not isinstance(f.get("why", ""), str):
+        return ['fastest is {"order": [<n>, ...], "why": "<short reason>"}']
+    bad: list[str] = []
+    order = [str(n) for n in f["order"]]
+    for n in ns:
+        if order.count(n) != 1:
+            bad.append(f"row {n} is in the fastest order {order.count(n)} time(s), exactly once is required")
+    for n in sorted(set(order) - set(ns)):
+        bad.append(f"fastest order item {n} is not a row")
+    why = f.get("why", "").strip()
+    if _LABEL.search(why):
+        bad.append("fastest why repeats the Fastest label: the renderer writes it")
+    if not bad and order != optimal_order(plan) and not why:
+        bad.append("fastest differs from Optimal and gives no why")
+    return bad
+
+
+def fastest_text(plan: dict, t: dict) -> str:
+    f = plan["fastest"]
+    if isinstance(f, str):
+        return f
+    order = [str(n) for n in f["order"]]
+    why = f.get("why", "").strip()
+    head = t["same"] if order == optimal_order(plan) else ARROW.join(order)
+    return t["join"].join([head, why]) if why else head
 
 
 def render(rows: list[dict], plan: dict, lang: str = "en") -> str:
@@ -212,6 +262,9 @@ def render(rows: list[dict], plan: dict, lang: str = "en") -> str:
     if plan.get("cost"):
         head.append(t["cost"].format(c=plan["cost"]))
     out = [" · ".join(head), "│"]
+    if not sched:
+        out.insert(0, t["optimal"] + ARROW.join(
+            f"{m['id']} {t['join'].join(str(n) for n in m['items'])}" for m in ms))
     for i, m in enumerate(ms):
         last = i == len(ms) - 1
         if m["state"] == "wait":
@@ -236,11 +289,14 @@ def render(rows: list[dict], plan: dict, lang: str = "en") -> str:
     if plan.get("aside"):
         out += ["", t["aside"] + " · ".join(plan["aside"])]
     if not sched:
-        out.append(f"{t['fastest']}{plan['fastest']}")
+        if isinstance(plan["fastest"], str):
+            print('render_timeline: a string fastest is deprecated and goes after 0.13.6: write '
+                  '{"order": [<n>, ...], "why": "<short reason>"}', file=sys.stderr)
+        out.append(t["fastest"] + fastest_text(plan, t))
     wide = [ln for ln in out if width(ln) > MAX_W]
     if wide:
         raise ValueError(f"{len(wide)} line(s) wider than {MAX_W} columns; shorten a title, "
-                         f"the aside or fastest: {wide[0]!r}")
+                         f"the aside, fastest or the batches: {wide[0]!r}")
     return "\n".join(out)
 
 
@@ -258,10 +314,11 @@ def _selftest() -> int:
         {"id": "B0", "title": "send now", "state": "done", "items": ["1a"]},
         {"id": "B1", "title": "backend + DB", "state": "ready", "items": ["6"]},
         {"id": "B2", "title": "then", "state": "wait", "wait": "B1", "items": ["3"]}],
-        "aside": ["7 waits on 12-19"], "fastest": "6 -> 3, as above"}
+        "aside": ["7 waits on 12-19"], "fastest": {"order": ["6", "3", "1a"], "why": "as above"}}
     lines = render(rows, plan).split("\n")
-    eq(lines[0], "this batch ~1.5 days · B0 done 1/3 items · next B1", "first line: done batches are not left")
-    eq(lines[-1], "Fastest: 6 -> 3, as above", "the last line is Fastest")
+    eq(lines[0], "Optimal: B0 1a → B1 6 → B2 3", "the first line is Optimal")
+    eq(lines[1], "this batch ~1.5 days · B0 done 1/3 items · next B1", "first line: done batches are not left")
+    eq(lines[-1], "Fastest: 6 → 3 → 1a, as above", "the last line is Fastest")
     eq([hours_text(h) for h in (4, 8, 12, 22)], ["~4h", "~1 day", "~1.5 days", "~3 days"], "days round up")
     for p, what in ((dict(plan, milestones=plan["milestones"][1:]), "a row off the timeline"),
                     (dict(plan, fastest=""), "no Fastest")):
