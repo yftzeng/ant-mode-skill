@@ -47,7 +47,8 @@ state() {  # <base>
 outcome_hash() {
   local rc=0; repo_file_ok "$dir/outcome" || rc=$?
   case "$rc" in
-    0) echo "outcome $(repo_file "$dir/outcome" 4096 | git hash-object --stdin)" ;;
+    0) if repo_file "$dir/outcome" 4096 >/dev/null 2>&1; then echo "outcome $(repo_file "$dir/outcome" 4096 | git hash-object --stdin)"
+       else echo "outcome unreadable"; fi ;;
     1) ;;
     *) echo "outcome unreadable" ;;
   esac
@@ -60,17 +61,22 @@ o_text="" o_not="none" o_set=0
 parse_outcome() {
   while [ $# -gt 0 ]; do
     case "$1" in
-      --outcome) o_text="${2-}" o_set=1; shift 2 || shift ;;
-      --not) o_not="${2-}"; shift 2 || shift ;;
+      --outcome) flag_text "${2-}"; o_text="${2-}" o_set=1; shift 2 || shift ;;
+      --not) flag_text "${2-}"; o_not="${2-}"; shift 2 || shift ;;
       --*) echo "ant change: unknown argument '$1'" >&2; exit 2 ;;
       *) [ "$o_set" = 1 ] && { echo "ant change: one outcome, quoted" >&2; exit 2; }; o_text="$1" o_set=1; shift ;;
     esac
   done
-  o_text="$(one_line "$o_text")"; o_not="$(one_line "$o_not")"; [ -n "$o_not" ] || o_not=none
+  o_text="$(one_line "$o_text")"; o_not="$(one_line "$o_not")"; ! placeholder "$o_not" || o_not=none
+  [ "${#o_text}" -le 1000 ] && [ "${#o_not}" -le 1000 ] ||
+    { echo "ant change: an outcome or Not is one line of at most 1000 characters -- $OUTCOME_HOW" >&2; exit 1; }
 }
+flag_text() { case "$1" in --*) echo "ant change: '$1' starts with -- (a flag taken as the text) -- quote the text: $OUTCOME_HOW" >&2; exit 2 ;; esac; }
+# S-change-005: never written through a link or into a special file.
+write_ok() { repo_write_ok "$1" || { echo "ant change: ${1#./} is a link or not a regular file -- not written through it; remove it" >&2; exit 1; }; }
 outcome_ok() { [ "$o_set" = 1 ] && ! placeholder "$o_text"; }
 outcome_refuse() { echo "ant change: an outcome says who can do or see what, not '$o_text' -- $OUTCOME_HOW" >&2; exit 1; }
-write_outcome() { printf 'Outcome: %s\nNot: %s\n' "$o_text" "$o_not" > "$dir/outcome"; }
+write_outcome() { write_ok "$dir/outcome"; printf 'Outcome: %s\nNot: %s\n' "$o_text" "$o_not" > "$dir/outcome"; }
 has_outcome() { local o; o="$(repo_file "$dir/outcome" 4096 2>/dev/null | sed -n 's/^Outcome:[[:space:]]*//p' | head -1)"; [ -n "$o" ] && ! placeholder "$o"; }
 
 case "$verb" in
@@ -109,6 +115,8 @@ case "$verb" in
     # S-change-006: from tier 2 up, the outcome first. An approval recorded
     # before the rule (a file with no outcome line) is grandfathered.
     oline=""
+    [ "$(outcome_hash)" != "outcome unreadable" ] ||
+      { echo "ant change: .ant/work/$name/outcome is not read (a link, unreadable, or over 4096 bytes) -- write it again: $OUTCOME_HOW"; exit 1; }
     if has_outcome; then oline="$(outcome_hash)"
     elif [ "$atier" = 1 ]; then oline="outcome none (tier 1)"
     elif [ -f "$dir/approval" ] && ! grep -q '^outcome' "$dir/approval"; then oline=""
@@ -122,6 +130,7 @@ case "$verb" in
     fi
     st="$(state "$(change_base "$dir" | cut -f1)")"
     st="$(grep -v '^outcome ' <<<"$st")"
+    write_ok "$dir/approval"
     { echo "mode $mode"; [ -n "$by" ] && echo "by $by"; echo "time $(date -u +%Y-%m-%dT%H:%M:%SZ)"; printf '%s\n' "$st"; [ -z "$oline" ] || echo "$oline"; } > "$dir/approval"
     echo "ant change: approved ($mode$([ -n "$by" ] && echo ": $by"); specs $(grep '^feature ' <<<"$st" | git hash-object --stdin | cut -c1-12), $(grep -c '^feature ' <<<"$st") feature file(s))"
     ;;

@@ -475,7 +475,12 @@ if [[ -n "$change" ]]; then
   # S-commit-014: the outcome, when approved with one, is bound the same way.
   a_out="$(sed -n 's/^outcome \([0-9a-f]\{40,64\}\)$/\1/p' "$W/approval" | head -1)"
   if [[ -n "$a_out" ]]; then
-    [[ -f "$W/outcome" && "$(git hash-object "$W/outcome")" == "$a_out" ]] ||
+    [[ -f "$W/outcome" ]] ||
+      ch_fail "$change drifted since approval (its outcome, .ant/work/$change/outcome) -- show it and approve again"
+    # Hashed as ant change approve hashes it: no link, at most 4096 bytes, NUL dropped.
+    o_n="$(wc -c < "$W/outcome" 2>/dev/null)" && [[ ! -L "$W/outcome" && -r "$W/outcome" && "$((o_n))" -le 4096 ]] ||
+      ch_fail "$change: its outcome (.ant/work/$change/outcome) is not read (a link, unreadable, or over 4096 bytes) -- write it again and approve again"
+    [[ "$(LC_ALL=C tr -d '\000' < "$W/outcome" | git hash-object --stdin)" == "$a_out" ]] ||
       ch_fail "$change drifted since approval (its outcome, .ant/work/$change/outcome) -- show it and approve again"
   fi
   a_mode="$(sed -n 's/^mode //p' "$W/approval")" a_by="$(sed -n 's/^by //p' "$W/approval")"
@@ -495,6 +500,12 @@ if [[ -n "$change" ]]; then
     layers="$(awk '/^\| layer \| tier \|/ { on = 1 } on && /^$/ { exit } on' "$E")"
   fi
   [[ "$verdict" == "PASS ("*")" ]] || ch_fail "$change has no passing EVIDENCE -- ant evidence $change --tier N"
+  # S-commit-014: the walk in the EVIDENCE is of the outcome that was approved.
+  if [[ -n "$a_out" ]]; then
+    o_row="$(sed -nE 's/^\| outcome \| [1-4] \| walk \| .* \| outcome ([0-9a-f]{40,64}) \|$/\1/p' <<<"$layers" | head -1)"
+    [[ -n "$o_row" ]] || ch_fail "$change: its EVIDENCE has no outcome row naming the walked outcome -- walk it and run ant evidence $change again"
+    [[ "$o_row" == "$a_out" ]] || ch_fail "$change: its EVIDENCE walked another outcome than the approved one -- walk this one and run ant evidence $change again"
+  fi
   etree="$(sed -n 's/^- source tree \([0-9a-f]\{40\}\).*/\1/p' "$E" | head -1)"
   { [[ -n "$etree" ]] && git cat-file -e "$etree^{tree}" 2>/dev/null; } ||
     ch_fail "$change: its EVIDENCE names no source tree this repo has -- rerun ant evidence"
@@ -590,7 +601,7 @@ $debt"
     o_x="$(sed -n 's/^Not:[[:space:]]*//p' "$W/outcome" | head -1 | LC_ALL=C tr -d '[:cntrl:]')"
     [[ -z "$o_t" ]] || trailers="$trailers
 Outcome: $o_t"
-    [[ -z "$o_x" || "$o_x" == none ]] || trailers="$trailers
+    [[ -z "$o_x" || "$o_x" == [Nn][Oo][Nn][Ee] ]] || trailers="$trailers
 Outcome-not: $o_x"
     o_w="$(sed -nE 's/^\| outcome \| [1-4] \| walk \| (VERIFIED|NOT VERIFIED|INCONCLUSIVE): ([^|]*[^| ]) +\|.*/\1 \2/p' <<<"$layers" | head -1)"
     [[ -z "$o_w" ]] || trailers="$trailers

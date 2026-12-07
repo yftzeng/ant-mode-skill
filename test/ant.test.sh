@@ -112,6 +112,23 @@ check "change status: an outcome edited after approval is drift" \
   '"$ANT" change outcome goal "an owner sees it" >/dev/null 2>&1 && ! "$ANT" change status goal > "$T/o3" 2>&1 && last "$T/o3" | grep -q "drifted.*outcome"'
 "$ANT" change approve goal --by "yes" >/dev/null 2>&1; rm -f "$O"
 check "change status: an outcome removed after approval is drift" '! "$ANT" change status goal >/dev/null 2>&1'
+# @S-change-005
+"$ANT" change new flags --outcome "a member sees the flags" >/dev/null 2>&1
+check "change outcome: a flag taken as the text is refused, nothing written" \
+  '! "$ANT" change outcome flags --outcome --not "x" > "$T/f1" 2>&1 && ! "$ANT" change outcome flags "a member sees it" --not --tier >/dev/null 2>&1 && grep -qx "Outcome: a member sees the flags" .ant/work/flags/outcome && grep -q "starts with --" "$T/f1"'
+check "change outcome: over 1000 characters is refused" \
+  '! "$ANT" change outcome flags "$(printf "a%.0s" $(seq 1001))" > "$T/f2" 2>&1 && grep -q "1000 characters" "$T/f2" && grep -qx "Outcome: a member sees the flags" .ant/work/flags/outcome'
+check "change outcome: a Not of None in any case is stored as none" \
+  '"$ANT" change outcome flags "a member sees it" --not "None" >/dev/null 2>&1 && grep -qx "Not: none" .ant/work/flags/outcome'
+echo keep > "$T/victim"; rm -f .ant/work/flags/outcome; ln -s "$T/victim" .ant/work/flags/outcome
+check "change outcome: an outcome file that is a link is not written through" \
+  '! "$ANT" change outcome flags "a member sees it" >/dev/null 2>&1 && [ "$(cat "$T/victim")" = keep ]'
+rm -f .ant/work/flags/outcome
+# @S-change-006
+head -c 5000 /dev/zero | tr "\0" a | sed "s/^/Outcome: /" > .ant/work/flags/outcome
+check "change approve: an outcome file that is not read is refused, even at tier 1" \
+  '! "$ANT" change approve flags --tier 1 --by "yes" > "$T/f3" 2>&1 && [ ! -e .ant/work/flags/approval ] && grep -q "not read" "$T/f3"'
+rm -rf .ant/work/flags
 rm -rf .ant/work/goal .ant/work/bare
 
 # ---------------------------------------------------------------- evidence

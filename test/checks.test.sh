@@ -76,7 +76,10 @@ check "governance: a missing required kind is named with the trigger it needs" \
 tab sast push audit.sh semgrep gate >> .ant/checks.tsv
 check "governance: with every required kind, doctor is green" \
   '"$ANT" doctor > "$T/g8" 2>&1 && last "$T/g8" | grep -q "^ant doctor: OK"'
-printf 'FROM python:3.12-slim\n' > Dockerfile && git add Dockerfile && git commit -q --no-verify -m df
+# Past a pipe buffer of paths after the Dockerfile: an early grep -q match
+# would SIGPIPE git ls-files and, under pipefail, read as no Dockerfile.
+mkdir -p zz && (cd zz && seq -f "padding-path-to-fill-the-pipe-buffer-%05g" 3000 | xargs touch)
+printf 'FROM python:3.12-slim\n' > Dockerfile && git add Dockerfile zz && git commit -q --no-verify -m df
 check "governance: a tracked Dockerfile requires an image scan and a Dockerfile lint" \
   '! "$ANT" doctor > "$T/g9" 2>&1 && grep -q "✗ no image-scan on deploy" "$T/g9" && grep -q "✗ no dockerfile-lint on commit or push" "$T/g9"'
 printf 'osv-scanner scan image\ndockerfile-lint.sh\n' >> audit.sh

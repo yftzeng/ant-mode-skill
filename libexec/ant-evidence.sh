@@ -153,7 +153,17 @@ case "$st" in
     if [ "$(approval_mode)" = auto ]; then
       auto_approve
     fi ;;
-  *approved*) ;;
+  *approved*)
+    # A tier 1 waiver covers tier 1 only: from tier 2 up, approve again (auto)
+    # so the outcome is asked for, or fail (a human approval is never replaced).
+    if [ "$tier" -ge 2 ] && repo_file "$dir/approval" 2>/dev/null | grep -x 'outcome none (tier 1)' >/dev/null; then
+      if [ "$(approval_mode)" = auto ] && [ "$(sed -n 's/^mode //p' "$dir/approval" 2>/dev/null)" = auto ]; then
+        auto_approve
+      else
+        echo "  ✗ $name was approved at tier 1 with no outcome; tier $tier needs one: ant change outcome $name \"<who can do or see what>\", then approve again"
+        echo "ant evidence: FAILED (approved at tier 1 without an outcome)"; exit 1
+      fi
+    fi ;;
   *) echo "  ✗ $st"; exit 1 ;;
 esac
 if [ -f "$dir/approval" ]; then
@@ -827,7 +837,8 @@ if [ -z "$review_bad" ] && [ -n "$o_txt" ] && ! none_word "$o_txt"; then
   elif [ "$o_n" -gt 1 ]; then review_bad="walk: one Outcome line, not $o_n -- $o_need"
   elif [[ "$(trim "$o_lines")" =~ ^Outcome:[[:space:]]+(VERIFIED|NOT\ VERIFIED|INCONCLUSIVE)[[:space:]]+(.*[^[:space:]])$ ]] && ! none_word "${BASH_REMATCH[2]}"; then
     ov="${BASH_REMATCH[1]}" oh="${BASH_REMATCH[2]}"
-    outcome_row="| outcome | $tier | walk | $ov: $(cell "${oh:0:200}") | | | |\n"
+    # S-commit-014: the row names the outcome it walked, for commit.sh to match.
+    outcome_row="| outcome | $tier | walk | $ov: $(cell "${oh:0:200}") | | | outcome $(repo_file "$dir/outcome" 4096 | git hash-object --stdin) |\n"
     echo "  - outcome: $ov: $(cell "${oh:0:200}")"
   else review_bad="walk: the Outcome line says how it was walked or why not: '$(cell "${o_lines:0:80}")' -- $o_need"
   fi

@@ -168,6 +168,18 @@ check "evidence: an INCONCLUSIVE outcome is a row and debt; the run passes, and 
 check "evidence: a VERIFIED outcome passes with its row" \
   'echo "$OL" > "$W" && "$ANT" evidence burst-reset --tier 2 > "$T/x6" 2>&1 && grep -q "^| outcome | 2 | walk | VERIFIED: ran ant evidence" .ant/work/burst-reset/EVIDENCE.md || { cat "$T/x6"; false; }'
 echo "$OL" > "$W"
+# @S-commit-014
+check "evidence: the outcome row carries the hash of the outcome it walked" \
+  '"$ANT" evidence burst-reset --tier 2 >/dev/null 2>&1 && grep -q "^| outcome | 2 | walk | VERIFIED: .* | | | outcome $(git hash-object .ant/work/burst-reset/outcome) |$" .ant/work/burst-reset/EVIDENCE.md'
+# @S-change-006
+"$ANT" change new waived >/dev/null 2>&1
+"$ANT" change approve waived --tier 1 >/dev/null 2>&1
+check "evidence --tier 2: a tier 1 waiver approved under auto is approved again, so it needs the outcome" \
+  '! "$ANT" evidence waived --tier 2 > "$T/v1" 2>&1 && grep -q "ant change outcome waived" "$T/v1" && last "$T/v1" | grep -q FAILED'
+"$ANT" change approve waived --tier 1 --by "yes, tier 1" >/dev/null 2>&1
+check "evidence --tier 2: a tier 1 waiver under a human approval fails, naming the fix" \
+  '! "$ANT" evidence waived --tier 2 > "$T/v2" 2>&1 && grep -q "ant change outcome waived" "$T/v2" && grep -qx "mode human" .ant/work/waived/approval'
+rm -rf .ant/work/waived
 
 # @S-evidence-028
 check "evidence: the report names the ant that ran, version and code hash" \

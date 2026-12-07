@@ -97,6 +97,8 @@ Feature: the commit carries the change
     Given scripts/commit.sh --change <name> and .ant/work/<name>/outcome
     Then  its Outcome line leaves as "Outcome: <text>", its Not line, unless none, as "Outcome-not: <text>", and the walk's outcome line as "Outcome-walk: <VERIFIED|NOT VERIFIED|INCONCLUSIVE> <how>"
     And   an outcome file that changed or went away since approval (its hash in the approval) refuses the commit as drift; an approval with no outcome line (tier 1, or recorded before the rule) leaves no Outcome trailer
+    And   with an outcome in the approval, the EVIDENCE outcome row carries the hash of the outcome it walked ("outcome <hash>" in its log cell); a missing row or another hash refuses the commit: the walk is of this outcome
+    And   the outcome is hashed as ant change approve hashes it (NUL bytes dropped, at most 4096 bytes; a larger one is refused)
 ```
 
 ## Must NOT
@@ -143,3 +145,4 @@ Feature: the commit carries the change
 - 2026-12-01 · ~S-commit-002 · review C+D round 2 (sonnet, opus security lens) · decision: none -- SCD2-H1 (a recorded base reached git as an option and --output= wrote a file; the script runs the repository's gate= anyway, fixed as defence in depth)
 - 2026-12-06 · ~N-commit-002 · decision: none -- the kit now ships scripts/ant, the pin launcher, which runs the plugin by design; every other kit script still calls nothing from it
 - 2026-12-07 · +S-commit-014 · decision: none -- operator (2026-12-07, Optimal): the outcome a change promised and how it was walked travel with the commit, so ant push-scope and a later reader see what the change was for, not only what it touched
+- 2026-12-07 · ~S-commit-014 · decision: none -- review round 1 (M2): an outcome edited and approved again after evidence left as "Outcome: B" with the walk of A, and an approved outcome with no walk row left no trailer and no refusal

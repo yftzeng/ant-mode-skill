@@ -696,9 +696,22 @@ aev() {
   GIT_INDEX_FILE="$idx" git read-tree HEAD && GIT_INDEX_FILE="$idx" git add -A -- . && tree="$(GIT_INDEX_FILE="$idx" git write-tree)"; rm -f "$idx"
   { printf '# EVIDENCE: aim\n\n- run: 2026-12-07T00:00:00Z, tier 2, `ant evidence aim --tier 2`\n- source tree %s (HEAD x)\n' "$tree"
     printf -- '- scenarios: +S-aim-001\n\n| layer | tier | expect | result | rc | time | log |\n|---|---|---|---|---|---|---|\n'
-    printf '| suite | 1 | pass | pass | 0 | 0s | logs/ant/x/suite.log |\n| outcome | 2 | walk | INCONCLUSIVE: needs: an admin account on dev | | | |\n\nverdict: PASS (1 run, 0 not run)\n'; } > .ant/work/aim/EVIDENCE.md
+    printf '| suite | 1 | pass | pass | 0 | 0s | logs/ant/x/suite.log |\n'
+    [ "$1" = - ] || printf '| outcome | 2 | walk | INCONCLUSIVE: needs: an admin account on dev | | | %s |\n' "$1"
+    printf '\nverdict: PASS (1 run, 0 not run)\n'; } > .ant/work/aim/EVIDENCE.md
 }
-aev; cp .ant/work/aim/outcome "$T/aim.outcome"; echo "Not: changed" >> .ant/work/aim/outcome
+AH="outcome $(git hash-object .ant/work/aim/outcome)"
+aev "outcome 0123456789012345678901234567890123456789"
+check "--change: an EVIDENCE that walked another outcome commits nothing" \
+  '! scripts/commit.sh --gate true --change aim -q -m "feat: aim" -- a specs/features/aim.md >/dev/null 2>"$T/o2" && grep -q "walked another outcome" "$T/o2" || { cat "$T/o2"; false; }'
+aev -
+check "--change: an approved outcome with no walk row in the EVIDENCE commits nothing" \
+  '! scripts/commit.sh --gate true --change aim -q -m "feat: aim" -- a specs/features/aim.md >/dev/null 2>"$T/o3" && grep -q "no outcome row" "$T/o3" || { cat "$T/o3"; false; }'
+cp .ant/work/aim/outcome "$T/aim.outcome"; head -c 5000 /dev/zero | tr "\0" a >> .ant/work/aim/outcome
+check "--change: an outcome file over 4096 bytes commits nothing" \
+  '! scripts/commit.sh --gate true --change aim -q -m "feat: aim" -- a specs/features/aim.md >/dev/null 2>"$T/o4" && grep -q "outcome.*not read" "$T/o4" || { cat "$T/o4"; false; }'
+\cp -f "$T/aim.outcome" .ant/work/aim/outcome
+aev "$AH"; cp .ant/work/aim/outcome "$T/aim.outcome"; echo "Not: changed" >> .ant/work/aim/outcome
 check "--change: an outcome edited after approval commits nothing" \
   '! scripts/commit.sh --gate true --change aim -q -m "feat: aim" -- a specs/features/aim.md >/dev/null 2>"$T/o0" && grep -q "drifted since approval (its outcome" "$T/o0" || { cat "$T/o0"; false; }'
 \cp -f "$T/aim.outcome" .ant/work/aim/outcome

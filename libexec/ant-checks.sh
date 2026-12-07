@@ -69,7 +69,7 @@ doctor_checks() {
       _need sast "push or deploy" "push|deploy"
       _need deps-audit "push or deploy" "push|deploy"
       _need deps-audit "periodic:<days>" "periodic:[0-9]+"
-      if git ls-files | grep -qE '(^|/)Dockerfile[^/]*$'; then
+      if git ls-files | grep -E '(^|/)Dockerfile[^/]*$' >/dev/null; then
         _need image-scan "deploy" "deploy"
         _need dockerfile-lint "commit or push" "commit|push"
       fi
