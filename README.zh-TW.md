@@ -135,6 +135,10 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.13.3 的變更
+
+- `ant record lint` 計算紀錄裡實際有的教訓數：載入檔的標題、索引列與封存檔標題中不重複的 id。以前在 `lessons_loaded=index` 下只數載入檔裡的全文，而那裡沒有全文，所以顯示 `0 lessons`。釘住版本的 repo 要重新釘（`scripts/ant --tree-hash`）。
+
 ## 0.13.2 的變更
 
 - **`ant record sync` 不再把封存檔清成空白。** 載入的 lessons 檔沒有任何全文時（`lessons_loaded=index` 下只有索引的檔），sync 會把封存檔每一行變成空行，還印出 OK：awk 的 `FNR == NR` 判斷把空的「載入 id 清單」當成封存檔來讀。現在沒有東西要複製時 sync 什麼都不改寫；某一節在載入檔沒有對應全文、卻會少掉一行時，它拒絕並且不寫入。曾在這種形狀下跑過 sync 的 repo，請從 git 還原封存檔。

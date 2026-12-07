@@ -135,6 +135,10 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.13.3 的变更
+
+- `ant record lint` 统计记录里实际有的教训数：加载文件的标题、索引行与归档文件标题中不重复的 id。以前在 `lessons_loaded=index` 下只数加载文件里的全文，而那里没有全文，所以显示 `0 lessons`。钉住版本的 repo 要重新钉（`scripts/ant --tree-hash`）。
+
 ## 0.13.2 的变更
 
 - **`ant record sync` 不再把归档文件清成空白。** 加载的 lessons 文件没有任何全文时（`lessons_loaded=index` 下只有索引的文件），sync 会把归档文件每一行变成空行，还打印 OK：awk 的 `FNR == NR` 判断把空的“加载 id 列表”当成归档文件来读。现在没有内容要复制时 sync 什么都不改写；某一节在加载文件里没有对应全文、却会少掉一行时，它拒绝并且不写入。曾在这种形状下运行过 sync 的 repo，请从 git 还原归档文件。

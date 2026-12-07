@@ -159,6 +159,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.13.3
+
+- `ant record lint` counts the lessons the record holds: the distinct ids in the loaded file's headings, its index rows and the archive's headings. Under `lessons_loaded=index` it used to count only full texts in the loaded file, which holds none, and said `0 lessons`. Pinned repositories re-pin (`scripts/ant --tree-hash`).
+
 ## Changes in 0.13.2
 
 - **`ant record sync` no longer blanks the archive.** With no full text in the loaded lessons file (an index-only file under `lessons_loaded=index`), sync turned every line of the archive into a blank line and printed OK: an awk `FNR == NR` test read the empty list of loaded ids as the archive. Sync now rewrites nothing when there is nothing to copy, and refuses, writing nothing, when a section it has no loaded text for would lose a line. A repo that ran sync in that shape restores its archive from git.
