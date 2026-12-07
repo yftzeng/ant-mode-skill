@@ -13,7 +13,7 @@ bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
 # shellcheck disable=SC2016
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 # A change that states its outcome and has walked it (S-change-006, S-evidence-038).
-newch() { "$ANT" change new "$1" --outcome "a user sees $1 work" >/dev/null 2>&1 && printf 'Outcome: VERIFIED ran %s in the fixture\n' "$1" > ".ant/work/$1/walk"; }
+newch() { "$ANT" change new "$1" --outcome "a user sees $1 work" >/dev/null 2>&1 && printf 'Outcome: VERIFIED ran %s in the fixture [outcome %s]\n' "$1" "$(git hash-object ".ant/work/$1/outcome")" > ".ant/work/$1/walk"; }
 last() { tail -n 1 "$1"; }
 
 mkrepo() {

@@ -759,7 +759,6 @@ fi
 # lists the failure modes, each with its layer or as a known limit
 # (.ant/work/<name>/failure-model.md). Checked filled in, before anything runs.
 fm_text="" fm_row=""
-none_word() { case "$(tr '[:upper:]' '[:lower:]' <<<"$(trim "$1")" | tr -d '[:punct:]')" in ""|none|na|nothing|tbd|todo|nil|no|unknown|later|"see above") return 0 ;; esac; return 1; }
 if [ "$tier" -ge 3 ] && [ -z "$review_bad" ]; then
   fm="$dir/failure-model.md"
   if [ ! -f "$fm" ]; then
@@ -823,24 +822,33 @@ if [ -z "$review_bad" ] && [ -f "$dir/walk" ]; then
 fi
 # S-evidence-038: a change that states its outcome (ant change outcome) walks
 # it -- through a page, a CLI, an API or a job -- and says how it came out in
-# one walk line, "Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how>". The last
-# two are debt, as for a journey.
+# one walk line, "Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how> [outcome
+# <hash>]". The last two are debt, as for a journey.
 outcome_row=""
 o_txt="$(repo_file "$dir/outcome" 4096 2>/dev/null | sed -n 's/^Outcome:[[:space:]]*//p' | head -1)"
 if [ -z "$review_bad" ] && [ -n "$o_txt" ] && ! none_word "$o_txt"; then
   o_lines="$(repo_file "$dir/walk" 2>/dev/null | sed 's/\r$//; s/^[[:space:]]*//' | grep '^Outcome:')"
   o_n="$(grep -c . <<<"$o_lines")"
-  o_need="this change states an outcome (.ant/work/$name/outcome): walk it through its real entry point and write one line in .ant/work/$name/walk, \"Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how>\""
+  o_need="this change states an outcome (.ant/work/$name/outcome): walk it through its real entry point and write one line in .ant/work/$name/walk, \"Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how> [outcome <hash>]\", <hash> the one ant change outcome printed (git hash-object .ant/work/$name/outcome)"
+  o_hash="$(repo_file "$dir/outcome" 4096 | git hash-object --stdin)"
+  o_one="$(trim "$o_lines")"
   w_rc=0; repo_file_ok "$dir/walk" || w_rc=$?
   if [ "$w_rc" -eq 2 ]; then review_bad="walk: .ant/work/$name/walk is not read (a link, not a regular file, or outside this checkout) -- $o_need"
   elif [ "$o_n" -eq 0 ]; then review_bad="outcome not walked -- $o_need"
   elif [ "$o_n" -gt 1 ]; then review_bad="walk: one Outcome line, not $o_n -- $o_need"
-  elif [[ "$(trim "$o_lines")" =~ ^Outcome:[[:space:]]+(VERIFIED|NOT\ VERIFIED|INCONCLUSIVE)[[:space:]]+(.*[^[:space:]])$ ]] && ! none_word "${BASH_REMATCH[2]}"; then
-    ov="${BASH_REMATCH[1]}" oh="${BASH_REMATCH[2]}"
+  # The line names the outcome it walked, so a walk of an earlier outcome is
+  # stale whatever EVIDENCE.md says or whether it is there (S-evidence-038).
+  elif ! [[ "$o_one" =~ ^Outcome:[[:space:]]+(VERIFIED|NOT\ VERIFIED|INCONCLUSIVE)[[:space:]]+(.*[^[:space:]])[[:space:]]+\[outcome[[:space:]]+([0-9a-f]{7,64})\]$ ]]; then
+    review_bad="walk: the Outcome line says how it was walked and names the outcome it walked: '$(cell "${o_lines:0:80}")' -- $o_need"
+  elif [ "${o_hash#"${BASH_REMATCH[3]}"}" = "$o_hash" ]; then
+    review_bad="walk: the Outcome line was written for another outcome ([outcome $(cell "${BASH_REMATCH[3]:0:12}")]) -- the outcome changed since: walk it again and write the line anew"
+  elif none_word "${BASH_REMATCH[2]}"; then
+    review_bad="walk: the Outcome line says how it was walked or why not, not '$(cell "${BASH_REMATCH[2]:0:80}")' -- $o_need"
+  else
+    ov="${BASH_REMATCH[1]}" oh="$(trim "${BASH_REMATCH[2]}")"
     # S-commit-014: the row names the outcome it walked, for commit.sh to match.
-    outcome_row="| outcome | $tier | walk | $ov: $(cell "${oh:0:200}") | | | outcome $(repo_file "$dir/outcome" 4096 | git hash-object --stdin) |\n"
+    outcome_row="| outcome | $tier | walk | $ov: $(cell "${oh:0:200}") | | | outcome $o_hash |\n"
     echo "  - outcome: $ov: $(cell "${oh:0:200}")"
-  else review_bad="walk: the Outcome line says how it was walked or why not: '$(cell "${o_lines:0:80}")' -- $o_need"
   fi
   [ -z "$review_bad" ] || echo "  ✗ $review_bad"
 fi

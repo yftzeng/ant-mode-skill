@@ -13,7 +13,7 @@ bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 last() { tail -n 1 "$1"; }
 # A change that states its outcome and has walked it (S-change-006, S-evidence-038).
-newch() { "$ANT" change new "$1" --outcome "a user sees $1 work" >/dev/null 2>&1 && printf 'Outcome: VERIFIED ran %s in the fixture\n' "$1" > ".ant/work/$1/walk"; }
+newch() { "$ANT" change new "$1" --outcome "a user sees $1 work" >/dev/null 2>&1 && printf 'Outcome: VERIFIED ran %s in the fixture [outcome %s]\n' "$1" "$(git hash-object ".ant/work/$1/outcome")" > ".ant/work/$1/walk"; }
 
 mkrepo() {
   local r="$T/$1"
@@ -68,7 +68,7 @@ check "change new: records the base commit" '"$ANT" change new rate-limit > "$T/
 check "change new: refuses a name with a slash" '! "$ANT" change new ../x >/dev/null 2>&1'
 # S-change-006: from here on rate-limit states its outcome, and evidence walks it.
 printf 'Outcome: a client over the limit is refused\nNot: none\n' > .ant/work/rate-limit/outcome
-printf 'Outcome: VERIFIED ran ant evidence on the fixture and read its verdict\n' > .ant/work/rate-limit/walk
+printf 'Outcome: VERIFIED ran ant evidence on the fixture and read its verdict [outcome %s]\n' "$(git hash-object .ant/work/rate-limit/outcome)" > .ant/work/rate-limit/walk
 check "change status: unapproved is not approved" '! "$ANT" change status rate-limit > "$T/s2" 2>&1 && last "$T/s2" | grep -q "unapproved"'
 # @S-change-002
 check "approval: auto by default" '"$ANT" approval > "$T/a1" 2>&1 && last "$T/a1" | grep -q "approval: auto"'
@@ -95,11 +95,24 @@ check "change outcome: an empty or placeholder outcome is refused and nothing is
   '! "$ANT" change outcome goal "tbd" > "$T/o1" 2>&1 && ! "$ANT" change outcome goal "" >/dev/null 2>&1 && grep -q "a member can download" "$O" && grep -q "who can do or see what" "$T/o1"'
 check "change outcome: control characters are removed, one line each" \
   '"$ANT" change outcome goal "$(printf "a member\033[31m can\nread it")" >/dev/null 2>&1 && [ "$(wc -l < "$O" | tr -d " ")" = 2 ] && ! grep -q "$(printf "\033")" "$O"'
+check "change outcome: prints the walk line with the hash of the outcome it wrote" \
+  '"$ANT" change outcome goal "a member can download the export" > "$T/o0" 2>&1 && grep -qF "[outcome $(git hash-object "$O" | cut -c1-12)]" "$T/o0"'
+\cp -f "$O" "$T/o.keep"
+for w in no nil "see above" "No." "NIL"; do
+  check "change outcome: '$w' is refused, as evidence reads it" '! "$ANT" change outcome goal "$w" >/dev/null 2>&1 && cmp -s "$O" "$T/o.keep"'
+  \cp -f "$T/o.keep" "$O"
+done
+check "change and evidence read none through one predicate (lib.sh none_word)" \
+  '! grep -qE "^[[:space:]]*(placeholder|none_word)\(\)" "$HOME_DIR/libexec/ant-change.sh" "$HOME_DIR/libexec/ant-evidence.sh" && grep -qE "^none_word\(\)" "$HOME_DIR/libexec/lib.sh" && grep -q "none_word" "$HOME_DIR/libexec/ant-change.sh"'
 check "change new: a placeholder outcome creates no change" '! "$ANT" change new goal2 --outcome "n/a" >/dev/null 2>&1 && [ ! -e .ant/work/goal2 ]'
 # @S-change-006
 "$ANT" change new bare >/dev/null 2>&1
 check "change approve: refused without an outcome, nothing recorded, the fix named" \
   '! "$ANT" change approve bare --by "yes" > "$T/o2" 2>&1 && [ ! -e .ant/work/bare/approval ] && grep -q "ant change outcome bare" "$T/o2"'
+"$ANT" change new vague >/dev/null 2>&1 && printf 'Outcome: see above\nNot: none\n' > .ant/work/vague/outcome
+check "change approve: an outcome file that evidence reads as none (see above) is refused" \
+  '! "$ANT" change approve vague --by "yes" > "$T/o2b" 2>&1 && [ ! -e .ant/work/vague/approval ] && grep -q "ant change outcome vague" "$T/o2b"'
+rm -rf .ant/work/vague
 check "change approve --tier 1: approves without one and says so" \
   '"$ANT" change approve bare --tier 1 --by "yes" >/dev/null 2>&1 && grep -qx "outcome none (tier 1)" .ant/work/bare/approval'
 check "change approve: a later approval at tier 2 needs it" '! "$ANT" change approve bare --by "yes" >/dev/null 2>&1'

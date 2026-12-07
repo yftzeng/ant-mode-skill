@@ -25,7 +25,8 @@ printf '# @S-reset-001\ntrue\n' > tests/reset.test.sh
 "$ANT" spec index >/dev/null 2>&1
 git add -A; git commit -q --no-verify -m reset
 "$ANT" change new burst-reset --outcome "an operator reads the reset's verdict in the report" >/dev/null 2>&1
-OL='Outcome: VERIFIED ran ant evidence on the fixture and read the verdict line'
+OH="$(git hash-object .ant/work/burst-reset/outcome | cut -c1-12)"
+OL="Outcome: VERIFIED ran ant evidence on the fixture and read the verdict line [outcome $OH]"
 printf '%s\n' "$OL" > .ant/work/burst-reset/walk
 
 RV=.ant/work/burst-reset/review.md
@@ -158,11 +159,11 @@ check "evidence: an outcome with no Outcome line in the walk fails, naming the l
   '! "$ANT" evidence burst-reset --tier 2 > "$T/x1" 2>&1 && grep -q "Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how>" "$T/x1" && last "$T/x1" | grep -q FAILED'
 rm -f "$W"
 check "evidence: an outcome and no walk file fails" '! "$ANT" evidence burst-reset --tier 2 > "$T/x2" 2>&1 && grep -q "Outcome:" "$T/x2"'
-printf 'Outcome: VERIFIED tbd\n' > "$W"
+printf 'Outcome: VERIFIED tbd [outcome %s]\n' "$OH" > "$W"
 check "evidence: a placeholder how fails" '! "$ANT" evidence burst-reset --tier 2 > "$T/x3" 2>&1 && grep -q "Outcome:" "$T/x3"'
 printf '%s\n%s\n' "$OL" "$OL" > "$W"
 check "evidence: two Outcome lines fail" '! "$ANT" evidence burst-reset --tier 2 > "$T/x4" 2>&1 && grep -q "one Outcome line" "$T/x4"'
-printf 'Outcome: INCONCLUSIVE needs: a viewer account on dev\n' > "$W"
+printf 'Outcome: INCONCLUSIVE needs: a viewer account on dev [outcome %s]\n' "$OH" > "$W"
 check "evidence: an INCONCLUSIVE outcome is a row and debt; the run passes, and it is not a UI journey" \
   '"$ANT" evidence burst-reset --tier 2 > "$T/x5" 2>&1 && grep -q "^| outcome | 2 | walk | INCONCLUSIVE: needs: a viewer account on dev |" .ant/work/burst-reset/EVIDENCE.md && ! grep -q "^| walk |" .ant/work/burst-reset/EVIDENCE.md || { cat "$T/x5"; false; }'
 check "evidence: a VERIFIED outcome passes with its row" \
@@ -171,6 +172,25 @@ echo "$OL" > "$W"
 # @S-commit-014
 check "evidence: the outcome row carries the hash of the outcome it walked" \
   '"$ANT" evidence burst-reset --tier 2 >/dev/null 2>&1 && grep -q "^| outcome | 2 | walk | VERIFIED: .* | | | outcome $(git hash-object .ant/work/burst-reset/outcome) |$" .ant/work/burst-reset/EVIDENCE.md'
+# The walk names the outcome it walked: a walk of another outcome is stale,
+# with or without an earlier EVIDENCE.md (round 2: walk A, approve B, PASS).
+printf 'Outcome: VERIFIED ran ant evidence on the fixture and read the verdict line\n' > "$W"
+check "evidence: an Outcome line that names no outcome hash fails, naming the tag" \
+  '! "$ANT" evidence burst-reset --tier 2 > "$T/x7" 2>&1 && grep -q "\[outcome <hash>\]" "$T/x7" && last "$T/x7" | grep -q FAILED'
+printf 'Outcome: VERIFIED ran it [outcome %s]\n' "${OH:0:4}" > "$W"
+check "evidence: a tag under 7 hex digits is not a hash" '! "$ANT" evidence burst-reset --tier 2 > "$T/x8" 2>&1 && last "$T/x8" | grep -q FAILED'
+echo "$OL" > "$W"
+\cp -f .ant/work/burst-reset/outcome "$T/outcome.a"
+"$ANT" change outcome burst-reset "an operator reads the reset's verdict and its time" >/dev/null 2>&1
+"$ANT" change approve burst-reset >/dev/null 2>&1
+check "evidence: a walk of the previous outcome fails after the outcome changed and was approved again" \
+  '! "$ANT" evidence burst-reset --tier 2 > "$T/x9" 2>&1 && grep -q "walk it again" "$T/x9" && last "$T/x9" | grep -q FAILED'
+rm -f .ant/work/burst-reset/EVIDENCE.md
+check "evidence: deleting EVIDENCE.md first does not make the stale walk pass" \
+  '! "$ANT" evidence burst-reset --tier 2 > "$T/x10" 2>&1 && grep -q "walk it again" "$T/x10"'
+check "evidence: the walk of the current outcome passes" \
+  'echo "Outcome: VERIFIED read the verdict and its time [outcome $(git hash-object .ant/work/burst-reset/outcome)]" > "$W" && "$ANT" evidence burst-reset --tier 2 > "$T/x11" 2>&1 && last "$T/x11" | grep -q PASS || { cat "$T/x11"; false; }'
+\cp -f "$T/outcome.a" .ant/work/burst-reset/outcome; "$ANT" change approve burst-reset >/dev/null 2>&1; echo "$OL" > "$W"
 # @S-change-006
 "$ANT" change new waived >/dev/null 2>&1
 "$ANT" change approve waived --tier 1 >/dev/null 2>&1

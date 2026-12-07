@@ -338,6 +338,12 @@ red_covered() {  # <sha>
 # a trusted repository: its own logs_dir=). A committed link printed a file of
 # the user's, put it into the session's context, or (to /dev/zero, a FIFO,
 # /dev/stdin) made a read endless (review C+D, E r1).
+# One reading of "says nothing" for every check that refuses a placeholder:
+# the outcome at approve (ant change) and at evidence, the walk's how, the
+# failure model's fact and proof. Case, punctuation and spaces are ignored, so
+# "N/A", "see above" and "No." read alike in both (round 2 of the outcome
+# change: approve took "no" that evidence then dropped).
+none_word() { case "$(tr '[:upper:]' '[:lower:]' <<<"$1" | tr -d '[:punct:][:space:]')" in ""|none|na|nothing|tbd|todo|nil|no|unknown|later|seeabove) return 0 ;; esac; return 1; }
 REPO_FILE_MAX=1048576
 REPO_TOP="$(real_dir "$ROOT")"
 # shellcheck disable=SC2034  # read by the commands that name a file not read

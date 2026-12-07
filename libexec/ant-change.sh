@@ -54,7 +54,6 @@ outcome_hash() {
   esac
 }
 one_line() { LC_ALL=C tr -d '\000-\037\177' <<<"$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
-placeholder() { case "$(tr '[:upper:]' '[:lower:]' <<<"$1" | tr -d '[:punct:][:space:]')" in ""|none|na|tbd|todo|unknown|nothing|later) return 0 ;; esac; return 1; }
 OUTCOME_HOW="ant change outcome $name \"<who can do or see what>\" [--not \"<what it will not do>\"]"
 # Parses --outcome/--not (or a bare first word as the outcome) into o_text, o_not; o_set=1 when given.
 o_text="" o_not="none" o_set=0
@@ -67,17 +66,19 @@ parse_outcome() {
       *) [ "$o_set" = 1 ] && { echo "ant change: one outcome, quoted" >&2; exit 2; }; o_text="$1" o_set=1; shift ;;
     esac
   done
-  o_text="$(one_line "$o_text")"; o_not="$(one_line "$o_not")"; ! placeholder "$o_not" || o_not=none
+  o_text="$(one_line "$o_text")"; o_not="$(one_line "$o_not")"; ! none_word "$o_not" || o_not=none
   [ "${#o_text}" -le 1000 ] && [ "${#o_not}" -le 1000 ] ||
     { echo "ant change: an outcome or Not is one line of at most 1000 characters -- $OUTCOME_HOW" >&2; exit 1; }
 }
 flag_text() { case "$1" in --*) echo "ant change: '$1' starts with -- (a flag taken as the text) -- quote the text: $OUTCOME_HOW" >&2; exit 2 ;; esac; }
 # S-change-005: never written through a link or into a special file.
 write_ok() { repo_write_ok "$1" || { echo "ant change: ${1#./} is a link or not a regular file -- not written through it; remove it" >&2; exit 1; }; }
-outcome_ok() { [ "$o_set" = 1 ] && ! placeholder "$o_text"; }
+outcome_ok() { [ "$o_set" = 1 ] && ! none_word "$o_text"; }
 outcome_refuse() { echo "ant change: an outcome says who can do or see what, not '$o_text' -- $OUTCOME_HOW" >&2; exit 1; }
 write_outcome() { write_ok "$dir/outcome"; printf 'Outcome: %s\nNot: %s\n' "$o_text" "$o_not" > "$dir/outcome"; }
-has_outcome() { local o; o="$(repo_file "$dir/outcome" 4096 2>/dev/null | sed -n 's/^Outcome:[[:space:]]*//p' | head -1)"; [ -n "$o" ] && ! placeholder "$o"; }
+# S-evidence-038: the walk line names the outcome it walked by this hash.
+walk_hint() { echo "  when walked, in .ant/work/$name/walk: Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how> [outcome $(outcome_hash | sed -n "s/^outcome \([0-9a-f]\{12\}\).*/\1/p")]"; }
+has_outcome() { local o; o="$(repo_file "$dir/outcome" 4096 2>/dev/null | sed -n 's/^Outcome:[[:space:]]*//p' | head -1)"; [ -n "$o" ] && ! none_word "$o"; }
 
 case "$verb" in
   new)
@@ -86,7 +87,7 @@ case "$verb" in
     [ "$o_set" = 0 ] || outcome_ok || outcome_refuse
     mkdir -p "$dir"
     git rev-parse -q --verify HEAD > "$dir/base" || { rm -rf "$dir"; echo "ant change: no commit to start from" >&2; exit 2; }
-    [ "$o_set" = 0 ] || write_outcome
+    [ "$o_set" = 0 ] || { write_outcome; walk_hint; }
     if [ "$o_set" = 1 ]; then
       echo "ant change: started $name at $(cut -c1-12 "$dir/base") with its outcome -- revise the feature specs (ant spec find first), then: ant change approve $name"
     else
@@ -97,7 +98,7 @@ case "$verb" in
     [ -f "$dir/base" ] || { echo "ant change: no change $name -- ant change new $name" >&2; exit 2; }
     parse_outcome "$@"
     outcome_ok || outcome_refuse
-    write_outcome
+    write_outcome; walk_hint
     if [ -f "$dir/approval" ]; then echo "ant change: outcome of $name written -- it was approved before: approve again"
     else echo "ant change: outcome of $name written -- next: ant change approve $name"; fi
     ;;

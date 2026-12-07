@@ -201,9 +201,10 @@ Feature: evidence per old-coder's report
   @S-evidence-038
   Scenario: a change with an outcome walks it
     Given .ant/work/<name>/outcome holds an Outcome line
-    Then  .ant/work/<name>/walk holds one line "Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how>", <how> saying how the outcome was walked through its real entry point (a page, a CLI, an API, a job) or why it was not; a change with no user-visible surface walks its outcome the same way
+    Then  .ant/work/<name>/walk holds one line "Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how> [outcome <hash>]", <hash> at least 7 leading hex digits of the outcome file's git hash (ant change outcome prints it), <how> saying how the outcome was walked through its real entry point (a page, a CLI, an API, a job) or why it was not; a change with no user-visible surface walks its outcome the same way
     And   no such line, a second one, or a <how> that says only none, n/a, tbd or unknown fails the run before any layer runs, naming the line to add; the report has an "outcome" row with the verdict and the how, and NOT VERIFIED and INCONCLUSIVE are debt, as for a journey (S-evidence-027)
     And   the Outcome line is not a journey: a walk file that holds only it names no UI journey (S-evidence-032)
+    And   a line with no [outcome <hash>], or one whose hash is not the current outcome's, fails before any layer runs: a walk of an earlier outcome is stale, whether or not an EVIDENCE.md from an earlier run is there
 ```
 
 ## Revisions
@@ -250,3 +251,4 @@ Feature: evidence per old-coder's report
 - 2026-12-01 · ~S-evidence-033 · review C+D round 1 (sonnet, opus security lens) · decision: none -- OCD1-M5 (a VERIFIED journey could cite another journey's passing walk)
 - 2026-12-06 · +S-evidence-036 +S-evidence-037 · decision: none -- backlog P0 parts 3 and 4 (from ponytail-review, MIT): a finding without its concrete case, its smallest fix and its cost if skipped could not be weighed by the user, and the reviewer judged scale with no stated load; review files from before the rule fail with a message naming what to add rather than pass with a warning, because a warning-only check is never red (the losing alternative). Every reply ends with what was skipped; judgment, a Stop-hook lint deliberately not added
 - 2026-12-07 · +S-evidence-038 · decision: none -- operator (2026-12-07, Optimal): the target user's outcome, stated before approval (S-change-005), is walked at evidence, so Done (the target user can use it end to end) is checked against the outcome named at the start rather than judged at the end; under-reach (the literal task done, the page gave up before the user saw the result) is what the walk catches
+- 2026-12-07 · ~S-evidence-038 · decision: none -- review round 2 (MEDIUM): a walk of outcome A passed after the outcome became B and was approved again; the Outcome line now names the hash of the outcome it walked, so the walk itself goes stale. The losers: comparing with the previous EVIDENCE.md row (deleting the file bypassed it) and comparing mtimes (any edit to the walk refreshed it)

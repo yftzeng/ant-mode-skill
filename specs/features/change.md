@@ -26,7 +26,7 @@ Feature: one change, one approval
   Scenario: a change states its outcome
     When  ant change new rate-limit --outcome "<who can do or see what>" [--not "<what it will not do>"], or ant change outcome rate-limit "<who can do or see what>" [--not "<what it will not do>"] on an existing one
     Then  .ant/work/rate-limit/outcome holds two lines, "Outcome: <text>" and "Not: <text>" ("Not: none" when --not is left out), each one line with control characters removed
-    And   an outcome that is empty or says only none, n/a, tbd, todo or unknown is refused and nothing is written; ant change outcome replaces the file, and after approval that is drift (S-change-007)
+    And   an outcome that is empty or says only none, n/a, no, nil, tbd, todo, unknown or see above (in any case or punctuation, the one reading ant evidence uses) is refused and nothing is written; ant change outcome replaces the file, and after approval that is drift (S-change-007)
     And   an outcome or Not over 1000 characters, a value that starts with "--" (a flag taken as the text), or an outcome file that is a link is refused and nothing is written; a Not that says only none in any case is stored as "none"
   @S-change-006
   Scenario: approval needs the outcome from tier 2 up
@@ -52,3 +52,4 @@ Feature: one change, one approval
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
 - 2026-12-07 · +S-change-005 +S-change-006 +S-change-007 · decision: none -- operator (2026-12-07, Optimal): misalignment is a gap between the outcome the user means and the one built, in two directions, under-reach (the literal task done, the outcome not reached) and over-reach (scope creep); the outcome line written before approval separates depth (all that outcome needs: the definition of done) from breadth (another outcome: proposed, not done). Approvals recorded before this rule are not re-checked; tier 1 needs no outcome (no spec change)
 - 2026-12-07 · ~S-change-005 ~S-change-006 · decision: none -- review round 1 (M1): a tier 1 waiver in the approval let a later tier 2+ evidence pass with no outcome; flags taken as text, links, oversize or unreadable outcome files and a capitalised None closed with it
+- 2026-12-07 · ~S-change-005 · decision: none -- review round 2 (MEDIUM): approve took "no", "nil" and "see above", which evidence read as none, so no commit could carry the change; one predicate (none_word in lib.sh) now serves both
