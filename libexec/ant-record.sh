@@ -5,6 +5,9 @@
 #                                   while related decisions exist, until --because
 # ant record sync                   copy every loaded lesson into the archive,
 #                                   add a missing index row (lessons_archive= set)
+# ant record migrate-index [--apply]
+#                                   rewrite an old-form index to the plain form
+#                                   (lessons_loaded=index); without --apply a dry run
 # ant record archive L-<n>          move a lesson's full text out of the loaded
 #                                   file; its index row says archived
 # ant record lint                   ids unique, lessons file under its cap,
@@ -28,8 +31,11 @@
 #
 # lessons_loaded=index (with lessons_archive=; default full) keeps the loaded
 # file index-only: new writes the full text straight to the archive and only
-# an index row, archived, to the loaded file, and lint fails a full text or a
-# "here" row in the loaded file (S-lessons-008).
+# an index row to the loaded file, and lint fails a full text or a "here" row
+# in the loaded file (S-lessons-008). Its index takes the plain form
+# `| L-<n> | <title> |`: the third column could only ever say archived. An
+# index still in the old form is read, written in its own form so a table
+# never mixes the two, and failed by lint until `ant record migrate-index`.
 #
 # Ids are assigned in creation order and never reused: the next id is one past
 # the highest ever seen -- in the files now AND in the lessons file's history,
@@ -144,13 +150,26 @@ rebase_links() {  # < section
         if (p != "" && !wiki && s !~ /^[#\/)]/ && s !~ /^[A-Za-z][A-Za-z0-9+.-]*:/) out = out p }
       print out s }'
 }
-# "<id> <label>" per index row of the loaded file.
+# "<id> <label>" per index row of the loaded file: the old form
+# `| **L-<n>** | <title> | <label> |`, and under lessons_loaded=index the plain
+# form `| L-<n> | <title> |`, whose label is always the archived one.
+OLD_ROW='^\| \*\*L-[0-9]+\*\* \|'
+PLAIN_ROW='^\| L-[0-9]+ \|'
 index_rows() {
   [ -f "$lessons" ] || return 0
-  awk -v h="$here_l" -v a="$arch_l" '
+  awk -v h="$here_l" -v a="$arch_l" -v plain="$([ "$loaded" = index ] && echo 1)" '
     /^\| \*\*L-[0-9]+\*\* \|/ { n = split($0, c, "|"); x = c[n - 1]; gsub(/^[ \t]+|[ \t]+$/, "", x)
       if (x != h && x != a) next
-      id = $0; sub(/^\| \*\*/, "", id); sub(/\*\*.*/, "", id); print id, x }' "$lessons"
+      id = $0; sub(/^\| \*\*/, "", id); sub(/\*\*.*/, "", id); print id, x; next }
+    plain && /^\| L-[0-9]+ \|/ { print $2, a }' "$lessons"
+}
+# Old-form index rows in the loaded file (0 when none).
+old_rows() { [ -f "$lessons" ] || { echo 0; return; }; grep -cE "$OLD_ROW" "$lessons"; }
+# One index row in the form the index uses: plain under lessons_loaded=index
+# unless the index is still old-form (S-lessons-008).
+index_row() {  # <id> <title> <label>
+  if [ "$loaded" = index ] && [ "$(old_rows)" -eq 0 ]; then printf '| %s | %s |\n' "$1" "$2"
+  else printf '| **%s** | %s | %s |\n' "$1" "$2" "$3"; fi
 }
 # The title a heading gives an index row: no id, separator or trailing date.
 heading_title() {  # <id> < heading line
@@ -174,7 +193,9 @@ sync_lessons() {
     printf '# %s archive\n' "$(basename "$lessons")" > "$archive"
   fi
   grep -oE '^## L-[0-9]+' "$lessons" | sed 's/^## //' | awk '!s[$0]++' > "$w/order"
-  awk -v d="$w/new" '
+  # S-lessons-009: no loaded text, nothing to copy; the archive is not rewritten.
+  if [ -s "$w/order" ]; then
+  awk -v d="$w/new" -v of="$w/order" '
     function emit(  i, t, line, f) {
       if (id == "") { for (i = 1; i <= n; i++) print l[i]; n = 0; return }
       f = d "/" id
@@ -185,20 +206,32 @@ sync_lessons() {
         done[id] = 1
       } else for (i = 1; i <= n; i++) print l[i]
       n = 0 }
-    FNR == NR { order[++k] = $0; next }
+    BEGIN { while ((getline line < of) > 0) order[++k] = line; close(of) }
     /^## L-[0-9]+/ { emit(); match($2, /^L-[0-9]+/); id = substr($2, 1, RLENGTH) }
     { l[++n] = $0 }
     END { emit()
       for (j = 1; j <= k; j++) if (!(order[j] in done)) {
         f = d "/" order[j]; print ""; while ((getline line < f) > 0) print line; close(f) } }' \
-    "$w/order" "$archive" > "$w/archive"
+    "$archive" > "$w/archive"
+  # N-lessons-002: a section with no loaded text never loses a non-blank line.
+  split_sections "$archive" "$w/was"; split_sections "$w/archive" "$w/will"
+  for f in "$w"/was/L-*; do
+    [ -f "$f" ] || continue
+    id="${f##*/}"
+    [ -f "$w/new/$id" ] && continue
+    if [ "$(grep -c . "$w/will/$id" 2>/dev/null || :)" != "$(grep -c . "$f")" ]; then
+      echo "ant record sync: refused -- $id in $archive would change, and $lessons holds no text for it; archive not written" >&2
+      rm -rf "$w"; exit 1
+    fi
+  done
   cat "$w/archive" > "$archive"
+  fi
   # Index rows for loaded lessons that have none, after the last row.
   index_rows | cut -d' ' -f1 > "$w/indexed"
   : > "$w/rows"
   while IFS= read -r id; do
     grep -qx "$id" "$w/indexed" && continue
-    printf '| **%s** | %s | %s |\n' "$id" "$(grep -m1 -E "^## $id([^0-9]|\$)" "$lessons" | heading_title "$id")" "$here_l" >> "$w/rows"
+    index_row "$id" "$(grep -m1 -E "^## $id([^0-9]|\$)" "$lessons" | heading_title "$id")" "$here_l" >> "$w/rows"
   done < "$w/order"
   [ ! -s "$w/rows" ] || insert_index_rows "$w/rows"
   rm -rf "$w"
@@ -208,12 +241,14 @@ sync_lessons() {
 insert_index_rows() {  # <rows file>
   local tmp
   tmp="$(mktemp)"
-  awk -v rows="$1" -v last="$(grep -nE '^\| \*\*L-[0-9]+\*\* \|' "$lessons" | tail -1 | cut -d: -f1)" '
+  local ere="$OLD_ROW" hd="| ID | Rule | Full text |" sep="|---|---|---|"
+  if [ "$loaded" = index ]; then ere="$OLD_ROW|$PLAIN_ROW"; [ "$(old_rows)" -gt 0 ] || { hd="| ID | Rule |"; sep="|---|---|"; }; fi
+  awk -v rows="$1" -v hd="$hd" -v sep="$sep" -v last="$(grep -nE "$ere" "$lessons" | tail -1 | cut -d: -f1)" '
     function put(  line) { while ((getline line < rows) > 0) print line; close(rows); put_done = 1 }
-    last == "" && !put_done && /^## L-[0-9]+/ { print "| ID | Rule | Full text |"; print "|---|---|---|"; put(); print "" }
+    last == "" && !put_done && /^## L-[0-9]+/ { print hd; print sep; put(); print "" }
     { print }
     last != "" && NR == last + 0 { put() }
-    END { if (!put_done) { print ""; print "| ID | Rule | Full text |"; print "|---|---|---|"; put() } }' \
+    END { if (!put_done) { print ""; print hd; print sep; put() } }' \
     "$lessons" > "$tmp"
   cat "$tmp" > "$lessons"
   rm -f "$tmp"
@@ -285,6 +320,26 @@ need_archive() {
   [ -n "$archive" ] || { echo "ant record: $1 needs lessons_archive= in .ant/config" >&2; exit 2; }
 }
 
+usage() { echo "ant record: new lesson|decision|failure <title> | rerun I-<n> | grandfather | sync | archive L-<n> | migrate-index [--apply] | lint" >&2; exit 2; }
+# S-lessons-010: an argument a subcommand does not take is refused before
+# anything runs; `sync --check` once ran a real sync.
+extra=""
+case "${1:-}" in
+  sync|lint|grandfather) [ $# -le 1 ] || extra="$2" ;;
+  archive) [ $# -le 2 ] || extra="$3" ;;
+  migrate-index) if [ $# -ge 2 ] && [ "$2" != --apply ]; then extra="$2"; elif [ $# -gt 2 ]; then extra="$3"; fi ;;
+  new)
+    case "${2:-}" in
+      lesson|failure) [ $# -le 3 ] || extra="$4" ;;
+      decision) if [ $# -gt 3 ]; then
+                  if [ "$4" != --because ]; then extra="$4"
+                  elif [ $# -lt 5 ] || [ -z "${5//[[:space:]]/}" ]; then extra="--because (needs \"<why>\")"
+                  elif [ $# -gt 5 ]; then extra="$6"; fi
+                fi ;;
+    esac ;;
+esac
+[ -z "$extra" ] || { echo "ant record ${1}: unknown argument '$extra'" >&2; usage; }
+
 case "${1:-} ${2:-}" in
   "new lesson")
     title="${3:-}"; [ -n "$title" ] || { echo "ant record: a title is required" >&2; exit 2; }
@@ -295,7 +350,7 @@ case "${1:-} ${2:-}" in
       printf '\n## %s %s (%s)\n\n**Cause**: \n\n**Rule**: \n\n**Enforced by**: \n' "$id" "$title" "$today" >> "$archive"
       mkdir -p "$(dirname "$lessons")"; [ -f "$lessons" ] || printf '# %s\n' "$(basename "$lessons" .md)" > "$lessons"
       rows="$(mktemp)"
-      printf '| **%s** | %s | %s |\n' "$id" "$(printf '%s' "$title" | tr '|' '/')" "$arch_l" > "$rows"
+      index_row "$id" "$(printf '%s' "$title" | tr '|' '/')" "$arch_l" > "$rows"
       insert_index_rows "$rows"; rm -f "$rows"
       echo "ant record: $id -> $archive (full text; index row in $lessons)"
       exit 0
@@ -355,6 +410,46 @@ case "${1:-} ${2:-}" in
       { print }' "$lessons" > "$w"
     cat "$w" > "$lessons"; rm -f "$w"
     echo "ant record archive: $id -> $archive"
+    ;;
+  "migrate-index "*)
+    # S-lessons-011
+    if [ "$loaded" != index ]; then
+      echo "ant record migrate-index: refused -- needs lessons_loaded=index; without it the third column says where each full text is" >&2; exit 1
+    fi
+    [ -f "$lessons" ] || { echo "ant record: no $lessons" >&2; exit 2; }
+    here_ids="$(index_rows | awk -v h="$here_l" '$2 == h { print $1 }' | tr '\n' ' ')"
+    if [ -n "$here_ids" ]; then
+      for id in $here_ids; do echo "  ✗ $id: its index row says $here_l -- ant record archive $id first" >&2; done
+      echo "ant record migrate-index: refused -- $lessons not written" >&2; exit 1
+    fi
+    w="$(mktemp -d)"
+    awk -v a="$arch_l" -v out="$w/new" -v ch="$w/changes" '
+      function drop_last(s) { sub(/\|[^|]*\|[ \t]*$/, "|", s); return s }
+      function conv(s,  x, n, c) {
+        if (s !~ /^\| \*\*L-[0-9]+\*\* \|/) return s
+        n = split(s, c, "|"); x = c[n - 1]; gsub(/^[ \t]+|[ \t]+$/, "", x)
+        if (x != a) return s
+        s = drop_last(s); match(s, /^\| \*\*L-[0-9]+\*\*/)
+        return "| " substr(s, 5, RLENGTH - 6) substr(s, RLENGTH + 1) }
+      function flush(  i, any, nl) {
+        any = 0
+        for (i = 1; i <= m; i++) { nb[i] = conv(b[i]); if (nb[i] != b[i]) any = 1 }
+        if (any) { nb[1] = drop_last(b[1]); if (m >= 2 && b[2] ~ /^\|[ :|-]+$/) nb[2] = drop_last(b[2]) }
+        for (i = 1; i <= m; i++) {
+          print nb[i] > out
+          if (nb[i] != b[i]) { print "- " b[i] > ch; print "+ " nb[i] > ch } }
+        m = 0 }
+      /^\|/ { b[++m] = $0; next }
+      { flush(); print > out }
+      END { flush(); printf "" > out; printf "" > ch }' "$lessons"
+    cat "$w/changes"
+    k=$(( $(wc -l < "$w/changes") / 2 ))
+    if [ "$k" -eq 0 ]; then echo "ant record migrate-index: nothing to migrate ($lessons is in the plain form)"
+    elif [ "${2:-}" = --apply ]; then
+      cat "$w/new" > "$lessons"
+      echo "ant record migrate-index: OK ($k line(s) rewritten in $lessons)"
+    else echo "ant record migrate-index: dry run: $k line(s) would change -- ant record migrate-index --apply"; fi
+    rm -rf "$w"
     ;;
   "new failure")
     title="${3:-}"; [ -n "$title" ] || { echo "ant record: a title is required" >&2; exit 2; }
@@ -432,6 +527,8 @@ case "${1:-} ${2:-}" in
         while read -r id where; do
           [ "$where" != "$here_l" ] || say_bad "$id: lessons_loaded=index, and its index row says $here_l -- ant record archive $id"
         done < <(index_rows)
+        no="$(old_rows)"
+        [ "$no" -eq 0 ] || say_bad "$lessons: $no index row(s) in the old form | **L-<n>** | <title> | <label> | -- ant record migrate-index (a dry run), then ant record migrate-index --apply"
       fi
     fi
     if [ -n "$archive" ] && [ -f "$lessons" ]; then
@@ -441,7 +538,9 @@ case "${1:-} ${2:-}" in
       ni="$(wc -l < "$w/index" | tr -d ' ')"
       na="$(find "$w/arch" -type f | wc -l | tr -d ' ')"
       # Parsing nothing passes like a clean record does: the format moved.
-      if [ "$ni" -eq 0 ]; then say_bad "$lessons: no index rows parsed (| **L-<n>** | <title> | $here_l|$arch_l |)"
+      if [ "$ni" -eq 0 ]; then
+        if [ "$loaded" = index ]; then say_bad "$lessons: no index rows parsed (| L-<n> | <title> |)"
+        else say_bad "$lessons: no index rows parsed (| **L-<n>** | <title> | $here_l|$arch_l |)"; fi
       elif [ "$na" -eq 0 ]; then say_bad "$archive: no archive sections parsed (## L-<n>)"
       else
         while read -r id where; do
@@ -544,5 +643,5 @@ case "${1:-} ${2:-}" in
     if [ "$problems" -eq 0 ]; then echo "ant record lint: OK ($nl lessons, $nd decisions, $ng glossary rows, $nf failures$enf_sum)"
     else echo "ant record lint: $problems problem(s)"; exit 1; fi
     ;;
-  *) echo "ant record: new lesson|decision|failure <title> | rerun I-<n> | grandfather | sync | archive L-<n> | lint" >&2; exit 2 ;;
+  *) usage ;;
 esac

@@ -229,21 +229,36 @@ X=$(mkrepo indexonly)
 cd "$X" || exit 2
 mkdir -p .ant docs/lessons
 printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\nlessons_loaded=index\n' > .ant/config
-printf '# LESSONS\n\n| ID | Rule | Full text |\n|---|---|---|\n| **L-001** | one | archived |\n' > "$L"
+printf '# LESSONS\n\n| ID | Rule |\n|---|---|\n| L-001 | one |\n' > "$L"
 printf '# Archive\n\n## L-001 one\n\nBody of one.\n' > "$A"
 git add -A; git commit -q --no-verify -m lessons
+check "index only: a plain index passes lint" '"$ANT" record lint > "$T/x0" 2>&1 || { cat "$T/x0"; false; }'
 # shellcheck disable=SC2034 # rc is read by the eval'd check below
 { "$ANT" record new lesson "Gates must be one command" > "$T/x1" 2>&1; rc=$?; }
-check "index only: new writes the full text to the archive and only an index row, archived, to the loaded file" \
-  '[ "$rc" = 0 ] && ! grep -q "^## L-002" "$L" && [ "$(grep "^| \*\*L-" "$L" | tail -1)" = "| **L-002** | Gates must be one command | archived |" ] && section "$A" L-002 | head -1 | grep -q "^## L-002 Gates must be one command (" && section "$A" L-002 | grep -q "^\*\*Enforced by\*\*:" || { cat "$T/x1" "$L" "$A"; false; }'
+check "index only: new writes the full text to the archive and only a plain index row to the loaded file" \
+  '[ "$rc" = 0 ] && ! grep -q "^## L-002" "$L" && [ "$(grep "^| L-" "$L" | tail -1)" = "| L-002 | Gates must be one command |" ] && ! grep -q "\*\*L-" "$L" && section "$A" L-002 | head -1 | grep -q "^## L-002 Gates must be one command (" && section "$A" L-002 | grep -q "^\*\*Enforced by\*\*:" || { cat "$T/x1" "$L" "$A"; false; }'
 check "index only: new says where the full text went" 'grep -q "^ant record: L-002 -> $A (full text; index row in $L)" "$T/x1"'
 check "index only: lint is green right after" '"$ANT" record lint > "$T/x2" 2>&1 || { cat "$T/x2"; false; }'
+F=$(mkrepo indexfresh)
+cd "$F" || exit 2
+mkdir -p .ant docs; printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\nlessons_loaded=index\n' > .ant/config
+printf '# LESSONS\n' > "$L"
+"$ANT" record new lesson "First" >/dev/null 2>&1
+check "index only: a new table is headed | ID | Rule |" \
+  '[ "$(grep "^|" "$L")" = "$(printf "| ID | Rule |\n|---|---|\n| L-0001 | First |")" ] || { cat "$L"; false; }'
+cd "$X" || exit 2
 printf '\n## L-003 loaded\n\nBody.\n' >> "$L"
 "$ANT" record sync >/dev/null 2>&1
+check "index only: sync gives a loaded text a plain row" 'grep -qx "| L-003 | loaded |" "$L" || { cat "$L"; false; }'
 check "index only: lint names a full text in the loaded file, and the way out" \
   '! "$ANT" record lint > "$T/x3" 2>&1 && grep -q "L-003: lessons_loaded=index, and its full text is in $L -- ant record archive L-003" "$T/x3" || { cat "$T/x3"; false; }'
 "$ANT" record archive L-003 >/dev/null 2>&1
-check "index only: archived, lint is green again" '"$ANT" record lint > "$T/x4" 2>&1 || { cat "$T/x4"; false; }'
+check "index only: archived, the row stays plain and lint is green again" \
+  'grep -qx "| L-003 | loaded |" "$L" && "$ANT" record lint > "$T/x4" 2>&1 || { cat "$T/x4" "$L"; false; }'
+cp "$L" "$T/x-plain"; cp "$A" "$T/x-plain-a"
+awk '/^## L-001/ { skip = 1; next } /^## L-/ { skip = 0 } !skip' "$T/x-plain-a" > "$A"
+check "index only: lint fails for a plain row whose full text is not in the archive" '! "$ANT" record lint > "$T/x4c" 2>&1 && grep -q "L-001: index says" "$T/x4c" || { cat "$T/x4c"; false; }'
+cp "$T/x-plain-a" "$A"
 printf 'lessons=docs/LESSONS.md\nlessons_loaded=index\n' > .ant/config
 check "index only: lint names lessons_loaded=index without lessons_archive=" \
   '! "$ANT" record lint > "$T/x5" 2>&1 && grep -q "lessons_loaded=index needs lessons_archive=" "$T/x5" || { cat "$T/x5"; false; }'
@@ -252,6 +267,109 @@ check "index only: new refuses without lessons_archive=, and writes nothing" \
 printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\nlessons_loaded=some\n' > .ant/config
 check "index only: lint names a lessons_loaded= that is neither full nor index" \
   '! "$ANT" record lint > "$T/x7" 2>&1 && grep -q "lessons_loaded=some: full or index" "$T/x7" || { cat "$T/x7"; false; }'
+
+# The old form, read and written as it is until migrated.
+OF=$(mkrepo oldform)
+cd "$OF" || exit 2
+mkdir -p .ant docs/lessons
+printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\nlessons_labels=here gone\nlessons_loaded=index\n' > .ant/config
+printf '# LESSONS\n\n| ID | Rule | Full text |\n|---|---|---|\n| **L-001** | one | gone |\n' > "$L"
+printf '# Archive\n\n## L-001 one\n\nBody of one.\n' > "$A"
+git add -A; git commit -q --no-verify -m lessons
+check "old form: lint reads it and fails naming the migration" \
+  '! "$ANT" record lint > "$T/o2" 2>&1 && grep -q "ant record migrate-index" "$T/o2" && ! grep -q "no index rows parsed" "$T/o2" || { cat "$T/o2"; false; }'
+"$ANT" record new lesson "Two" > /dev/null 2>&1
+check "old form: new writes its row in the old form, so the table never mixes" \
+  '[ "$(grep "^| \*\*L-\|^| L-" "$L" | tail -1)" = "| **L-002** | Two | gone |" ] || { cat "$L"; false; }'
+
+# @S-lessons-009 @N-lessons-002
+B=$(mkrepo blank)
+cd "$B" || exit 2
+mkdir -p .ant docs/lessons
+printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\nlessons_labels=本檔 封存\nlessons_loaded=index\n' > .ant/config
+printf '# LESSONS\n\n| ID | 規則 | 全文 |\n|---|---|---|\n| **L-001** | 一 | 封存 |\n| **L-002** | 二 | 封存 |\n' > "$L"
+cat > "$A" <<'EOF3'
+# Archive
+
+## L-001 一
+
+根因 one.
+
+**Enforced by**: judgment: tone
+
+---
+
+## L-002 二
+
+Body two, [link](../x.md).
+EOF3
+git add -A; git commit -q --no-verify -m lessons
+cp "$L" "$T/b-l"; cp "$A" "$T/b-a"
+# shellcheck disable=SC2034
+{ "$ANT" record sync > "$T/b1" 2>&1; brc=$?; }
+check "sync, index only, old form: archive and loaded file byte for byte unchanged" \
+  '[ "$brc" = 0 ] && cmp -s "$A" "$T/b-a" && cmp -s "$L" "$T/b-l" || { cat "$T/b1"; diff "$T/b-a" "$A"; false; }'
+printf '# LESSONS\n\n| ID | Rule |\n|---|---|\n| L-001 | 一 |\n| L-002 | 二 |\n' > "$L"; cp "$L" "$T/b-l2"
+"$ANT" record sync > "$T/b2" 2>&1
+check "sync, index only, plain form: archive and loaded file byte for byte unchanged" \
+  'cmp -s "$A" "$T/b-a" && cmp -s "$L" "$T/b-l2" || { cat "$T/b2"; diff "$T/b-a" "$A"; false; }'
+printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\n' > .ant/config
+printf '# LESSONS\n\nNo lesson here yet.\n' > "$L"
+"$ANT" record sync > "$T/b3" 2>&1
+check "sync, full mode, no loaded text: the archive is unchanged" 'cmp -s "$A" "$T/b-a" || { cat "$T/b3"; diff "$T/b-a" "$A"; false; }'
+
+# @S-lessons-010
+U=$(mkrepo unknown)
+cd "$U" || exit 2
+mkdir -p .ant docs/lessons
+printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\n' > .ant/config
+printf '# LESSONS\n\n| ID | Rule | Full text |\n|---|---|---|\n| **L-001** | one | here |\n\n## L-001 one\n\nBody.\n' > "$L"
+printf '# Archive\n\n## L-001 one\n\nOld body.\n' > "$A"
+git add -A; git commit -q --no-verify -m lessons
+for args in "sync --check" "lint --fix" "grandfather x" "archive L-001 extra" "new lesson t extra" "new decision t --because" "migrate-index --dry" "sync -- x"; do
+  # shellcheck disable=SC2086,SC2034 # word splitting is the point; urc is read by the eval'd check
+  { "$ANT" record $args > "$T/u1" 2>&1; urc=$?; }
+  check "unknown argument: ant record $args exits 2 naming it, and changes nothing" \
+    '[ "$urc" = 2 ] && grep -q "ant record:.*usage\|ant record: new lesson" "$T/u1" && [ -z "$(git status --porcelain)" ] || { echo "rc=$urc"; cat "$T/u1"; git status --porcelain; false; }'
+done
+
+# @S-lessons-011
+M=$(mkrepo migrate)
+cd "$M" || exit 2
+mkdir -p .ant docs/lessons
+printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\nlessons_labels=本檔 封存\nlessons_loaded=index\n' > .ant/config
+cat > "$L" <<'EOF4'
+# LESSONS
+
+Intro | with a pipe.
+
+| ID | 規則 | 全文 |
+|---|---|---|
+| **L-001** | 一 `a \| b` | 封存 |
+| **L-002** | 二 | 封存 |
+
+Tail.
+EOF4
+printf '# Archive\n\n## L-001 一\n\nBody.\n\n## L-002 二\n\nBody.\n' > "$A"
+git add -A; git commit -q --no-verify -m lessons
+cp "$L" "$T/m-before"
+# shellcheck disable=SC2034 # mrc is read by the eval'd check below
+{ "$ANT" record migrate-index > "$T/mi1" 2>&1; mrc=$?; }
+check "migrate: dry run prints - old / + new for every line, and writes nothing" \
+  '[ "$mrc" = 0 ] && cmp -s "$L" "$T/m-before" && grep -qxF -- "- | **L-001** | 一 \`a \\| b\` | 封存 |" "$T/mi1" && grep -qxF -- "+ | L-001 | 一 \`a \\| b\` |" "$T/mi1" && grep -qxF -- "+ | ID | 規則 |" "$T/mi1" && grep -qxF -- "+ |---|---|" "$T/mi1" && grep -q "dry run: 4 line(s) would change -- ant record migrate-index --apply" "$T/mi1" || { cat "$T/mi1"; false; }'
+"$ANT" record migrate-index --apply > "$T/mi2" 2>&1
+check "migrate: --apply rewrites header, separator and rows; nothing else changes" \
+  '[ "$(cat "$L")" = "$(printf "# LESSONS\n\nIntro | with a pipe.\n\n| ID | 規則 |\n|---|---|\n| L-001 | 一 \`a \\\\| b\` |\n| L-002 | 二 |\n\nTail.")" ] || { cat "$L"; false; }'
+check "migrate: lint is green after" '"$ANT" record lint > "$T/mi3" 2>&1 || { cat "$T/mi3"; false; }'
+"$ANT" record migrate-index > "$T/mi4" 2>&1
+check "migrate: an index already plain is nothing to migrate" 'grep -q "nothing to migrate" "$T/mi4"'
+cp "$T/m-before" "$L"; sed -i.bak 's/^| \*\*L-002\*\* | 二 | 封存 |/| **L-002** | 二 | 本檔 |/' "$L"; rm -f "$L.bak"; cp "$L" "$T/m-here"
+check "migrate: refuses while a row says here, writing nothing" \
+  '! "$ANT" record migrate-index --apply > "$T/mi5" 2>&1 && grep -q "L-002.*ant record archive L-002" "$T/mi5" && cmp -s "$L" "$T/m-here" || { cat "$T/mi5"; false; }'
+cp "$T/m-before" "$L"
+printf 'lessons=docs/LESSONS.md\nlessons_archive=docs/lessons/_archive.md\nlessons_labels=本檔 封存\n' > .ant/config
+check "migrate: refuses without lessons_loaded=index, writing nothing" \
+  '! "$ANT" record migrate-index --apply > "$T/mi6" 2>&1 && grep -q "lessons_loaded=index" "$T/mi6" && cmp -s "$L" "$T/m-before" || { cat "$T/mi6"; false; }'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
