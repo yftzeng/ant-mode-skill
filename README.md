@@ -159,6 +159,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.13.4
+
+- `ant record lint` reads each lessons file in its own statement, so every raw read has its own `test/raw-read.allow` entry: one entry used to cover the loaded file's and the archive's reads, and a new read added to the archive line went unflagged. Behaviour unchanged. Pinned repositories re-pin (`scripts/ant --tree-hash`).
+
 ## Changes in 0.13.3
 
 - `ant record lint` counts the lessons the record holds: the distinct ids in the loaded file's headings, its index rows and the archive's headings. Under `lessons_loaded=index` it used to count only full texts in the loaded file, which holds none, and said `0 lessons`. Pinned repositories re-pin (`scripts/ant --tree-hash`).
