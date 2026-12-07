@@ -179,6 +179,9 @@ check "evidence: an Outcome line that names no outcome hash fails, naming the ta
   '! "$ANT" evidence burst-reset --tier 2 > "$T/x7" 2>&1 && grep -q "\[outcome <hash>\]" "$T/x7" && last "$T/x7" | grep -q FAILED'
 printf 'Outcome: VERIFIED ran it [outcome %s]\n' "${OH:0:4}" > "$W"
 check "evidence: a tag under 7 hex digits is not a hash" '! "$ANT" evidence burst-reset --tier 2 > "$T/x8" 2>&1 && last "$T/x8" | grep -q FAILED'
+printf 'Outcome: VERIFIED <how> [outcome %s]\n' "$OH" > "$W"
+check "evidence: the template's <how>, pasted with the printed hash, fails" \
+  '! "$ANT" evidence burst-reset --tier 2 > "$T/x8b" 2>&1 && grep -q "says how it was walked or why not" "$T/x8b" && last "$T/x8b" | grep -q FAILED'
 echo "$OL" > "$W"
 \cp -f .ant/work/burst-reset/outcome "$T/outcome.a"
 "$ANT" change outcome burst-reset "an operator reads the reset's verdict and its time" >/dev/null 2>&1

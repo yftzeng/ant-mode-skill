@@ -829,7 +829,7 @@ o_txt="$(repo_file "$dir/outcome" 4096 2>/dev/null | sed -n 's/^Outcome:[[:space
 if [ -z "$review_bad" ] && [ -n "$o_txt" ] && ! none_word "$o_txt"; then
   o_lines="$(repo_file "$dir/walk" 2>/dev/null | sed 's/\r$//; s/^[[:space:]]*//' | grep '^Outcome:')"
   o_n="$(grep -c . <<<"$o_lines")"
-  o_need="this change states an outcome (.ant/work/$name/outcome): walk it through its real entry point and write one line in .ant/work/$name/walk, \"Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how> [outcome <hash>]\", <hash> the one ant change outcome printed (git hash-object .ant/work/$name/outcome)"
+  o_need="this change states an outcome (.ant/work/$name/outcome): walk it through its real entry point and write one line in .ant/work/$name/walk, \"Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how> [outcome <hash>]\", <hash> the lowercase hex ant change outcome printed (git hash-object .ant/work/$name/outcome)"
   o_hash="$(repo_file "$dir/outcome" 4096 | git hash-object --stdin)"
   o_one="$(trim "$o_lines")"
   w_rc=0; repo_file_ok "$dir/walk" || w_rc=$?

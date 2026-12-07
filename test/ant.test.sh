@@ -98,7 +98,7 @@ check "change outcome: control characters are removed, one line each" \
 check "change outcome: prints the walk line with the hash of the outcome it wrote" \
   '"$ANT" change outcome goal "a member can download the export" > "$T/o0" 2>&1 && grep -qF "[outcome $(git hash-object "$O" | cut -c1-12)]" "$T/o0"'
 \cp -f "$O" "$T/o.keep"
-for w in no nil "see above" "No." "NIL"; do
+for w in no nil "see above" "No." "NIL" "<who can do or see what>"; do
   check "change outcome: '$w' is refused, as evidence reads it" '! "$ANT" change outcome goal "$w" >/dev/null 2>&1 && cmp -s "$O" "$T/o.keep"'
   \cp -f "$T/o.keep" "$O"
 done

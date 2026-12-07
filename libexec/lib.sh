@@ -342,8 +342,14 @@ red_covered() {  # <sha>
 # the outcome at approve (ant change) and at evidence, the walk's how, the
 # failure model's fact and proof. Case, punctuation and spaces are ignored, so
 # "N/A", "see above" and "No." read alike in both (round 2 of the outcome
-# change: approve took "no" that evidence then dropped).
-none_word() { case "$(tr '[:upper:]' '[:lower:]' <<<"$1" | tr -d '[:punct:][:space:]')" in ""|none|na|nothing|tbd|todo|nil|no|unknown|later|seeabove) return 0 ;; esac; return 1; }
+# change: approve took "no" that evidence then dropped). A value that is
+# wholly one <...> is a template slot pasted unfilled ("<how>"; round 3).
+# Globs, not =~: callers read BASH_REMATCH across this call.
+none_word() {
+  local t; t="$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' <<<"$1")"
+  case "$t" in '<'*'>') case "${t:1:${#t}-2}" in *'<'*|*'>'*) ;; *) return 0 ;; esac ;; esac
+  case "$(tr '[:upper:]' '[:lower:]' <<<"$1" | tr -d '[:punct:][:space:]')" in ""|none|na|nothing|tbd|todo|nil|no|unknown|later|seeabove) return 0 ;; esac; return 1
+}
 REPO_FILE_MAX=1048576
 REPO_TOP="$(real_dir "$ROOT")"
 # shellcheck disable=SC2034  # read by the commands that name a file not read
