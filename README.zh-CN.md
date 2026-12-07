@@ -135,6 +135,11 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.13.5 的变更
+
+- 变更在批准前先写下成果：`ant change new <name> --outcome "<谁能做到或看到什么>" --not "<不做什么>"`（或 `ant change outcome <name>`）。tier 2 以上 `ant change approve` 与 `ant evidence` 的自动批准没有它就拒绝（`--tier 1` 免除）；0.13.5 之前记录的批准不再检查。批准后改动成果算漂移。`ant evidence` 需要一行 walk 记录 `Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <怎么走的>`；`scripts/commit.sh --change` 加上 `Outcome`、`Outcome-not`、`Outcome-walk` trailer。原因与用法：`references/workflow.md` 的 "The outcome"。钉住版本的 repo 要重新钉（`scripts/ant --tree-hash`）并重新复制 kit（`ant init`）。
+- `ant record lint`：lessons 计数的每一部分（加载文件标题、索引行、归档文件标题）各有自己的测试。行为不变。
+
 ## 0.13.4 的变更
 
 - `ant record lint` 每个 lessons 文件各用一条语句读取，所以每个直接读取都有自己的 `test/raw-read.allow` 条目：以前一条条目同时涵盖加载文件与归档文件的读取，归档那一行新加的读取不会被标出。行为不变。钉住版本的 repo 要重新钉（`scripts/ant --tree-hash`）。

@@ -159,6 +159,11 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.13.5
+
+- A change states its outcome before approval: `ant change new <name> --outcome "<who can do or see what>" --not "<what it will not do>"` (or `ant change outcome <name>`). From tier 2 up `ant change approve`, and the auto approval in `ant evidence`, refuse without it (`--tier 1` waives it); approvals recorded before 0.13.5 are not re-checked. An edit to the outcome after approval is drift. `ant evidence` needs one walk line `Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <how>`; `scripts/commit.sh --change` adds `Outcome`, `Outcome-not` and `Outcome-walk` trailers. Why and how to use it: `references/workflow.md`, "The outcome". Pinned repositories re-pin (`scripts/ant --tree-hash`) and copy the kit again (`ant init`).
+- `ant record lint`: each part of the lesson count (loaded headings, index rows, archive headings) has a test of its own. Behaviour unchanged.
+
 ## Changes in 0.13.4
 
 - `ant record lint` reads each lessons file in its own statement, so every raw read has its own `test/raw-read.allow` entry: one entry used to cover the loaded file's and the archive's reads, and a new read added to the archive line went unflagged. Behaviour unchanged. Pinned repositories re-pin (`scripts/ant --tree-hash`).

@@ -135,6 +135,11 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.13.5 的變更
+
+- 變更在核准前先寫下成果：`ant change new <name> --outcome "<誰能做到或看到什麼>" --not "<不做什麼>"`（或 `ant change outcome <name>`）。tier 2 以上 `ant change approve` 與 `ant evidence` 的自動核准沒有它就拒絕（`--tier 1` 免除）；0.13.5 之前記錄的核准不再檢查。核准後改動成果算漂移。`ant evidence` 需要一行 walk 紀錄 `Outcome: VERIFIED|NOT VERIFIED|INCONCLUSIVE <怎麼走的>`；`scripts/commit.sh --change` 加上 `Outcome`、`Outcome-not`、`Outcome-walk` trailer。原因與用法：`references/workflow.md` 的 "The outcome"。釘住版本的 repo 要重新釘（`scripts/ant --tree-hash`）並重新複製 kit（`ant init`）。
+- `ant record lint`：lessons 計數的每一部分（載入檔標題、索引列、封存檔標題）各有自己的測試。行為不變。
+
 ## 0.13.4 的變更
 
 - `ant record lint` 每個 lessons 檔各用一個敘述讀取，所以每個直接讀取都有自己的 `test/raw-read.allow` 條目：以前一條條目同時涵蓋載入檔與封存檔的讀取，封存那一行新加的讀取不會被標出。行為不變。釘住版本的 repo 要重新釘（`scripts/ant --tree-hash`）。
