@@ -4,7 +4,7 @@ set -uo pipefail
 P="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
-bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; [ -z "${MUTANTS_FAIL_FAST:-}" ] || exit 1; }
 # @S-spec-lint-006
 if out="$(cd "$P" && bin/ant spec lint 2>&1)"; then ok "ant spec lint passes in the plugin's own repository: $(tail -1 <<<"$out")"
 else bad "ant spec lint in the plugin's own repository"; sed 's/^/     /' <<<"$out" | tail -15; fi

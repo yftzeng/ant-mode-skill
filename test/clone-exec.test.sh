@@ -15,7 +15,7 @@ memcap() { ulimit -v "$1" 2>/dev/null || :; }
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
-bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; [ -z "${MUTANTS_FAIL_FAST:-}" ] || exit 1; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 unset DETACH_DIR LOGGED_DIR
 # Trust lives in the user's global git config: a private one here.

@@ -400,6 +400,8 @@ Keep the list in the repo (default `.ant/mutants`) so the rerun is free and the 
    2. For each mutant: applies it, proves the file changed, runs the tests, restores the file and proves the restore with cmp.
    3. Reruns the suite green.
    4. Ends on `mutants: N/N killed`.
+   - A suite of several files: give each as `--case '<command>'` instead of one command after `--`. Each case is traced once (bash `set -x` through `BASH_ENV`) during the baseline; a mutant runs the case whose trace came nearest its line first and stops at the first kill. A survivor has run every case, so the score is the whole suite's: the trace only orders. Under a mutant the command sees `MUTANTS_FAIL_FAST=1`; stop at the first failure there (`pytest -x`; the kit's bash suites exit 1 from `bad()`).
+   - During review: run it with `--copy` in the background (`scripts/detach.sh`). It mutates a copy of the checkout taken at the start, so review fixes land meanwhile and nothing reads a mutated file; its last line names the tree it ran on and says when the checkout has moved since. Do not rerun mutants after each fix: a survivor found on the copy is still a missing test; the final run is the one in `ant evidence`, on the final state.
 3. A survivor is either a missing assertion or an equivalent mutant (one no input can tell apart).
    - Missing assertion: add the test that kills it.
    - Equivalent mutant: replace it with one that is not equivalent.

@@ -15,7 +15,7 @@ trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
 nskip=0 skipped=""
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
-bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; [ -z "${MUTANTS_FAIL_FAST:-}" ] || exit 1; }
 # Each case is a string evaluated at check time.
 # shellcheck disable=SC2016
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
@@ -620,8 +620,10 @@ check "a replace ref does not show the scanner a clean blob" \
   '! scripts/commit.sh -q -m "feat: h8" -- h8 >/dev/null 2>&1 && ! git cat-file -e HEAD:h8 2>/dev/null'
 git replace -d "$(git hash-object h8)" >/dev/null; rm -f h8
 git show HEAD:.ant/config > .ant/config; printf 'logs_dir=.ant/work/logs\n' >> .ant/config
+# Red once under load (2026-11-24) with its output discarded, green on every
+# rerun: it now prints what commit.sh said, so the next red names its reason.
 check "a key that does not choose the gate may differ" \
-  'scripts/commit.sh -q -m "feat: h4" -- h4 >/dev/null 2>&1 && git cat-file -e HEAD:h4'
+  'scripts/commit.sh -q -m "feat: h4" -- h4 >"$T/h4k" 2>&1 && git cat-file -e HEAD:h4 || { sed "s/^/     /" "$T/h4k"; false; }'
 git checkout -q -- .ant/config
 
 # @S-commit-012

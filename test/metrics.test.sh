@@ -10,7 +10,7 @@ pass=0 fail=0
 # A time <n> days (d) or hours (H) ago, in UTC: GNU date, else BSD date (macOS).
 ago() { local u=days; [ "$2" = H ] && u=hours; date -u -d "-$1 $u" "+$3" 2>/dev/null || date -u -v-"$1$2" "+$3"; }
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
-bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; [ -z "${MUTANTS_FAIL_FAST:-}" ] || exit 1; }
 # shellcheck disable=SC2016
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 last() { tail -n 1 "$1"; }

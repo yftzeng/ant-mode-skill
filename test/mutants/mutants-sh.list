@@ -10,9 +10,41 @@
 + true ||
 - trap on_signal INT TERM
 + trap - INT TERM
-- 0) echo "  SURVIVED
-+ 0|1) echo "  SURVIVED
-- run_tests "$T/after.log" "$@" ||
+- 0) return 1 ;;
++ 0|1) return 1 ;;
+- run_case "$c" "$T/after.log" plain ||
 + true ||
 - *) say_error "the suite is red before any mutant
 + *) : "the suite is red before any mutant
+# --case, MUTANTS_FAIL_FAST and --copy (S-mutants-007/008/009)
+- sort -n -k1,1 -k2,2 | cut -f2
++ sort -n -k2,2 | cut -f2
+- [ "${rcs[${#rcs[@]}-2]}" -eq 0 ] || { by="$c"; break; }
++ [ "${rcs[${#rcs[@]}-2]}" -eq 0 ] || { by="$c"; }
+- for c in $order; do
++ for c in ${order%%[!0-9]*}; do
+- [ "$3" = mutant ] && ff=1
++ ff=1
+- rm -f "$T/trace.$c"; run_case "$c" "$T/baseline.log" plain; rc=$?
++ :
+- --copy) copy=1; shift ;;
++ --copy) shift ;;
+- [ "$now" = "$src_tree" ] || printf
++ true || printf
+- [ "$#" -eq 0 ] || { say_error "--case and a test command
++ true || { say_error "--case and a test command
+# review round 1: --copy never writes the checkout
+- [ ! -L "$cur" ] ||
++ true ||
+- unset GIT_DIR GIT_WORK_TREE
++ : GIT_DIR GIT_WORK_TREE
+# review round 2
+- [ ! -L "$T/copy$pre" ] ||
++ true ||
+- && printf '%s\n' "$alt" > "$T/objects/info/alternates" \
++ && : \
+# review round 3
+- [ "$rest" = "$part" ] && break
++ break
+- case "$p" in */*) d="${p%/*}" ;; *) d=. ;; esac
++ d="$(dirname "$p")"

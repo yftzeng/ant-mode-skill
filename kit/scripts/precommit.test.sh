@@ -10,7 +10,7 @@ ROOT="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$ROOT" 2>/dev/null || :' EXIT
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
-bad() { fail=$((fail+1)); printf 'FAIL %s\n     %s\n' "$1" "$2"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n     %s\n' "$1" "$2"; [ -z "${MUTANTS_FAIL_FAST:-}" ] || exit 1; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected [$2] got [$3]"; fi; }
 
 # A repo with the kit and one tracked test that depends on run_logged returning

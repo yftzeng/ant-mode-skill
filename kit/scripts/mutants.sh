@@ -4,8 +4,29 @@
 # from a list kept in the repo, run the tests, undo it, and count a kill only
 # for a mutant it can prove it ran.
 #
-#   scripts/mutants.sh [-f <list>] [--kill-rc <codes>] [--kill-match <ERE>] -- <test command ...>
+#   scripts/mutants.sh [-f <list>] [--kill-rc <codes>] [--kill-match <ERE>] [--copy]
+#                      { -- <test command ...> | --case '<command>' ... }
 #                                                            default list: .ant/mutants
+#
+# --case '<command>', repeated: the suite as cases that run alone (each by
+# `bash -c`, one test file each, say). A mutant runs the cases nearest the
+# line it changes first -- nearest by a bash trace (BASH_ENV, set -x) of
+# each case taken during the baseline -- and stops at the first case that
+# kills it. A mutant no case kills has run every case, so the score is the
+# one the whole suite would give: the trace orders the cases, it never
+# leaves one out. A case red under the trace is run again without it, and
+# its order is then unknown (after the cases that reach the line).
+#
+# Under a mutant, and only then, the test command sees MUTANTS_FAIL_FAST=1:
+# a suite may stop at its first failing test (pytest -x; this kit's bash
+# suites exit 1 from bad()). The kill is still the runner's own exit status.
+#
+# --copy: run in a copy of the checkout (HEAD plus every tracked and
+# untracked, not ignored file) made when the run starts, so review fixes can
+# land in the checkout meanwhile: no file of the checkout is written, and
+# none is read mid-run. The last line names that source state ("on tree
+# <id>"), and says when the checkout has moved since: that run's score is
+# for the copy, and the final check is a run on the final state.
 #
 # A kill is the test runner saying "tests failed": an exit status in
 # --kill-rc (comma-separated, default 1 -- pytest, jest, go test, a bash
@@ -58,7 +79,7 @@ set -uo pipefail
 export PYTHONDONTWRITEBYTECODE=1
 
 say_error() { echo "mutants: ERROR ($*)"; }
-list=.ant/mutants kill_rc=1 kill_match=""
+list=.ant/mutants kill_rc=1 kill_match="" copy=0 cases=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -f) list="${2:-}"; shift 2 || { say_error "-f needs a file"; exit 2; } ;;
@@ -71,11 +92,18 @@ while [ "$#" -gt 0 ]; do
       [ -n "$kill_match" ] || { say_error "--kill-match needs an ERE"; exit 2; }
       c=0; grep -qE -- "$kill_match" </dev/null 2>/dev/null || c=$?
       [ "$c" -lt 2 ] || { say_error "--kill-match '$kill_match' does not compile"; exit 2; } ;;
+    --case) [ "$#" -ge 2 ] && [ -n "$2" ] || { say_error "--case needs a command"; exit 2; }
+      cases+=("$2"); shift 2 ;;
+    --copy) copy=1; shift ;;
     --) shift; break ;;
-    *) say_error "usage: scripts/mutants.sh [-f <list>] [--kill-rc <codes>] [--kill-match <ERE>] -- <test command ...>"; exit 2 ;;
+    *) say_error "usage: scripts/mutants.sh [-f <list>] [--kill-rc <codes>] [--kill-match <ERE>] [--copy] { -- <test command ...> | --case '<command>' ... }"; exit 2 ;;
   esac
 done
-[ "$#" -gt 0 ] || { say_error "no test command after --"; exit 2; }
+if [ "${#cases[@]}" -gt 0 ]; then
+  [ "$#" -eq 0 ] || { say_error "--case and a test command after -- are two suites: give one"; exit 2; }
+else
+  [ "$#" -gt 0 ] || { say_error "no test command after -- (or --case)"; exit 2; }
+fi
 [ -f "$list" ] || { say_error "no mutant list at $list"; exit 2; }
 
 T="$(mktemp -d)" || { say_error "cannot create a temp directory"; exit 2; }
@@ -135,6 +163,134 @@ run_tests() {  # <log> <command ...> -> the command's exit status
   return "$rc"
 }
 
+# The suite: the cases given with --case, or the one command after --.
+ncase="${#cases[@]}"
+argv=("$@")
+# <i> <log> plain|trace|mutant -> the case's exit status. Only a mutant's run
+# sees MUTANTS_FAIL_FAST=1; only a traced run gets the tracer as BASH_ENV
+# (which sources the caller's own BASH_ENV first).
+run_case() {
+  local ff="" be="${BASH_ENV:-}"
+  [ "$3" = mutant ] && ff=1
+  [ "$3" = trace ] && { : > "$T/trace.$1"; be="$T/trace.env"; }
+  if [ "$ncase" -eq 0 ]; then
+    run_tests "$2" env MUTANTS_FAIL_FAST="$ff" MUTANTS_TRACE="$T/trace.$1" MUTANTS_BASH_ENV="${BASH_ENV:-}" BASH_ENV="$be" "${argv[@]}"
+  else
+    run_tests "$2" env MUTANTS_FAIL_FAST="$ff" MUTANTS_TRACE="$T/trace.$1" MUTANTS_BASH_ENV="${BASH_ENV:-}" BASH_ENV="$be" bash -c "${cases[$1]}"
+  fi
+}
+# xtrace needs BASH_XTRACEFD (bash 4.1+); an older bash traces nothing, and
+# a case with no marker line has no known order.
+cat > "$T/trace.env" <<'E'
+[ -z "${MUTANTS_BASH_ENV:-}" ] || . "$MUTANTS_BASH_ENV"
+if [ -n "${MUTANTS_TRACE:-}" ] && { [ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -ge 1 ]; }; } \
+   && eval 'exec {__mutants_fd}>>"$MUTANTS_TRACE"' 2>/dev/null; then
+  printf '+\001MUTANTS-TRACE\001on\001\n' >&"$__mutants_fd"
+  BASH_XTRACEFD=$__mutants_fd
+  PS4=$'+\001${BASH_SOURCE}\001${LINENO}\001 '
+  set -x
+fi
+E
+# <file> <line> -> the case indices, the case whose trace reached the
+# nearest line of that file first; then cases with no trace; then the cases
+# that never reached the file. Ties keep the order given.
+order_cases() {
+  local c d
+  for c in $(seq 0 $((ncase - 1))); do
+    if [ -s "$T/cov.$c" ]; then
+      d="$(F="$1" L="$2" LC_ALL=C awk -F'\t' 'BEGIN { f = ENVIRON["F"]; l = ENVIRON["L"] + 0 }
+        $1 == f { x = $2 - l; if (x < 0) x = -x; if (best == "" || x < best) best = x }
+        END { print (best == "" ? 2000000000 : best) }' "$T/cov.$c")"
+    else d=1000000000; fi
+    printf '%s\t%s\n' "$d" "$c"
+  done | sort -n -k1,1 -k2,2 | cut -f2
+}
+# Did a run end as "tests failed"? 0 = a kill, 1 = it passed; anything else
+# is no kill and ends the run (exit 2). <rc> <log> <label>
+classify() {
+  case "$1" in
+    0) return 1 ;;
+    126|127) say_error "the test command could not run (rc $1) under $3"; exit 2 ;;
+  esac
+  case ",$kill_rc," in *",$1,"*) ;; *)
+    say_error "the test command ended rc $1 under $3, which --kill-rc ($kill_rc) does not count as tests failing -- a setup error, a crash or an interrupted run is no kill"
+    tail -5 "$2" | sed 's/^/    /'; exit 2 ;; esac
+  if [ -n "$kill_match" ] && ! grep -qE -- "$kill_match" "$2"; then
+    say_error "the test command ended rc $1 under $3, but its output does not match --kill-match '$kill_match' -- no kill"
+    tail -5 "$2" | sed 's/^/    /'; exit 2
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------- the copy
+# <dir> -> the tree of HEAD plus every tracked and untracked, not ignored file
+# there, through an index of this run's own (the checkout's is not touched).
+tree_of() {
+  local idx="$T/index" t rc
+  rm -f "$idx"; mkdir -p "$T/objects"
+  # Objects go to this run's own store, the checkout's read as an alternate:
+  # nothing of the checkout is written, its object store included. The
+  # alternate goes in a file: the variable is a ':' list (review round 2).
+  t="$(cd "$1" && alt="$(cd "$(git rev-parse --git-common-dir)" && pwd -P)/objects" \
+       && mkdir -p "$T/objects/info" && printf '%s\n' "$alt" > "$T/objects/info/alternates" \
+       && export GIT_INDEX_FILE="$idx" GIT_OBJECT_DIRECTORY="$T/objects" \
+       && git read-tree HEAD 2>/dev/null && git add -A . 2>/dev/null && git write-tree 2>/dev/null)"
+  rc=$?; rm -f "$idx"
+  [ "$rc" -eq 0 ] && [ -n "$t" ] && printf '%s\n' "$t"
+}
+src_root="" src_tree=""
+if [ "$copy" = 1 ]; then
+  # An exported GIT_DIR (a hook, a wrapper) would point every git call below,
+  # and the cases, at the checkout's repository (review round 1).
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
+  src_root="$(git rev-parse --show-toplevel 2>/dev/null)" && [ -n "$src_root" ] || { say_error "--copy needs a git checkout with a commit"; exit 2; }
+  rel="$(git rev-parse --show-prefix 2>/dev/null)"
+  # Physical, as git's top level is, so a checkout reached through a link
+  # still finds its list in the copy (review round 2).
+  case "$list" in /*) ;; *) list="$PWD/$list" ;; esac
+  d="$(cd "$(dirname "$list")" 2>/dev/null && pwd -P)" && list="$d/$(basename "$list")"
+  src_tree="$(tree_of "$src_root")" || { say_error "--copy could not read the checkout's source state"; exit 2; }
+  # No checkout of HEAD: its files (a directory link the index dropped, say)
+  # would be written through. The work tree is built from the listing alone.
+  git clone -q --shared --no-checkout "$src_root" "$T/copy" >/dev/null 2>&1 \
+    && git -C "$T/copy" update-ref --no-deref HEAD "$(git -C "$src_root" rev-parse HEAD)" >/dev/null 2>&1 \
+    && git -C "$T/copy" read-tree HEAD >/dev/null 2>&1 \
+    || { say_error "--copy could not set up a copy at HEAD"; exit 2; }
+  copy_real="$(cd "$T/copy" && pwd -P)"
+  ( cd "$src_root" && git ls-files -z -c -o --exclude-standard ) > "$T/files" || { say_error "--copy could not list the checkout"; exit 2; }
+  while IFS= read -r -d '' p; do
+    [ -e "$src_root/$p" ] || [ -L "$src_root/$p" ] || continue
+    # No directory is made through a link an earlier entry put in the copy
+    # (mkdir -p follows it, before the check below can stop it). Expansion,
+    # not $(dirname) or read: a name may end in or hold a newline (round 3).
+    case "$p" in */*) d="${p%/*}" ;; *) d=. ;; esac
+    if [ "$d" != . ]; then
+      rest="$d" pre=""
+      while :; do
+        part="${rest%%/*}"; pre="$pre/$part"
+        [ ! -L "$T/copy$pre" ] || { say_error "--copy: $p would be written outside the copy"; exit 2; }
+        [ "$rest" = "$part" ] && break
+        rest="${rest#*/}"
+      done
+    fi
+    mkdir -p "$T/copy/$d" || { say_error "--copy could not copy $p"; exit 2; }
+    case "$(cd "$T/copy/$d" && pwd -P)/" in "$copy_real"/*) ;; *) say_error "--copy: $p would be written outside the copy"; exit 2 ;; esac
+    rm -rf "$T/copy/$p" && cp -P -p "$src_root/$p" "$T/copy/$p" || { say_error "--copy could not copy $p"; exit 2; }
+  done < "$T/files"
+  # The copy is the source state it was taken from, or there is no run: a
+  # file the checkout changed while it was copied would mix two states.
+  [ "$(tree_of "$T/copy")" = "$src_tree" ] || { say_error "the checkout changed while it was copied -- run again"; exit 2; }
+  # A list inside the checkout is read from the copy: one source state.
+  case "$list" in "$src_root"/*) [ -f "$T/copy/${list#"$src_root"/}" ] && list="$T/copy/${list#"$src_root"/}" ;; esac
+  cd "$T/copy/$rel" || { say_error "--copy could not enter $rel in the copy"; exit 2; }
+fi
+on_tree() {  # the last line's source state, and whether the checkout moved
+  [ "$copy" = 1 ] || return 0
+  local now; now="$(tree_of "$src_root")"
+  printf ' on tree %s' "${src_tree:0:12}"
+  [ "$now" = "$src_tree" ] || printf ' (the checkout has moved since: this score is for the copy; run again on the final state)'
+}
+
 # ---------------------------------------------------------------- the list
 n=0 cur="" pending=0 old=""
 while IFS= read -r line || [ -n "$line" ]; do
@@ -145,6 +301,13 @@ while IFS= read -r line || [ -n "$line" ]; do
       [ "$pending" -eq 0 ] || { say_error "$list:$n: a '- ' line has no '+ ' line"; exit 2; }
       cur="${line#@@ }"
       [ -f "$cur" ] || { say_error "$list:$n: no file $cur"; exit 2; }
+      # Under --copy a mutant is written only inside the copy: never through
+      # a link, never to an absolute path (review round 1).
+      if [ "$copy" = 1 ]; then
+        case "$cur" in /*) say_error "$list:$n: $cur is outside the copy (an absolute path)"; exit 2 ;; esac
+        [ ! -L "$cur" ] || { say_error "$list:$n: $cur is a link, so a mutant could land outside the copy"; exit 2; }
+        case "$(cd "$(dirname "$cur")" && pwd -P)/" in "$copy_real"/*) ;; *) say_error "$list:$n: $cur is outside the copy"; exit 2 ;; esac
+      fi
       backup_of "$cur" >/dev/null || {
         i="${#originals[@]}"; originals+=("$cur"); cp -p "$cur" "$T/orig.$i" || { say_error "cannot back up $cur"; exit 2; }; } ;;
     "- "*)
@@ -169,47 +332,69 @@ for i in "${!files[@]}"; do
 done
 
 # ---------------------------------------------------------------- baseline
-run_tests "$T/baseline.log" "$@"; rc=$?
-case "$rc" in
-  0) ;;
-  126|127) say_error "the test command could not run (rc $rc): $(tail -1 "$T/baseline.log")"; exit 2 ;;
-  *) say_error "the suite is red before any mutant (rc $rc) -- a red suite kills every mutant"; tail -5 "$T/baseline.log" | sed 's/^/    /'; exit 2 ;;
-esac
+# With two or more cases each is traced once, here: the trace orders the
+# cases for each mutant.
+if [ "$ncase" -ge 2 ]; then mode=trace; else mode=plain; fi
+nrun=$((ncase > 0 ? ncase : 1))
+for c in $(seq 0 $((nrun - 1))); do
+  run_case "$c" "$T/baseline.log" "$mode"; rc=$?
+  if [ "$rc" -ne 0 ] && [ "$mode" = trace ]; then
+    rm -f "$T/trace.$c"; run_case "$c" "$T/baseline.log" plain; rc=$?
+  fi
+  case "$rc" in
+    0) ;;
+    126|127) say_error "the test command could not run (rc $rc): $(tail -1 "$T/baseline.log")"; exit 2 ;;
+    *) say_error "the suite is red before any mutant (rc $rc)${cases:+ in case $((c + 1)): ${cases[$c]}} -- a red suite kills every mutant"; tail -5 "$T/baseline.log" | sed 's/^/    /'; exit 2 ;;
+  esac
+  if [ -f "$T/trace.$c" ]; then
+    ROOT="$PWD/" REAL="$(pwd -P)/" LC_ALL=C awk -F'\001' 'BEGIN { root = ENVIRON["ROOT"]; real = ENVIRON["REAL"] }
+      NF >= 4 && $2 == "MUTANTS-TRACE" { on = 1; next }
+      NF >= 4 { f = $2; if (index(f, root) == 1) f = substr(f, length(root) + 1)
+                else if (index(f, real) == 1) f = substr(f, length(real) + 1); sub(/^\.\//, "", f)
+                k = f "\t" $3; if (!(k in s)) { s[k] = 1; out[++n] = k } }
+      END { if (on) { print "MUTANTS-TRACE\t0"; for (i = 1; i <= n; i++) print out[i] } }' "$T/trace.$c" > "$T/cov.$c"
+    rm -f "$T/trace.$c"
+  fi
+done
 
 # ---------------------------------------------------------------- mutants
-killed=0 survivors=""
+killed=0 survivors="" case_runs=0
 for i in "${!files[@]}"; do
   f="${files[$i]}" o="${olds[$i]}" w="${news[$i]}"
   b="$(backup_of "$f")"
   label="$f: '$o' -> '$w'"
+  if [ "$ncase" -ge 2 ]; then
+    at="$(OLD="$o" LC_ALL=C awk 'BEGIN { o = ENVIRON["OLD"] } index($0, o) { print NR; exit }' "$b")"
+    order="$(order_cases "${f#./}" "${at:-0}")"
+  else order=0; fi
   sleep 1; apply "$f" "$o" "$w" || { say_error "could not write $f"; exit 2; }
   if cmp -s "$b" "$f"; then say_error "$label: the file did not change"; exit 2; fi
-  run_tests "$T/m$i.log" "$@"; rc=$?
+  by="" rcs=()
+  for c in $order; do
+    run_case "$c" "$T/m$i.log" mutant; rcs+=("$?" "$c"); case_runs=$((case_runs + 1))
+    [ "${rcs[${#rcs[@]}-2]}" -eq 0 ] || { by="$c"; break; }
+  done
   sleep 1; cat "$b" > "$f"
   cmp -s "$b" "$f" || { say_error "$f was not restored after $label"; exit 2; }
-  case "$rc" in
-    0) echo "  SURVIVED          $label"; survivors="${survivors:+$survivors; }$label" ;;
-    126|127) say_error "the test command could not run (rc $rc) under $label"; exit 2 ;;
-    *)
-      case ",$kill_rc," in *",$rc,"*) ;; *)
-        say_error "the test command ended rc $rc under $label, which --kill-rc ($kill_rc) does not count as tests failing -- a setup error, a crash or an interrupted run is no kill"
-        tail -5 "$T/m$i.log" | sed 's/^/    /'; exit 2 ;; esac
-      if [ -n "$kill_match" ] && ! grep -qE -- "$kill_match" "$T/m$i.log"; then
-        say_error "the test command ended rc $rc under $label, but its output does not match --kill-match '$kill_match' -- no kill"
-        tail -5 "$T/m$i.log" | sed 's/^/    /'; exit 2
-      fi
-      echo "  killed   (rc $rc)  $label"; killed=$((killed + 1)) ;;
-  esac
+  rc="${rcs[${#rcs[@]}-2]}"
+  if classify "$rc" "$T/m$i.log" "$label"; then
+    echo "  killed   (rc $rc)  $label${by:+${cases:+ [case $((by + 1))]}}"; killed=$((killed + 1))
+  else
+    echo "  SURVIVED          $label"; survivors="${survivors:+$survivors; }$label"
+  fi
 done
 
 # ---------------------------------------------------------------- after
 restore_all || { echo "mutants: ERROR (a file was not restored)"; exit 2; }
-run_tests "$T/after.log" "$@" || { say_error "the suite is red after restoring every file"; exit 2; }
+for c in $(seq 0 $((nrun - 1))); do
+  run_case "$c" "$T/after.log" plain || { say_error "the suite is red after restoring every file"; exit 2; }
+done
+[ "$ncase" -lt 2 ] || echo "  case runs: $case_runs, against $((total * ncase)) for every case under every mutant (the nearest case first, stopping at a kill)"
 
 if [ "$killed" -eq "$total" ]; then
-  echo "mutants: $killed/$total killed (each applied by content hash, a distinct mtime per write, suite green before and after)"
+  echo "mutants: $killed/$total killed (each applied by content hash, a distinct mtime per write, suite green before and after)$(on_tree)"
   exit 0
 fi
-echo "mutants: FAILED ($killed/$total killed; survivors: $survivors)"
+echo "mutants: FAILED ($killed/$total killed; survivors: $survivors)$(on_tree)"
 exit 1
 }

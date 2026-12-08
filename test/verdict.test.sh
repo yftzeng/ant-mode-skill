@@ -7,7 +7,7 @@ TMP="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$TMP" 2>/dev/null || :' EXIT
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
-bad() { fail=$((fail+1)); printf 'FAIL %s\n     %s\n' "$1" "$2"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n     %s\n' "$1" "$2"; [ -z "${MUTANTS_FAIL_FAST:-}" ] || exit 1; }
 yes() { if out="$("${@:2}" 2>&1)"; then ok "$1"; else bad "$1" "rc=$? $out"; fi; }
 no()  { if out="$("${@:2}" 2>&1)"; then bad "$1" "rc=0 $out"; else ok "$1"; fi; }
 has() { if [[ "$out" == *"$2"* ]]; then ok "$1"; else bad "$1" "$out"; fi; }

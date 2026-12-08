@@ -10,7 +10,7 @@ T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
-bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; [ -z "${MUTANTS_FAIL_FAST:-}" ] || exit 1; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 export HOME="$T/home"; mkdir -p "$HOME/.claude/ant-mode"
 # A private TMPDIR: the runner's temp files are found below, and only ours.

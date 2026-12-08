@@ -11,7 +11,7 @@ T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
-bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; [ -z "${MUTANTS_FAIL_FAST:-}" ] || exit 1; }
 # Each case is a string evaluated at check time.
 # shellcheck disable=SC2016
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
@@ -111,6 +111,70 @@ check "--kill-match: rc 1 whose output does not say a test failed is an error" \
   '"$M" -f "$T/one.list" --kill-match "FAILED" -- bash "$T/setup.sh" > "$T/k3" 2>&1; [ $? -eq 2 ] && grep -q "does not match --kill-match" "$T/k3"'
 check "--kill-match: rc 1 with the failure line is a kill" \
   'SAY="FAILED test_clamp" "$M" -f "$T/one.list" --kill-match "FAILED" -- bash "$T/setup.sh" > "$T/k4" 2>&1 && last "$T/k4" | grep -q "^mutants: 1/1 killed"'
+
+# @S-mutants-007
+# Two cases: a.sh never reaches src/clamp.sh, test.sh does. Each case notes
+# that it ran, so the count says which ran under a mutant.
+cd "$R" || exit 2
+printf 'echo a >> "$RUNS"\ntrue\n' > a.sh
+printf 'echo b >> "$RUNS"\n. src/clamp.sh\n[ "$(clamp -1)" = 0 ] && [ "$(clamp 10)" = 9 ] && [ "$(clamp 5)" = 5 ]\n' > b.sh
+export RUNS="$T/runs"
+check "--case: the case that reaches the line runs first, and a kill stops there" \
+  'rm -f "$RUNS"; "$M" -f "$T/killed.list" --case "bash a.sh" --case "bash b.sh" > "$T/c1" 2>&1 && last "$T/c1" | grep -q "^mutants: 2/2 killed" && [ "$(grep -c "killed   (rc 1) .*\[case 2\]" "$T/c1")" = 2 ] && grep -q "case runs: 2, against 4" "$T/c1" && [ "$(grep -c "^a$" "$RUNS")" = 2 ] && [ "$(grep -c "^b$" "$RUNS")" = 4 ]'
+check "--case: a survivor has run every case" \
+  'rm -f "$RUNS"; ! "$M" -f "$T/survivor.list" --case "bash a.sh" --case "bash b.sh" > "$T/c2" 2>&1 && grep -q "SURVIVED.*-lt 1" "$T/c2" && grep -q "case runs: 3, against 4" "$T/c2" && [ "$(grep -c "^a$" "$RUNS")" = 3 ] && last "$T/c2" | grep -q "^mutants: FAILED (1/2 killed"'
+check "--case: the file is byte-identical afterwards" 'cmp -s src/clamp.sh "$T/orig"'
+check "--case with a command after -- is refused (exit 2)" \
+  '"$M" -f "$T/killed.list" --case "bash b.sh" -- bash test.sh > "$T/c3" 2>&1; [ $? -eq 2 ] && grep -q "two suites" "$T/c3"'
+check "--case: a case red before any mutant is named (exit 2)" \
+  '"$M" -f "$T/killed.list" --case "bash a.sh" --case "false" > "$T/c4" 2>&1; [ $? -eq 2 ] && grep -q "red before any mutant (rc 1) in case 2: false" "$T/c4"'
+printf '[ -z "${BASH_ENV:-}" ] || exit 1\n. src/clamp.sh\n[ "$(clamp -1)" = 0 ] && [ "$(clamp 10)" = 9 ]\n' > nobashenv.sh
+check "--case: a case red under the trace runs without it, and still kills" \
+  '"$M" -f "$T/killed.list" --case "bash a.sh" --case "bash nobashenv.sh" > "$T/c5" 2>&1 && last "$T/c5" | grep -q "^mutants: 2/2 killed"'
+
+# @S-mutants-008
+check "MUTANTS_FAIL_FAST=1 under a mutant only" \
+  'rm -f "$T/ff"; "$M" -f "$T/one.list" -- bash -c "echo \"ff=\${MUTANTS_FAIL_FAST:-}\" >> \"$T/ff\"; . src/clamp.sh; [ \"\$(clamp 10)\" = 9 ]" > "$T/f1" 2>&1 && [ "$(tr "\n" " " < "$T/ff")" = "ff= ff=1 ff= " ]'
+check "a kit suite stops at its first failing check under MUTANTS_FAIL_FAST" \
+  'MUTANTS_FAIL_FAST=1 bash -c "$(grep "^bad()" "$SRC/mutants.test.sh"); fail=0; bad first; echo after" > "$T/f2" 2>&1; [ $? -eq 1 ] && grep -q "FAIL first" "$T/f2" && ! grep -q after "$T/f2"'
+check "every bash suite beside this one (and the plugin's test/, when there) stops at its first failure" \
+  'n=0 nf=""; for s in "$SRC"/*.test.sh "$SRC"/../../test/*.test.sh; do [ -f "$s" ] || continue; n=$((n + 1)); grep -q "^bad() .*MUTANTS_FAIL_FAST:-}\" ] || exit 1; }" "$s" || nf="$nf $s"; done; [ -z "$nf" ] && [ "$n" -ge 3 ] || { echo "no fail-fast:$nf ($n suites)"; false; }'
+
+# @S-mutants-009
+C="$T/chk"
+mkdir -p "$C/src" "$C/scripts"
+cp "$SRC/mutants.sh" "$C/scripts/"; cp "$T/orig" "$C/src/clamp.sh"
+( cd "$C" && git init -q . && git config user.email t@example.invalid && git config user.name t && git add -A && git commit -q -m seed ) >/dev/null 2>&1
+# Under a mutant, the command (it runs in the copy) edits the checkout and
+# notes whether the checkout ever showed the mutated text.
+check "--copy: an edit to the checkout during the run stays, and no mutant reaches the checkout" \
+  'cd "$C" && rm -f "$T/seen" && scripts/mutants.sh --copy -f "$T/one.list" -- bash -c "if grep -q \"echo 8\" src/clamp.sh; then echo edit >> \"$C/notes.txt\"; grep -c \"echo 8\" \"$C/src/clamp.sh\" >> \"$T/seen\"; fi; . src/clamp.sh; [ \"\$(clamp 10)\" = 9 ]" > "$T/p1" 2>&1; cd "$R" && grep -qx edit "$C/notes.txt" && [ "$(cat "$T/seen")" = 0 ] && cmp -s "$C/src/clamp.sh" "$T/orig" && last "$T/p1" | grep -qE "^mutants: 1/1 killed .* on tree [0-9a-f]{12} \(the checkout has moved since"'
+check "--copy: with no edit, the last line names the tree alone" \
+  'cd "$C" && rm -f notes.txt && scripts/mutants.sh --copy -f "$T/one.list" -- bash -c ". src/clamp.sh; [ \"\$(clamp 10)\" = 9 ]" > "$T/p2" 2>&1; cd "$R" && last "$T/p2" | grep -qE "^mutants: 1/1 killed .* on tree [0-9a-f]{12}$"'
+# Review round 1 (security lens): three ways --copy reached the checkout.
+check "--copy: a mutated file that is a link out of the copy is refused, the checkout untouched" \
+  'cd "$C" && ln -s "$C/src/clamp.sh" link.sh && git add link.sh && git commit -q -m link && printf "@@ link.sh\n- echo 9\n+ echo 8\n" > "$T/link.list" && scripts/mutants.sh --copy -f "$T/link.list" -- true > "$T/p4" 2>&1; rc=$?; cd "$R"; [ "$rc" -eq 2 ] && grep -q "outside the copy" "$T/p4" && cmp -s "$C/src/clamp.sh" "$T/orig"'
+mkdir -p "$T/victim"; echo precious > "$T/victim/x"
+check "--copy: a directory link in HEAD the index dropped is never written through" \
+  'cd "$C" && ln -s "$T/victim" d && git add d && git commit -q -m d && git rm -q --cached d && rm d && mkdir d && echo new > d/x && scripts/mutants.sh --copy -f "$T/one.list" -- bash -c ". src/clamp.sh; [ \"\$(clamp 10)\" = 9 ]" > "$T/p5" 2>&1; cd "$R"; [ "$(cat "$T/victim/x")" = precious ]'
+check "--copy: an exported GIT_DIR does not move the checkout's HEAD" \
+  'cd "$C" && rm -rf d && git checkout -q -- . 2>/dev/null; GIT_DIR="$C/.git" scripts/mutants.sh --copy -f "$T/one.list" -- bash -c ". src/clamp.sh; [ \"\$(clamp 10)\" = 9 ]" > "$T/p6" 2>&1; git symbolic-ref -q HEAD >/dev/null; rc=$?; cd "$R"; [ "$rc" -eq 0 ]'
+# Review round 2 (security lens): a ':' in the checkout's path split the
+# alternate list; a link an earlier entry put in the copy let mkdir -p
+# create a directory outside it before the parent check.
+check "--copy: a checkout whose path holds a colon runs" \
+  'rm -rf "$T/c:olon" && cp -a "$C" "$T/c:olon" && cd "$T/c:olon" && rm -rf d && scripts/mutants.sh --copy -f "$T/one.list" -- bash -c ". src/clamp.sh; [ \"\$(clamp 10)\" = 9 ]" > "$T/p7" 2>&1; rc=$?; cd "$R"; [ "$rc" -eq 0 ] && grep -q "1/1 killed" "$T/p7" || { cat "$T/p7"; false; }'
+check "--copy: no directory is made through a link an earlier entry put in the copy" \
+  'C2="$T/l2/chk"; rm -rf "$T/l2" "$T/l2tmp" "$T/vic"; mkdir -p "$C2/a/b" "$T/l2tmp/vic" "$T/vic/b" && cp -a "$C/src" "$C/scripts" "$C2/" && echo c > "$C2/a/b/c" && echo c > "$T/vic/b/c" && ( cd "$C2" && git init -q . && git config user.email t@example.invalid && git config user.name t && git add -A && git commit -q -m seed && rm -rf a && ln -s ../../vic a ) && cd "$C2" && TMPDIR="$T/l2tmp" scripts/mutants.sh --copy -f "$T/one.list" -- true > "$T/p8" 2>&1; rc=$?; cd "$R"; [ "$rc" -eq 2 ] && grep -q "outside the copy" "$T/p8" && [ ! -e "$T/l2tmp/vic/b" ] || { echo "rc=$rc"; cat "$T/p8"; ls -R "$T/l2tmp/vic"; false; }'
+# Review round 3 (security lens): a newline in a directory name slipped past
+# both checks ($(dirname) drops trailing newlines, read takes one line).
+check "--copy: a directory whose name ends in a newline is checked too, nothing outside the copy written" \
+  'C3="$T/l3/chk"; nl="$(printf "L\nx")"; nl="${nl%x}"; rm -rf "$T/l3" "$T/l3tmp" "$T/vic3"; mkdir -p "$C3/$nl" "$T/l3tmp/vic3" "$T/vic3" && cp -a "$C/src" "$C/scripts" "$C3/" && echo c > "$C3/$nl/f" && echo payload > "$T/vic3/f" && echo precious > "$T/l3tmp/vic3/f" && ( cd "$C3" && git init -q . && git config user.email t@example.invalid && git config user.name t && git add -A && git commit -q -m seed && rm -rf "$nl" && ln -s ../../vic3 "$nl" ) && cd "$C3" && TMPDIR="$T/l3tmp" scripts/mutants.sh --copy -f "$T/one.list" -- true > "$T/p9" 2>&1; rc=$?; cd "$R"; [ "$rc" -eq 2 ] && grep -q "outside the copy" "$T/p9" && [ "$(cat "$T/l3tmp/vic3/f")" = precious ] || { echo "rc=$rc"; cat "$T/p9"; cat "$T/l3tmp/vic3/f"; false; }'
+check "--copy: a link deeper than the first directory is checked too" \
+  'C4="$T/l4/chk"; rm -rf "$T/l4" "$T/l4tmp" "$T/vic4"; mkdir -p "$C4/a/b/c" "$T/l4tmp/vic4" "$T/vic4/c" && cp -a "$C/src" "$C/scripts" "$C4/" && echo f > "$C4/a/b/c/f" && echo f > "$T/vic4/c/f" && ( cd "$C4" && git init -q . && git config user.email t@example.invalid && git config user.name t && git add -A && git commit -q -m seed && rm -rf a/b && ln -s ../../../vic4 a/b ) && cd "$C4" && TMPDIR="$T/l4tmp" scripts/mutants.sh --copy -f "$T/one.list" -- true > "$T/p10" 2>&1; rc=$?; cd "$R"; [ "$rc" -eq 2 ] && grep -q "outside the copy" "$T/p10" && [ ! -e "$T/l4tmp/vic4/c" ] || { echo "rc=$rc"; cat "$T/p10"; ls -R "$T/l4tmp/vic4"; false; }'
+check "--copy outside a git checkout is refused (exit 2)" \
+  'mkdir -p "$T/nogit/src" && cp "$T/orig" "$T/nogit/src/clamp.sh" && cd "$T/nogit" && GIT_CEILING_DIRECTORIES="$T" "$R/scripts/mutants.sh" --copy -f "$T/one.list" -- true > "$T/p3" 2>&1; rc=$?; cd "$R"; [ "$rc" -eq 2 ] && grep -q "needs a git checkout" "$T/p3"'
+cd "$R" || exit 2
 
 # Interrupted mid-run (the first mutant's test sleeps): the original is back
 # and the run says it was interrupted. Without the INT/TERM trap bash's EXIT

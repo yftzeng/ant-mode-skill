@@ -28,12 +28,34 @@ Feature: manual mutants that prove they ran
     When  the test command ends under a mutant with a status not in --kill-rc (pytest's 2-5: interrupted, internal error, usage, no tests), or with rc 1 whose log does not match --kill-match (a setup error)
     Then  it is not a kill: exit 2, "ended rc <n> ... does not count as tests failing" or "does not match --kill-match", the file restored
     And   --kill-rc refuses 0, 126 and above, and anything that is not a number
+  @S-mutants-007
+  Scenario: cases run nearest the mutated line first, and stop at a kill
+    Given --case '<command>' twice: case 1 never reaches the mutated file, case 2 does
+    When  scripts/mutants.sh -f <list> --case '<case 1>' --case '<case 2>' runs a mutant case 2 kills
+    Then  case 2 runs first and case 1 does not run for it: "killed (rc 1) <label> [case 2]", and "case runs: <n>, against <cases x mutants> ..." before the last line
+    And   a mutant no case kills has run every case, so a survivor and the score are the ones the whole suite would give
+    And   --case together with a command after -- is refused (exit 2), and a case red before any mutant is named (exit 2)
+  @S-mutants-008
+  Scenario: a suite may stop at its first failure under a mutant
+    Then  the test command sees MUTANTS_FAIL_FAST=1 under a mutant, and empty before mutating and after restoring
+    And   this kit's bash suites exit 1 from their first failing check when it is set
+  @S-mutants-009
+  Scenario: --copy runs on a copy, so the checkout can change meanwhile
+    Given scripts/mutants.sh --copy, started in a git checkout
+    When  a file of the checkout is edited while a mutant's tests run
+    Then  the edit stays, no mutated text ever appears in the checkout, and the last line ends "on tree <12 hex> (the checkout has moved since: ...)"
+    And   with no edit it ends "on tree <12 hex>" alone; outside a git checkout --copy is refused (exit 2)
+    And   a mutated file that is a link or an absolute path is refused (exit 2), a directory link HEAD has and the index dropped is never written through, an exported GIT_DIR (or another git location variable) is unset first, a list inside the checkout is read from the copy (a checkout reached through a link too), no directory is made through a link an earlier entry put in the copy (a directory name ending in or holding a newline included), a checkout whose path holds a colon runs, and the source state is hashed into an object store of the run's own; cases name files by relative paths (an absolute one reads the checkout)
 ```
 
 ## Must NOT
-- @N-mutants-001 every mutated file is byte-identical to its original when the run ends, whatever the outcome
+- @N-mutants-001 every mutated file is byte-identical to its original when the run ends, whatever the outcome; under --copy no file of the checkout is written at all
 
 ## Revisions
 - 2026-10-18 · created from the approved bdd-workflow SPEC (folding gauntlet-hardening and spec-lifecycle) · decision: none -- recorded before ant-mode-skill
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
 - 2026-11-28 · +S-mutants-006 · decision: none -- every status but 0/126/127 counted as a kill, so pytest rc 2-5 (interrupted, internal error, usage, no tests) and rc 1 from a setup error scored mutants as killed; a repo had to wrap its runner to tell them apart
+- 2026-12-08 · +S-mutants-007 +S-mutants-008 +S-mutants-009 ~N-mutants-001 · decision: none -- an operator (backlog P1, 2026-11-19): a tier 3 change spent about 45 minutes on mutants, each rerunning a whole suite file, and they reran after each review fix. Cases ordered by a bash trace taken during the baseline, chosen over leaving out the cases the trace never reached: the trace misses code run under env -i and copied scripts, so a left-out case could turn a kill into a false survivor; a survivor still runs every case, so the score is the whole suite's. --copy lets review fixes land while mutants run; a fresh evidence run stays the final check on the final state (S-evidence-022 option B, reuse across runs, still not done). Parallel mutant jobs left out: one more knob on a shared dev box
+- 2026-12-08 · ~S-mutants-009 · decision: none -- review round 1 (sonnet; opus security lens): under --copy a mutant reached the checkout through a link to an absolute path, a directory link HEAD had and the index dropped let the overlay write outside the copy, an exported GIT_DIR detached the checkout's HEAD, the list was read live from the checkout, and the tree hash wrote objects into the checkout's store. The copy is now built from the listing alone (no checkout of HEAD) with each parent checked inside the copy; the trace stays uncapped and a signal still stops only the top process of a case (known limits, as before this change)
+- 2026-12-08 · ~S-mutants-009 · decision: none -- review round 2 (sonnet; opus security lens): a ':' in the checkout's path split the alternate object list (every --copy run exited 2), mkdir -p made an empty directory outside the copy through a link an earlier entry had put there before the parent check stopped the write, and a checkout reached through a link read its list live
+- 2026-12-08 · ~S-mutants-009 · decision: none -- review round 3 (opus security lens): a directory name ending in a newline slipped past both link checks ($(dirname) drops trailing newlines, read takes one line), so the overlay overwrote a file outside the copy through a link; the parent is now taken by parameter expansion. A checkout whose path holds a newline fails closed (exit 2): a known limit

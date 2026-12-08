@@ -42,7 +42,7 @@ chmod +x "$ROOT/scripts/logged.sh" "$ROOT/scripts/detach.sh"
 
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
-bad() { fail=$((fail+1)); printf 'FAIL %s\n     %s\n' "$1" "$2"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n     %s\n' "$1" "$2"; [ -z "${MUTANTS_FAIL_FAST:-}" ] || exit 1; }
 
 L="$ROOT/scripts/logged.sh"; D="$ROOT/scripts/detach.sh"
 
