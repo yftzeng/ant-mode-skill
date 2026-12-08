@@ -159,6 +159,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.14.1
+
+- The kit's `mutants.test.sh` holds only the kit's own suites (line 2 `# Part of the ant-mode kit`) to the fail-fast rule. In 0.14.0 it held every `*.test.sh` beside it, so a repository that vendors the kit failed on its own suites. Pinned repositories re-pin and re-vendor `scripts/mutants.test.sh`.
+
 ## Changes in 0.14.0
 
 - `scripts/mutants.sh --case '<command>'` (repeated): a suite of several files runs as cases. Each case is traced once during the baseline (bash `set -x` through `BASH_ENV`); a mutant runs the case nearest its line first and stops at the first kill, and a survivor has run every case, so the score is the whole suite's. A line before the verdict counts the case runs. Measured on `test/mutants/review-usage.list` (14 mutants, three suites): see the commit body.

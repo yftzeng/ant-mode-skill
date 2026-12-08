@@ -135,6 +135,10 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.14.1 的變更
+
+- kit 的 `mutants.test.sh` 只要求 kit 自己的測試(第 2 行 `# Part of the ant-mode kit`)遇到第一個失敗就停。0.14.0 會要求它旁邊的每個 `*.test.sh`,所以 vendor 了 kit 的 repo 會因自己的測試而失敗。釘選的 repo 要重新釘版並重新 vendor `scripts/mutants.test.sh`。
+
 ## 0.14.0 的變更
 
 - `scripts/mutants.sh --case '<command>'`（可重複）：多個檔案組成的測試套件以 case 執行。每個 case 在 baseline 時追蹤一次（bash `set -x`，經 `BASH_ENV`）；變異先跑離被改行最近的 case，第一次殺死就停；存活的變異跑過每一個 case，所以分數與整套一樣。判決前一行統計 case 執行次數。在 `test/mutants/review-usage.list`（14 個變異、三套測試）上的量測見 commit 內文。

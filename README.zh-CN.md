@@ -135,6 +135,10 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.14.1 的变更
+
+- kit 的 `mutants.test.sh` 只要求 kit 自己的测试(第 2 行 `# Part of the ant-mode kit`)遇到第一个失败就停。0.14.0 会要求它旁边的每个 `*.test.sh`,所以 vendor 了 kit 的仓库会因自己的测试而失败。固定版本的仓库要重新固定并重新 vendor `scripts/mutants.test.sh`。
+
 ## 0.14.0 的变更
 
 - `scripts/mutants.sh --case '<command>'`（可重复）：多个文件组成的测试套件以 case 运行。每个 case 在 baseline 时追踪一次（bash `set -x`，经 `BASH_ENV`）；变异先跑离被改行最近的 case，第一次杀死就停；存活的变异跑过每一个 case，所以分数与整套一样。判决前一行统计 case 运行次数。在 `test/mutants/review-usage.list`（14 个变异、三套测试）上的测量见 commit 正文。
