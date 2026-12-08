@@ -100,6 +100,13 @@ noexec="$(find kit -type f \( -name '*.sh' -o -name '*.hook' -o -name ant \) ! -
 if [ -z "$noexec" ]; then echo "ok    $(find kit -type f \( -name '*.sh' -o -name '*.hook' -o -name ant \) | wc -l | tr -d ' ') files"
 else echo "$noexec" | sed 's/^/  not executable: /'; fail=1; fi
 
+step "no new pipe into a reader that stops early, in a suite under pipefail"
+# SIGPIPE (141) under pipefail reads a passing check as red, or a failing one
+# as green under !, and only under load. test/sigpipe.allow holds the pipes
+# the suites had when the scan came in; its counts only go down.
+if bash kit/scripts/sigpipe-scan.sh --allow test/sigpipe.allow "${suites[@]}" > "$out/sigpipe" 2>&1; then echo "ok    $(tail -n 1 "$out/sigpipe")"
+else sed 's/^/  /' "$out/sigpipe"; fail=1; fi
+
 step "shellcheck"
 shell_files=()
 while IFS= read -r f; do shell_files+=("$f"); done < <(

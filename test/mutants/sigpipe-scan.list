@@ -1,0 +1,52 @@
+# The guards of kit/scripts/sigpipe-scan.sh (spec sigpipe-scan). Each must
+# make its suite red:
+#   kit/scripts/mutants.sh -f test/mutants/sigpipe-scan.list -- bash kit/scripts/sigpipe-scan.test.sh
+@@ kit/scripts/sigpipe-scan.sh
+- if (prod ~ /^last[ \t]/ || prod ~ /^tail[ \t]+(-n[ \t]*1|-1)([ \t]|$)/) continue
++ if (prod ~ /^last[ \t]/) continue
+- if (substr(l, i + 1, 1) == "|") { i++; continue }
++ if (0) { i++; continue }
+- /^[^#]*set [^#]*-[A-Za-z]*o[ \t]+pipefail/ { pf_of[FILENAME] = 1 }
++ /^[^#]*set [^#]*pipefail/ { pf_of[FILENAME] = 1 }
+- if (term != "") { t = l; sub(/^[ \t]+/, "", t); if (t == term) term = ""; continue }
++ if (0) { t = l; sub(/^[ \t]+/, "", t); if (t == term) term = ""; continue }
+- if (l ~ /sigpipe-ok:/) { heredoc(l); continue }
++ if (0) { heredoc(l); continue }
+- if (tok ~ /^-[A-Za-z0-9]*[qlLm]/ ||
++ if (tok ~ /^-[A-Za-z0-9]*[q]/ ||
+- if (rest ~ /^head([ \t;)\047"]|$)/) reader = "head"
++ if (0) reader = "head"
+- else if (h < a) {
++ else if (0) {
+- for (k in inal) if (!(k in seen)) {
++ for (k in inal) if (0) {
+- [[ "$line" =~ ^[^[:space:]]+\ [0-9]+$ ]] ||
++ true ||
+- [ "$#" -gt 0 ] || err "no file to scan"
++ [ "$#" -ge 0 ] || err "no file to scan"
+# review round 1
+- if (rest == "" || rest ~ /^\\[ \t]*$/) { rest = nx;
++ if (0) { rest = nx;
+- sub(/^[({][ \t]*/, "", rest);
++ ;
+- gsub(/"[^"]*"/, "\"\"", args)
++ args = args
+- s = noarith(s)
++ s = s
+- if (term != "") { printf "sigpipe-scan: ERROR
++ if (0) { printf "sigpipe-scan: ERROR
+- *) ops+=("./$f") ;;
++ *) ops+=("$f") ;;
+# review round 2
+- gsub(/\$\[[^]]*\]/, "", s)
++ s = s
+- sub(/(^|[ \t;])#.*/, "", s)
++ s = s
+- else if (c == ")" && --d == 0) break
++ else if (c == ")") break
+- gsub(/\047[^\047]*\047/, "\"\"", args)
++ args = args
+- if (rest == "" || rest ~ /^\\[ \t]*$/) { rest = nx;
++ if (rest == "") { rest = nx;
+- j <= last[f] && lines[f, j] ~
++ j <= n + 1 && lines[f, j] ~

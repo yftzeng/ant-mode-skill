@@ -1,0 +1,24 @@
+# Pipes into a reader that stops early (head, grep -q/-m/-l/-L) that the suites
+# already had when kit/scripts/sigpipe-scan.sh came in (2026-12-08): each is a
+# possible SIGPIPE flake. Counts only go down: fix one, lower its count.
+kit/scripts/ant-pin.test.sh 1
+kit/scripts/commit.test.sh 14
+kit/scripts/lib-job-output.test.sh 5
+test/ant.test.sh 4
+test/backlog.test.sh 8
+test/brief.test.sh 1
+test/capabilities.test.sh 14
+test/checks.test.sh 1
+test/context-diet.test.sh 2
+test/evidence-checks.test.sh 1
+test/failures.test.sh 2
+test/hotfix.test.sh 4
+test/lessons.test.sh 7
+test/nightly-fix.test.sh 73
+test/nightly.test.sh 3
+test/plugin.test.sh 18
+test/raw-read.test.sh 3
+test/review-budget.test.sh 1
+test/usage-attribute.test.sh 2
+test/usage-handoff.test.sh 1
+test/workflow.test.sh 5
