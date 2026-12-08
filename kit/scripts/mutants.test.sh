@@ -137,8 +137,11 @@ check "MUTANTS_FAIL_FAST=1 under a mutant only" \
   'rm -f "$T/ff"; "$M" -f "$T/one.list" -- bash -c "echo \"ff=\${MUTANTS_FAIL_FAST:-}\" >> \"$T/ff\"; . src/clamp.sh; [ \"\$(clamp 10)\" = 9 ]" > "$T/f1" 2>&1 && [ "$(tr "\n" " " < "$T/ff")" = "ff= ff=1 ff= " ]'
 check "a kit suite stops at its first failing check under MUTANTS_FAIL_FAST" \
   'MUTANTS_FAIL_FAST=1 bash -c "$(grep "^bad()" "$SRC/mutants.test.sh"); fail=0; bad first; echo after" > "$T/f2" 2>&1; [ $? -eq 1 ] && grep -q "FAIL first" "$T/f2" && ! grep -q after "$T/f2"'
-check "every bash suite beside this one (and the plugin's test/, when there) stops at its first failure" \
-  'n=0 nf=""; for s in "$SRC"/*.test.sh "$SRC"/../../test/*.test.sh; do [ -f "$s" ] || continue; n=$((n + 1)); grep -q "^bad() .*MUTANTS_FAIL_FAST:-}\" ] || exit 1; }" "$s" || nf="$nf $s"; done; [ -z "$nf" ] && [ "$n" -ge 3 ] || { echo "no fail-fast:$nf ($n suites)"; false; }'
+# Beside this file in a repository that vendors the kit sit that
+# repository's own suites too: only the kit's (the marker on line 2) are
+# held to this. The plugin's test/ is the plugin's, all of it.
+check "every kit suite beside this one (and the plugin's test/, when there) stops at its first failure" \
+  'n=0 nf=""; for s in "$SRC"/*.test.sh "$SRC"/../../test/*.test.sh; do [ -f "$s" ] || continue; case "$s" in "$SRC"/*) grep -q "^# Part of the ant-mode kit" <<<"$(sed -n 2p "$s")" || continue ;; esac; n=$((n + 1)); grep -q "^bad() .*MUTANTS_FAIL_FAST:-}\" ] || exit 1; }" "$s" || nf="$nf $s"; done; [ -z "$nf" ] && [ "$n" -ge 3 ] || { echo "no fail-fast:$nf ($n suites)"; false; }'
 
 # @S-mutants-009
 C="$T/chk"
