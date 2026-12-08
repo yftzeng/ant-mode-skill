@@ -129,11 +129,19 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 | `skills/ant-mode/references/backlog.md` | backlog 排序：Domain / Dependence / Impact、Fastest 与 Optimal、批次切点、表格与费用栏、时间线；每个仓库特有的写法都是 `.ant/config` 里的 `backlog*` 键（`ant backlog`） |
 | `skills/antchup/` | 进度汇报 skill（`/antchup`、「排程?」）：什么在等你、每件交办的结果、以时间线呈现的排程、只有你能做的决定；事实来自 `ant status`。改编自 pstack 的 ketchup，MIT 授权声明在其 `NOTICE` |
 | `skills/backlog/` | backlog 排序 skill（`/backlog`、「接下来做什么」）：把 `references/backlog.md` 变成可直接下的指令；方法只在那一份文件里 |
-| `kit/scripts/` | 由 `ant init` vendor 进仓库：commit.sh + hook、logged.sh、detach.sh、mutate-check.sh、mutants.sh、modelcheck.sh、ui-walk.sh、probe.sh、一个最小的 precommit.sh，以及它们的测试；_backlog_ranking.py 与 _backlog_dangling_shas.py，仓库自己的 lint 也能运行的 backlog 计数与引用检查 |
+| `kit/scripts/` | 由 `ant init` vendor 进仓库：commit.sh + hook、logged.sh、detach.sh、mutate-check.sh、mutants.sh、sigpipe-scan.sh、modelcheck.sh、ui-walk.sh、probe.sh、一个最小的 precommit.sh，以及它们的测试；_backlog_ranking.py 与 _backlog_dangling_shas.py，仓库自己的 lint 也能运行的 backlog 计数与引用检查 |
 | `ci.sh` | 这个 plugin 必须通过的所有检查；最后一行为 `ant-mode ci: ALL PASS` |
 
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
+
+## 0.14.0 的变更
+
+- `scripts/mutants.sh --case '<command>'`（可重复）：多个文件组成的测试套件以 case 运行。每个 case 在 baseline 时追踪一次（bash `set -x`，经 `BASH_ENV`）；变异先跑离被改行最近的 case，第一次杀死就停；存活的变异跑过每一个 case，所以分数与整套一样。判决前一行统计 case 运行次数。在 `test/mutants/review-usage.list`（14 个变异、三套测试）上的测量见 commit 正文。
+- 只有在变异下，测试命令才会看到 `MUTANTS_FAIL_FAST=1`；kit 的 bash 测试套件（以及本仓库的）在第一个失败的检查就 exit 1。
+- `scripts/mutants.sh --copy`：在开始时取的 checkout 副本上变异（HEAD 加上所有跟踪与未跟踪、未忽略的文件），审查修正可以同时落在 checkout，也没有人会读到变异后的文件；最后一行写出它跑的 tree，checkout 之后有变动时也会说明。
+- `scripts/sigpipe-scan.sh [--allow <file>] <file>...`：在 pipefail 下的测试套件里，管道接到 `head` 或 `grep -q/-m/-l/-L`（SIGPIPE 141 会让通过的检查变红，或在 `!` 下让失败的变绿）。`ci.sh` 以 `test/sigpipe.allow` 扫描本仓库的测试套件，记下现有的 170 个，数字只能往下调。
+- 钉住版本的仓库要重新钉（`scripts/ant --tree-hash`）并重新 vendor kit（`ant init --force` 更新 `scripts/mutants.sh`、新增 `scripts/sigpipe-scan.sh`）。
 
 ## 0.13.7 的变更
 

@@ -129,11 +129,19 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 | `skills/ant-mode/references/backlog.md` | backlog 排序：Domain / Dependence / Impact、Fastest 與 Optimal、批次切點、表格與費用欄、時間線；每個 repo 特有的寫法都是 `.ant/config` 裡的 `backlog*` 鍵（`ant backlog`） |
 | `skills/antchup/` | 進度回報 skill（`/antchup`、「排程?」）：什麼在等你、每件交辦的結果、以時間線呈現的排程、只有你能做的決定；事實來自 `ant status`。改編自 pstack 的 ketchup，MIT 授權聲明在其 `NOTICE` |
 | `skills/backlog/` | backlog 排序 skill（`/backlog`、「接下來做什麼」）：把 `references/backlog.md` 變成可直接下的指令；方法只在那一份檔裡 |
-| `kit/scripts/` | 由 `ant init` vendor 進 repo：commit.sh + hook、logged.sh、detach.sh、mutate-check.sh、mutants.sh、modelcheck.sh、ui-walk.sh、probe.sh、一個最小的 precommit.sh，以及它們的測試；_backlog_ranking.py 與 _backlog_dangling_shas.py，repo 自己的 lint 也能執行的 backlog 計數與引用檢查 |
+| `kit/scripts/` | 由 `ant init` vendor 進 repo：commit.sh + hook、logged.sh、detach.sh、mutate-check.sh、mutants.sh、sigpipe-scan.sh、modelcheck.sh、ui-walk.sh、probe.sh、一個最小的 precommit.sh，以及它們的測試；_backlog_ranking.py 與 _backlog_dangling_shas.py，repo 自己的 lint 也能執行的 backlog 計數與引用檢查 |
 | `ci.sh` | 這個 plugin 必須通過的所有檢查；最後一行為 `ant-mode ci: ALL PASS` |
 
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
+
+## 0.14.0 的變更
+
+- `scripts/mutants.sh --case '<command>'`（可重複）：多個檔案組成的測試套件以 case 執行。每個 case 在 baseline 時追蹤一次（bash `set -x`，經 `BASH_ENV`）；變異先跑離被改行最近的 case，第一次殺死就停；存活的變異跑過每一個 case，所以分數與整套一樣。判決前一行統計 case 執行次數。在 `test/mutants/review-usage.list`（14 個變異、三套測試）上的量測見 commit 內文。
+- 只有在變異下，測試指令才會看到 `MUTANTS_FAIL_FAST=1`；kit 的 bash 測試套件（以及本 repo 的）在第一個失敗的檢查就 exit 1。
+- `scripts/mutants.sh --copy`：在開始時取的 checkout 副本上變異（HEAD 加上所有追蹤與未追蹤、未忽略的檔案），審查修正可以同時落在 checkout，也沒有人會讀到變異後的檔案；最後一行寫出它跑的 tree，checkout 之後有變動時也會說明。
+- `scripts/sigpipe-scan.sh [--allow <file>] <file>...`：在 pipefail 下的測試套件裡，管線接到 `head` 或 `grep -q/-m/-l/-L`（SIGPIPE 141 會讓通過的檢查變紅，或在 `!` 下讓失敗的變綠）。`ci.sh` 以 `test/sigpipe.allow` 掃描本 repo 的測試套件，記下既有的 170 個，數字只能往下調。
+- 釘住版本的 repo 要重新釘（`scripts/ant --tree-hash`）並重新 vendor kit（`ant init --force` 更新 `scripts/mutants.sh`、新增 `scripts/sigpipe-scan.sh`）。
 
 ## 0.13.7 的變更
 

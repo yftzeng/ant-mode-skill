@@ -152,12 +152,20 @@ point).
 | `skills/ant-mode/references/backlog.md` | ranking the backlog: Domain / Dependence / Impact, Fastest and Optimal, batch cuts, the table and its cost column, the timeline; every repo-specific word a `backlog*` key in `.ant/config` (`ant backlog`) |
 | `skills/antchup/` | the catch-up skill (`/antchup`, "done?"): what waits on you, what came of each request, the schedule as a timeline, the calls only you can make; its facts from `ant status`. Adapted from pstack's ketchup, MIT notice in its `NOTICE` |
 | `skills/backlog/` | the backlog skill (`/backlog`, "what next"): runs `references/backlog.md` as a command; the method stays in that one file |
-| `kit/scripts/` | vendored into a repo by `ant init`: commit.sh + hook, logged.sh, detach.sh, mutate-check.sh, mutants.sh, modelcheck.sh, ui-walk.sh, probe.sh, a minimal precommit.sh, and their tests; _backlog_ranking.py and _backlog_dangling_shas.py, the backlog counter and citation check a repo's own lint can run |
+| `kit/scripts/` | vendored into a repo by `ant init`: commit.sh + hook, logged.sh, detach.sh, mutate-check.sh, mutants.sh, sigpipe-scan.sh, modelcheck.sh, ui-walk.sh, probe.sh, a minimal precommit.sh, and their tests; _backlog_ranking.py and _backlog_dangling_shas.py, the backlog counter and citation check a repo's own lint can run |
 | `ci.sh` | every check this plugin must pass; last line `ant-mode ci: ALL PASS` |
 
 The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
+
+## Changes in 0.14.0
+
+- `scripts/mutants.sh --case '<command>'` (repeated): a suite of several files runs as cases. Each case is traced once during the baseline (bash `set -x` through `BASH_ENV`); a mutant runs the case nearest its line first and stops at the first kill, and a survivor has run every case, so the score is the whole suite's. A line before the verdict counts the case runs. Measured on `test/mutants/review-usage.list` (14 mutants, three suites): see the commit body.
+- Under a mutant, and only then, the test command sees `MUTANTS_FAIL_FAST=1`; the kit's bash suites (and this repository's) exit 1 from their first failing check.
+- `scripts/mutants.sh --copy`: the run mutates a copy of the checkout taken at its start (HEAD plus every tracked and untracked, not ignored file), so review fixes land meanwhile and nothing reads a mutated file; the last line names the tree it ran on and says when the checkout has moved since.
+- `scripts/sigpipe-scan.sh [--allow <file>] <file>...`: a pipe into `head` or `grep -q/-m/-l/-L` in a suite under pipefail (SIGPIPE 141 reads a passing check as red, or a failing one as green under `!`). `ci.sh` runs it on this repository's suites with `test/sigpipe.allow`, the 170 pipes they had, whose counts only go down.
+- Pinned repositories re-pin (`scripts/ant --tree-hash`) and re-vendor the kit (`ant init --force` for `scripts/mutants.sh`, new `scripts/sigpipe-scan.sh`).
 
 ## Changes in 0.13.7
 
