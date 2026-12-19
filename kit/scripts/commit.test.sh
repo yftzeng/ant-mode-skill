@@ -317,7 +317,7 @@ check "--change: the security lens leaves as a trailer" \
 start sec2; echo sec2 > sec2; approve sec2 auto; evidence sec2 PASS "none"
 sed 's/^| e2e | 2 |.*/&\n| security | 3 | review.md | checked: opus-lens (classes: authz) | | | |/' .ant/work/sec2/EVIDENCE.md > "$T/esec2" && mv "$T/esec2" .ant/work/sec2/EVIDENCE.md
 check "--change: a repo lens (security_lens_names=) leaves under its own name" \
-  'scripts/commit.sh --gate true --change sec2 -q -m "feat: sec2" -- sec2 >/dev/null 2>"$T/csec2" && body | grep -qx "Evidence-security: opus-lens (classes: authz)" || { cat "$T/csec2"; body; false; }'
+  'scripts/commit.sh --gate true --change sec2 -q -m "feat: sec2" -- sec2 >/dev/null 2>"$T/csec2" && grep -qx "Evidence-security: opus-lens (classes: authz)" <<<"$(body)" || { cat "$T/csec2"; body; false; }'
 
 # @S-evidence-024
 # Earlier runs on the same source tree leave with the commit; a line in the
