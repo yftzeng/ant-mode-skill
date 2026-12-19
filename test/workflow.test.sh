@@ -592,6 +592,40 @@ check "evidence: a security line without classes fails" '! "$ANT" evidence burst
 SEC="unavailable security-audit" review sonnet
 check "evidence: an unavailable security tool without a reason fails" '! "$ANT" evidence burst-reset --tier 3 > "$T/se8" 2>&1 && grep -q "reason" "$T/se8"'
 
+# @S-evidence-014 -- a repo's own lens, named in .ant/config (security_lens_names=).
+SEC="opus-lens -- classes: authz" review sonnet
+check "evidence: with no security_lens_names= a repo lens name is an unknown tool, as before" \
+  '! "$ANT" evidence burst-reset --tier 3 > "$T/ln1" 2>&1 && grep -q "unknown security tool .opus-lens." "$T/ln1"'
+cp .ant/config "$T/cf-lens"; printf 'security_lens_names=opus-lens\n' >> .ant/config
+check "evidence: a named repo lens alone passes tier 3, and the row carries its real name" \
+  '"$ANT" evidence burst-reset --tier 3 > "$T/ln2" 2>&1 && grep -q "^| security | 3 | review.md | checked: opus-lens (classes: authz) |" .ant/work/burst-reset/EVIDENCE.md && ! grep -q "checked: security-" .ant/work/burst-reset/EVIDENCE.md || { cat "$T/ln2"; false; }'
+SEC="Opus-Lens -- classes: authz" review fable astra
+check "evidence: a named repo lens alone passes tier 4, read case-insensitively" \
+  '"$ANT" evidence burst-reset --tier 4 > "$T/ln3" 2>&1 && grep -q "^| security | 4 | review.md | checked: opus-lens (classes: authz) |" .ant/work/burst-reset/EVIDENCE.md || { cat "$T/ln3"; false; }'
+SEC="unavailable opus-lens not run this time" review sonnet
+check "evidence: a named repo lens cannot be unavailable" \
+  '! "$ANT" evidence burst-reset --tier 3 > "$T/ln4" 2>&1 && grep -q "opus-lens cannot be unavailable" "$T/ln4" || { cat "$T/ln4"; false; }'
+SEC="nmap -- classes: ports" review sonnet
+check "evidence: with security_lens_names= set, a name it does not list is still unknown, and the message lists it" \
+  '! "$ANT" evidence burst-reset --tier 3 > "$T/ln5" 2>&1 && grep -q "unknown security tool .nmap. (security-audit, security-review, opus-lens)" "$T/ln5" || { cat "$T/ln5"; false; }'
+SEC="security-review -- classes: authz" review sonnet
+check "evidence: with security_lens_names= set, security-review alone at tier 3 still fails" \
+  '! "$ANT" evidence burst-reset --tier 3 > "$T/ln6" 2>&1 && grep -q "security-audit" "$T/ln6"'
+SEC="opus-lens, security-review -- classes: authz" review sonnet
+check "evidence: a repo lens beside security-review passes and both reach the row" \
+  '"$ANT" evidence burst-reset --tier 3 > "$T/ln7" 2>&1 && grep -q "^| security | 3 | review.md | checked: opus-lens, security-review (classes: authz) |" .ant/work/burst-reset/EVIDENCE.md || { cat "$T/ln7"; false; }'
+for v in 'opus lens' 'a|b' '-x' 'opus-lens,' 'l?ns' 'Security-Review'; do
+  cp "$T/cf-lens" .ant/config; printf 'security_lens_names=%s\n' "$v" >> .ant/config
+  SEC="opus-lens -- classes: authz" review sonnet
+  check "evidence: security_lens_names=\"$v\" is not a list of lens names and fails, naming the key" \
+    '! "$ANT" evidence burst-reset --tier 3 > "$T/ln8" 2>&1 && grep -q "security_lens_names=" "$T/ln8" || { cat "$T/ln8"; false; }'
+done
+cp "$T/cf-lens" .ant/config; printf 'security_lens_names=Opus-Lens, sec.two_x\n' >> .ant/config
+SEC="sec.two_x -- classes: authz" review sonnet
+check "evidence: security_lens_names= takes a comma list, spaces and case ignored" \
+  '"$ANT" evidence burst-reset --tier 3 > "$T/ln9" 2>&1 && grep -q "checked: sec.two_x (classes: authz)" .ant/work/burst-reset/EVIDENCE.md || { cat "$T/ln9"; false; }'
+cp "$T/cf-lens" .ant/config
+
 # @S-evidence-009
 review fable sonnet; awk '!d && /^## / { print "- cross-vendor: unavailable no OpenAI account on this host"; d = 1 } 1' "$RV" > "$RV.t" && mv "$RV.t" "$RV"
 check "evidence: cross-vendor unavailable with a reason passes, counted not run, under UNAVAILABLE" \

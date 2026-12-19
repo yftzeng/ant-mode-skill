@@ -288,6 +288,11 @@ check "plan: tier 3 lens is one author-model pass, security-audit first" \
   'HOME="$H" "$ANT" review plan --tier 3 --author opus --available claude > "$T/l3" 2>&1 && grep -q "security lens: one pass by opus in a fresh context" "$T/l3" && grep -q "security-audit (security-review when it is not installed)" "$T/l3" && grep -q -- "- security by: opus (fresh context)" "$T/l3" || { cat "$T/l3"; false; }'
 check "plan: tier 4 lens carries both checklists in the same pass" \
   'HOME="$H" "$ANT" review plan --tier 4 --author opus --available claude > "$T/l4" 2>&1 && grep -q "security-audit with security-review.s checklist in the same prompt" "$T/l4" && ! grep -q "one per reviewer" "$T/l4" || { cat "$T/l4"; false; }'
+printf 'gate=true\nsecurity_lens_names=opus-lens\n' > .ant/config
+check "plan: security_lens_names= names the repo's own lens as the lens to run" \
+  'HOME="$H" "$ANT" review plan --tier 4 --author opus --available claude > "$T/l5" 2>&1 && grep -q "security: opus-lens (this repo.s lens, security_lens_names=)" "$T/l5" && grep -q "security lens: one pass by opus in a fresh context -- opus-lens" "$T/l5" || { cat "$T/l5"; false; }'
+check "plan: without security_lens_names= no repo lens is named" \
+  '! grep -q "this repo.s lens" <<<"$(printf "gate=true\n" > .ant/config; HOME="$H" "$ANT" review plan --tier 3 --author opus --available claude 2>&1)"'
 # @S-review-setup-016
 printf 'gate=true\n' > .ant/config
 check "plan: tier 3 says its round minimum, early end, delta rounds, the finding floor and a budget" \
