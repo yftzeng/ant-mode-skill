@@ -359,7 +359,14 @@ if [ "$TIER" -ge 3 ]; then
   if sk="$(security_skill_path)"; then echo "  security: security-audit ($sk)"
   else echo "  security: security-audit not installed -- optional: $SECURITY_SKILL_INSTALL"; fi
   echo "  security: security-review (Claude Code /security-review)"
-  if [ "$TIER" -eq 4 ]; then echo "  security lens: one pass by $author in a fresh context -- security-audit with security-review's checklist in the same prompt"
+  # S-review-setup-013: a lens the repo names (security_lens_names=) is the one
+  # to run, in place of both tools, and review.md records it by that name.
+  if ! lens="$(security_lens_names)"; then
+    echo "  security: .ant/config security_lens_names= is not a comma list of lens names -- ant evidence will refuse it"; lens=""
+  fi
+  for n in $lens; do echo "  security: $n (this repo's lens, security_lens_names=)"; done
+  if [ -n "$lens" ]; then echo "  security lens: one pass by $author in a fresh context -- $(tr '\n' ' ' <<<"$lens" | sed -E 's/ +$//; s/ /, /g') (this repo's lens, in place of security-audit and security-review)"
+  elif [ "$TIER" -eq 4 ]; then echo "  security lens: one pass by $author in a fresh context -- security-audit with security-review's checklist in the same prompt"
   else echo "  security lens: one pass by $author in a fresh context -- security-audit (security-review when it is not installed)"; fi
   echo "    review.md: \"- security: <tool>[, <tool>] -- classes: <what>\" and \"- security by: $author (fresh context)\""
   # S-review-setup-016: what a review may cost.

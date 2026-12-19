@@ -430,12 +430,18 @@ rrows=""
 # S-evidence-014: the security lens a tier 3-4 review used. "- security: <tool>
 # [, <tool>] -- classes: <what>" and "- security: unavailable <tool> <reason>";
 # the tools are security-audit (Cloudflare's skill) and security-review (Claude
-# Code's /security-review). Tier 3 needs one accounted for, tier 4 both. Sets
+# Code's /security-review). Tier 3 needs one accounted for, tier 4 both. A
+# lens the repo names in security_lens_names= is known too, and alone meets
+# either tier: the repo runs it in place of both. Sets
 # sec_used, sec_classes, sec_unav ("<tool>\t<reason>" lines) or sec_bad.
 security_lens() {
-  local l rest tool why tools cls t raw lc
+  local l rest tool why tools cls t raw lc lens known own=""
   local -a parts=()
   sec_used="" sec_classes="" sec_unav="" sec_bad=""
+  lens="$(security_lens_names)" || {
+    sec_bad=".ant/config: security_lens_names= is not a comma list of lens names -- letters, digits, \".\", \"_\", \"-\", neither security-audit nor security-review"; return 1; }
+  known="security-audit, security-review"
+  for t in $lens; do known="$known, $t"; done
   while IFS= read -r raw; do
     l="$(trim "$raw")"; lc="$(tr '[:upper:]' '[:lower:]' <<<"$l")"
     [ -n "$l" ] || continue
@@ -446,7 +452,9 @@ security_lens() {
         case "$tool" in
           security-audit) ;;
           security-review) sec_bad="review.md: security-review cannot be unavailable -- it is a checklist any reviewer applies to the diff"; return 1 ;;
-          *) sec_bad="review.md names an unknown security tool '$(cell "$tool")' (security-audit, security-review)"; return 1 ;;
+          *) if [ -n "$tool" ] && grep -qxF -- "$tool" <<<"$lens"; then
+               sec_bad="review.md: $tool cannot be unavailable -- it is this repo's own lens (security_lens_names=)"; return 1; fi
+             sec_bad="review.md names an unknown security tool '$(cell "$tool")' ($known)"; return 1 ;;
         esac
         [ -n "$why" ] || { sec_bad="review.md: an unavailable security tool ($tool) names a reason"; return 1; }
         grep -q "^$tool$(printf '\t')" <<<"$sec_unav" || sec_unav="$sec_unav$tool$(printf '\t')$why
@@ -472,7 +480,8 @@ security_lens() {
         for t in ${parts[@]+"${parts[@]}"}; do
           t="$(tr '[:upper:]' '[:lower:]' <<<"$(trim "$t")")"
           case "$t" in security-audit|security-review) ;; *)
-            sec_bad="review.md names an unknown security tool '$(cell "$t")' (security-audit, security-review)"; return 1 ;; esac
+            if [ -n "$t" ] && grep -qxF -- "$t" <<<"$lens"; then own=1
+            else sec_bad="review.md names an unknown security tool '$(cell "$t")' ($known)"; return 1; fi ;; esac
           case ", $sec_used, " in *", $t, "*) ;; *) sec_used="${sec_used:+$sec_used, }$t" ;; esac
         done
         sec_classes="${sec_classes:+$sec_classes; }$cls" ;;
@@ -485,13 +494,14 @@ security_lens() {
     sec_bad="review.md names no security lens it used -- tier $tier: \"- security: <tool> -- classes: <what>\" (security-review is always at hand; security-audit when installed)"
     return 1
   fi
-  if [ "$tier" -eq 4 ]; then
+  # The repo's own lens stands in for both tools.
+  if [ "$tier" -eq 4 ] && [ -z "$own" ]; then
     case ", $sec_used, " in *", security-review, "*) ;; *)
       sec_bad="review.md: tier 4 uses security-review -- a checklist any reviewer applies -- besides security-audit"; return 1 ;; esac
   fi
   # Tier 3 and 4: security-audit first; security-review stands in only when it
   # is unavailable (operator, 2026-10-27).
-  case ", $sec_used, " in *", security-audit, "*) ;; *)
+  [ -n "$own" ] || case ", $sec_used, " in *", security-audit, "*) ;; *)
     grep -q "^security-audit$(printf '\t')" <<<"$sec_unav" ||
       { sec_bad="review.md: tier $tier uses security-audit, or says \"- security: unavailable security-audit <reason>\" and names security-review"; return 1; } ;; esac
   # The lens is one pass by the author's model in a fresh context, not a

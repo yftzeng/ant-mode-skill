@@ -208,6 +208,29 @@ security_skill_path() {
   return 1
 }
 
+# S-evidence-014 / S-review-setup-013: the repo's own security lens names,
+# security_lens_names=<name>[,<name>] in .ant/config, lower-cased, one per line;
+# nothing when unset. Returns 1 on a value that is not such a list, or that
+# names security-audit or security-review (a repo lens stands in for both, so
+# naming one would let it pass a tier alone).
+security_lens_names() {
+  local v n out=""
+  local -a parts=()
+  v="$(conf security_lens_names | tr -d '\r')"
+  [ -n "${v//[[:space:]]/}" ] || return 0
+  # read -a drops a trailing empty field; an empty one elsewhere fails below.
+  v="${v%"${v##*[![:space:]]}"}"; [ "${v: -1}" != , ] || return 1
+  IFS=',' read -r -a parts <<<"$v"
+  for n in "${parts[@]}"; do
+    n="${n#"${n%%[![:space:]]*}"}"; n="${n%"${n##*[![:space:]]}"}"
+    n="$(tr '[:upper:]' '[:lower:]' <<<"$n")"
+    [[ "$n" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || return 1
+    case "$n" in security-audit|security-review) return 1 ;; esac
+    out="$out$n"$'\n'
+  done
+  printf '%s' "$out"
+}
+
 # S-commit-007: a commit made before a security review existed is covered
 # when .ant/security-reviewed.tsv (as committed at HEAD) lists it and a commit
 # that added that line carries Evidence-security. Here-strings, not pipes into
