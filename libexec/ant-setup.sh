@@ -9,7 +9,9 @@
 # at tier 3 and 4. Each question shows the current value -- .ant/config, else
 # the default -- and an empty answer keeps it. Nothing is written until the
 # changes are listed and confirmed. --show and --set do the same without a
-# terminal (S-review-setup-018).
+# terminal (S-review-setup-018). security_lens_names= (S-evidence-014, a
+# repo's own security lens) is not asked here: it is set by hand in
+# .ant/config and counts once committed, as skills/ant-mode/references/review.md says.
 #
 # Repo wiring -- the gate, tier floors, paths, the secret scan, records -- is
 # not asked: a wrong value there blinds a guard, so it stays in .ant/config

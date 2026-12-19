@@ -356,14 +356,17 @@ fi
 # security-review's checklist in the same prompt; the Cloudflare skill when it
 # is installed, security-review standing in when not.
 if [ "$TIER" -ge 3 ]; then
-  if sk="$(security_skill_path)"; then echo "  security: security-audit ($sk)"
-  else echo "  security: security-audit not installed -- optional: $SECURITY_SKILL_INSTALL"; fi
-  echo "  security: security-review (Claude Code /security-review)"
   # S-review-setup-013: a lens the repo names (security_lens_names=) is the one
-  # to run, in place of both tools, and review.md records it by that name.
-  if ! lens="$(security_lens_names)"; then
-    echo "  security: .ant/config security_lens_names= is not a comma list of lens names -- ant evidence will refuse it"; lens=""
-  fi
+  # to run, in place of both tools, and review.md records it by that name; a
+  # name only the working .ant/config lists counts once committed.
+  wlens="" lens=""
+  if ! wlens="$(security_lens_names_working)"; then
+    echo "  security: .ant/config security_lens_names= is not a comma list of lens names -- ant evidence will refuse it"; wlens=""
+  else lens="$(security_lens_names)" || lens=""; fi
+  if sk="$(security_skill_path)"; then echo "  security: security-audit ($sk)"
+  elif [ -z "$lens" ]; then echo "  security: security-audit not installed -- optional: $SECURITY_SKILL_INSTALL"; fi
+  echo "  security: security-review (Claude Code /security-review)"
+  for n in $wlens; do grep -qxF -- "$n" <<<"$lens" || echo "  security: $n (security_lens_names=) takes effect once committed"; done
   for n in $lens; do echo "  security: $n (this repo's lens, security_lens_names=)"; done
   if [ -n "$lens" ]; then echo "  security lens: one pass by $author in a fresh context -- $(tr '\n' ' ' <<<"$lens" | sed -E 's/ +$//; s/ /, /g') (this repo's lens, in place of security-audit and security-review)"
   elif [ "$TIER" -eq 4 ]; then echo "  security lens: one pass by $author in a fresh context -- security-audit with security-review's checklist in the same prompt"

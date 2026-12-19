@@ -434,12 +434,17 @@ rrows=""
 # lens the repo names in security_lens_names= is known too, and alone meets
 # either tier: the repo runs it in place of both. Sets
 # sec_used, sec_classes, sec_unav ("<tool>\t<reason>" lines) or sec_bad.
+# The hint for a name the working .ant/config lists that does not count yet.
+lens_pending() {  # <tool>; reads wlens
+  [ -n "$1" ] && grep -qxF -- "$1" <<<"$wlens" || return 0
+  printf '%s' " -- $1 takes effect once committed (security_lens_names= counts when the working .ant/config and HEAD's list it, on a branch the base's too)"
+}
 security_lens() {
-  local l rest tool why tools cls t raw lc lens known own=""
+  local l rest tool why tools cls t raw lc lens wlens known own=""
   local -a parts=()
   sec_used="" sec_classes="" sec_unav="" sec_bad=""
-  lens="$(security_lens_names)" || {
-    sec_bad=".ant/config: security_lens_names= is not a comma list of lens names -- letters, digits, \".\", \"_\", \"-\", neither security-audit nor security-review"; return 1; }
+  wlens="$(security_lens_names_working)" && lens="$(security_lens_names)" || {
+    sec_bad=".ant/config: security_lens_names= is not a comma list of lens names -- ASCII letters, digits, \".\", \"_\", \"-\"; no look-alike of security-audit or security-review, no word for none, none starting \"unavailable\""; return 1; }
   known="security-audit, security-review"
   for t in $lens; do known="$known, $t"; done
   while IFS= read -r raw; do
@@ -454,7 +459,7 @@ security_lens() {
           security-review) sec_bad="review.md: security-review cannot be unavailable -- it is a checklist any reviewer applies to the diff"; return 1 ;;
           *) if [ -n "$tool" ] && grep -qxF -- "$tool" <<<"$lens"; then
                sec_bad="review.md: $tool cannot be unavailable -- it is this repo's own lens (security_lens_names=)"; return 1; fi
-             sec_bad="review.md names an unknown security tool '$(cell "$tool")' ($known)"; return 1 ;;
+             sec_bad="review.md names an unknown security tool '$(cell "$tool")' ($known)$(lens_pending "$tool")"; return 1 ;;
         esac
         [ -n "$why" ] || { sec_bad="review.md: an unavailable security tool ($tool) names a reason"; return 1; }
         grep -q "^$tool$(printf '\t')" <<<"$sec_unav" || sec_unav="$sec_unav$tool$(printf '\t')$why
@@ -481,7 +486,7 @@ security_lens() {
           t="$(tr '[:upper:]' '[:lower:]' <<<"$(trim "$t")")"
           case "$t" in security-audit|security-review) ;; *)
             if [ -n "$t" ] && grep -qxF -- "$t" <<<"$lens"; then own=1
-            else sec_bad="review.md names an unknown security tool '$(cell "$t")' ($known)"; return 1; fi ;; esac
+            else sec_bad="review.md names an unknown security tool '$(cell "$t")' ($known)$(lens_pending "$t")"; return 1; fi ;; esac
           case ", $sec_used, " in *", $t, "*) ;; *) sec_used="${sec_used:+$sec_used, }$t" ;; esac
         done
         sec_classes="${sec_classes:+$sec_classes; }$cls" ;;

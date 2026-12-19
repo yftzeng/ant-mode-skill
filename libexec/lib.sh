@@ -208,15 +208,17 @@ security_skill_path() {
   return 1
 }
 
-# S-evidence-014 / S-review-setup-013: the repo's own security lens names,
-# security_lens_names=<name>[,<name>] in .ant/config, lower-cased, one per line;
-# nothing when unset. Returns 1 on a value that is not such a list, or that
-# names security-audit or security-review (a repo lens stands in for both, so
-# naming one would let it pass a tier alone).
-security_lens_names() {
-  local v n out=""
+# S-evidence-014 / S-review-setup-013: the repo's own security lens names in
+# one security_lens_names= value, lower-cased, one per line; nothing when
+# empty. Returns 1 on a value that is not a comma list of ASCII names, or that
+# names a look-alike of security-audit or security-review once "._-" are
+# dropped (a repo lens stands in for both, so naming one would let it pass a
+# tier alone), a word that means none, or a name starting "unavailable" (the
+# unavailable line would read it). Matched in the C locale (review r1, opus L1).
+lens_names_parse() {  # <value>
+  local v n w out="" LC_ALL=C
   local -a parts=()
-  v="$(conf security_lens_names | tr -d '\r')"
+  v="$(tr -d '\r' <<<"$1")"
   [ -n "${v//[[:space:]]/}" ] || return 0
   # read -a drops a trailing empty field; an empty one elsewhere fails below.
   v="${v%"${v##*[![:space:]]}"}"; [ "${v: -1}" != , ] || return 1
@@ -225,9 +227,34 @@ security_lens_names() {
     n="${n#"${n%%[![:space:]]*}"}"; n="${n%"${n##*[![:space:]]}"}"
     n="$(tr '[:upper:]' '[:lower:]' <<<"$n")"
     [[ "$n" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || return 1
-    case "$n" in security-audit|security-review) return 1 ;; esac
+    w="${n//[._-]/}"
+    case "$w" in
+      securityaudit*|securityreview*|unavailable*) return 1 ;;
+      none|na|nothing|tbd|todo|nil|no|skipped|unchecked) return 1 ;;
+    esac
     out="$out$n"$'\n'
   done
+  printf '%s' "$out"
+}
+# The working .ant/config's names; returns 1 on a value lens_names_parse refuses.
+security_lens_names_working() { lens_names_parse "$(conf security_lens_names)"; }
+# The names that count: listed by the working .ant/config and HEAD's, and on a
+# branch (FLOOR_BASE_REV) the base's too -- the key loosens the gate, so, as
+# the tier floor's keys, a change cannot add the lens it is judged under
+# (review r1, opus M1). Returns 1 as security_lens_names_working.
+security_lens_names() {
+  local w h b="" n out=""
+  w="$(security_lens_names_working)" || return 1
+  [ -n "$w" ] || return 0
+  h="$(lens_names_parse "$(sed -n 's/^security_lens_names=//p' <<<"$(git -C "$ROOT" show HEAD:.ant/config 2>/dev/null)" | head -1)")" || h=""
+  if [ -n "$FLOOR_BASE_REV" ]; then
+    b="$(lens_names_parse "$(sed -n 's/^security_lens_names=//p' <<<"$(git -C "$ROOT" show "$FLOOR_BASE_REV:.ant/config" 2>/dev/null)" | head -1)")" || b=""
+  fi
+  while IFS= read -r n; do
+    [ -n "$n" ] && grep -qxF -- "$n" <<<"$h" || continue
+    [ -z "$FLOOR_BASE_REV" ] || grep -qxF -- "$n" <<<"$b" || continue
+    out="$out$n"$'\n'
+  done <<<"$w"
   printf '%s' "$out"
 }
 
