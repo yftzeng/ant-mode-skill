@@ -601,7 +601,12 @@ check "evidence: an empty tool name is unknown, not a repo lens" \
   '! "$ANT" evidence burst-reset --tier 3 > "$T/ln1b" 2>&1 && grep -q "unknown security tool .. (security-audit, security-review)" "$T/ln1b" || { cat "$T/ln1b"; false; }'
 cp .ant/config "$T/cf-lens"; printf 'security_lens_names=opus-lens\n' >> .ant/config
 SEC="opus-lens -- classes: authz" review sonnet
-check "evidence: a named repo lens alone passes tier 3, and the row carries its real name" \
+# Review r1 (opus M1, sonnet L2): the key loosens the gate, so, as the tier
+# floor's keys, a name counts only once HEAD's .ant/config has it too.
+check "evidence: a security_lens_names= only in the working .ant/config is not used: the lens is unknown until committed" \
+  '! "$ANT" evidence burst-reset --tier 3 > "$T/ln2u" 2>&1 && grep -q "unknown security tool .opus-lens." "$T/ln2u" && grep -q "opus-lens takes effect once committed" "$T/ln2u" || { cat "$T/ln2u"; false; }'
+git commit -q --no-verify -m "a lens of the repo's own" -- .ant/config
+check "evidence: a named repo lens alone passes tier 3 once committed, and the row carries its real name" \
   '"$ANT" evidence burst-reset --tier 3 > "$T/ln2" 2>&1 && grep -q "^| security | 3 | review.md | checked: opus-lens (classes: authz) |" .ant/work/burst-reset/EVIDENCE.md && ! grep -q "checked: security-" .ant/work/burst-reset/EVIDENCE.md || { cat "$T/ln2"; false; }'
 SEC="Opus-Lens -- classes: authz" review fable astra
 check "evidence: a named repo lens alone passes tier 4, read case-insensitively" \
@@ -618,17 +623,32 @@ check "evidence: with security_lens_names= set, security-review alone at tier 3 
 SEC="opus-lens, security-review -- classes: authz" review sonnet
 check "evidence: a repo lens beside security-review passes and both reach the row" \
   '"$ANT" evidence burst-reset --tier 3 > "$T/ln7" 2>&1 && grep -q "^| security | 3 | review.md | checked: opus-lens, security-review (classes: authz) |" .ant/work/burst-reset/EVIDENCE.md || { cat "$T/ln7"; false; }'
-for v in 'opus lens' 'a|b' '-x' 'opus-lens,' 'l?ns' 'Security-Review'; do
+# Review r1 (opus L1, sonnet L1): look-alikes of the built-in tools, the words
+# that mean none, a name the unavailable line would swallow, and non-ASCII
+# letters in a UTF-8 locale are refused too.
+for v in 'opus lens' 'a|b' '-x' 'opus-lens,' 'l?ns' 'Security-Review' 'security-audit2' 'security_audit' 'Security.Review-x' 'none' 'n.a' 'skipped' 'unavailable-x' 'Unavailable'; do
   cp "$T/cf-lens" .ant/config; printf 'security_lens_names=%s\n' "$v" >> .ant/config
   SEC="opus-lens -- classes: authz" review sonnet
   check "evidence: security_lens_names=\"$v\" is not a list of lens names and fails, naming the key" \
     '! "$ANT" evidence burst-reset --tier 3 > "$T/ln8" 2>&1 && grep -q "security_lens_names=" "$T/ln8" || { cat "$T/ln8"; false; }'
 done
+cp "$T/cf-lens" .ant/config; printf 'security_lens_names=security-aud\xc3\xact\n' >> .ant/config
+check "evidence: a non-ASCII letter in security_lens_names= fails under a UTF-8 locale too" \
+  '! LC_ALL=en_US.UTF-8 "$ANT" evidence burst-reset --tier 3 > "$T/ln8u" 2>&1 && grep -q "security_lens_names=" "$T/ln8u" || { cat "$T/ln8u"; false; }'
 cp "$T/cf-lens" .ant/config; printf 'security_lens_names=Opus-Lens, sec.two_x\n' >> .ant/config
+git commit -q --no-verify -m "two lenses" -- .ant/config
 SEC="sec.two_x -- classes: authz" review sonnet
 check "evidence: security_lens_names= takes a comma list, spaces and case ignored" \
   '"$ANT" evidence burst-reset --tier 3 > "$T/ln9" 2>&1 && grep -q "checked: sec.two_x (classes: authz)" .ant/work/burst-reset/EVIDENCE.md || { cat "$T/ln9"; false; }'
-cp "$T/cf-lens" .ant/config
+cp "$T/cf-lens" .ant/config; git commit -q --no-verify -m "no lens" -- .ant/config
+# Review r1 (opus M1): on a branch the base's .ant/config must list the name
+# too, so a branch cannot add a lens of its own and be judged under it.
+LB="$(git symbolic-ref --short HEAD)"; git checkout -q -b wt-lens
+printf 'security_lens_names=opus-lens\n' >> .ant/config; git commit -q --no-verify -m "wip: a lens of its own" -- .ant/config
+SEC="opus-lens -- classes: authz" review sonnet
+check "evidence: on a branch a lens the branch itself added (its base has none) is unknown" \
+  '! "$ANT" evidence burst-reset --tier 3 > "$T/ln10" 2>&1 && grep -q "unknown security tool .opus-lens." "$T/ln10" && grep -q "opus-lens takes effect once committed" "$T/ln10" || { cat "$T/ln10"; false; }'
+git checkout -q "$LB"
 
 # @S-evidence-009
 review fable sonnet; awk '!d && /^## / { print "- cross-vendor: unavailable no OpenAI account on this host"; d = 1 } 1' "$RV" > "$RV.t" && mv "$RV.t" "$RV"

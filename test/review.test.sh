@@ -289,8 +289,15 @@ check "plan: tier 3 lens is one author-model pass, security-audit first" \
 check "plan: tier 4 lens carries both checklists in the same pass" \
   'HOME="$H" "$ANT" review plan --tier 4 --author opus --available claude > "$T/l4" 2>&1 && grep -q "security-audit with security-review.s checklist in the same prompt" "$T/l4" && ! grep -q "one per reviewer" "$T/l4" || { cat "$T/l4"; false; }'
 printf 'gate=true\nsecurity_lens_names=opus-lens\n' > .ant/config
+# Review r1 (opus M1): a name only in the working .ant/config is not yet the lens.
+check "plan: a security_lens_names= only in the working .ant/config takes effect once committed" \
+  'HOME="$H" "$ANT" review plan --tier 4 --author opus --available claude > "$T/l5u" 2>&1 && grep -q "security: opus-lens (security_lens_names=) takes effect once committed" "$T/l5u" && ! grep -q "this repo.s lens" "$T/l5u" || { cat "$T/l5u"; false; }'
+git add .ant/config; git commit -q --no-verify -m "a lens of the repo's own" -- .ant/config
 check "plan: security_lens_names= names the repo's own lens as the lens to run" \
   'HOME="$H" "$ANT" review plan --tier 4 --author opus --available claude > "$T/l5" 2>&1 && grep -q "security: opus-lens (this repo.s lens, security_lens_names=)" "$T/l5" && grep -q "security lens: one pass by opus in a fresh context -- opus-lens" "$T/l5" || { cat "$T/l5"; false; }'
+# Review r1 (sonnet L4): the optional install line is noise beside a repo lens.
+check "plan: with a repo lens the plan does not offer to install security-audit" \
+  '! grep -q "security-audit not installed" "$T/l5" || { cat "$T/l5"; false; }'
 check "plan: without security_lens_names= no repo lens is named" \
   '! grep -q "this repo.s lens" <<<"$(printf "gate=true\n" > .ant/config; HOME="$H" "$ANT" review plan --tier 3 --author opus --available claude 2>&1)"'
 # @S-review-setup-016
