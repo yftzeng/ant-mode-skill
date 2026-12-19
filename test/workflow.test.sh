@@ -596,7 +596,11 @@ check "evidence: an unavailable security tool without a reason fails" '! "$ANT" 
 SEC="opus-lens -- classes: authz" review sonnet
 check "evidence: with no security_lens_names= a repo lens name is an unknown tool, as before" \
   '! "$ANT" evidence burst-reset --tier 3 > "$T/ln1" 2>&1 && grep -q "unknown security tool .opus-lens." "$T/ln1"'
+SEC=", security-review -- classes: authz" review sonnet
+check "evidence: an empty tool name is unknown, not a repo lens" \
+  '! "$ANT" evidence burst-reset --tier 3 > "$T/ln1b" 2>&1 && grep -q "unknown security tool .. (security-audit, security-review)" "$T/ln1b" || { cat "$T/ln1b"; false; }'
 cp .ant/config "$T/cf-lens"; printf 'security_lens_names=opus-lens\n' >> .ant/config
+SEC="opus-lens -- classes: authz" review sonnet
 check "evidence: a named repo lens alone passes tier 3, and the row carries its real name" \
   '"$ANT" evidence burst-reset --tier 3 > "$T/ln2" 2>&1 && grep -q "^| security | 3 | review.md | checked: opus-lens (classes: authz) |" .ant/work/burst-reset/EVIDENCE.md && ! grep -q "checked: security-" .ant/work/burst-reset/EVIDENCE.md || { cat "$T/ln2"; false; }'
 SEC="Opus-Lens -- classes: authz" review fable astra
