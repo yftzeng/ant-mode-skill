@@ -2,7 +2,7 @@
 
 Not done yet. An entry is a shape seen once, not a fact: check it is still true before working on it, and delete it in the change that lands it. Ranked with `ant backlog` (`skills/ant-mode/references/backlog.md`); this file uses the generic layout, so no `backlog*` key is set.
 
-Open items: 64 -- `P0` 0 / `P1` 0 / `P2` 11 / `P3` 53 / `P4` 0
+Open items: 65 -- `P0` 0 / `P1` 0 / `P2` 11 / `P3` 54 / `P4` 0
 
 ## Measuring ant-mode itself, and the 0.13.0 leftovers
 
@@ -13,6 +13,10 @@ Open items: 64 -- `P0` 0 / `P1` 0 / `P2` 11 / `P3` 53 / `P4` 0
 - `P3` **hooks bypass the pin** -- the hooks Claude Code runs come from the installed plugin, not through `scripts/ant`, so they run whatever version is installed.
 - `P3` **the pin on case-insensitive file systems and old git** -- the letter-case and `GIT_ATTR_SOURCE` refusals were only simulated for macOS's default file system and git before 2.40.
 - `P3` **a subject-only Revert counts as an original** -- `ant metrics revert-rate` counts a revert only by its "This reverts commit" trailer, so a squashed or hand-written "Revert ..." commit without it is an original.
+
+## Security lens named in .ant/config (lensname)
+
+- `P3` **security lens leftovers (lensname)** -- the low findings of the lensname review (rounds 1-5) not fixed in that change: an invisible Lens-override (zero-width or control characters only) clears push-scope's FAILED and passes `scripts/commit.sh --lens-because`, because both test the raw value for a non-space byte (ant-push-scope.sh, commit.sh `lens_because`) -- run strip_unsafe first, then require `[^[:space:]]` (r5 opus L1); a free-form body line such as `Evidence-security: a, b (opus, fresh context)` gives false FAILED names now that body lines are parsed (fails closed; r5 sonnet L1) -- read only the `<tools> (classes: ...)` form; following the printed remedy (`git commit --amend --trailer`) on a merge, and on a message whose last paragraph is prose, is not tested (r5 sonnet L3; walked once on a plain commit); on git before 2.22 `%(trailers:key=...,valueonly)` prints literally, so every Lens-override reads non-empty and the push-scope lens check fails open -- a minimum-git check or refusing output that starts `%(` (r5 opus note; lib.sh already depends on the format); a name hidden after the classes text (`security-review (classes: a), evil (classes: b)`) and a body line with an empty lens clear coverage (r5 opus notes, no widening: a hand-written message can name security-review outright); commit.sh does not refuse `-m`/`-F` text carrying its own `Lens-override:` or `Evidence-` lines (r3 opus, optional; push-scope reads overrides from trailers only); octopus merges are traced, not tested; the zh-CN and zh-TW READMEs do not name `security_lens_names=` (r1 sonnet L3, English only).
 
 ## Evidence: the base and the tier floor
 
