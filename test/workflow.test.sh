@@ -881,6 +881,9 @@ git commit -q --no-verify -m "merge: lside, own lens"
 "$ANT" push-scope > "$T/pl5" 2>&1
 check "push-scope: a merge whose line matches none of its parents is listed, FAILED without Lens-override, told to amend" \
   'grep -q "merge: lside, own lens.*security_lens_names= changed.*no Lens-override.*amend" "$T/pl5" && last "$T/pl5" | grep -q "FAILED" || { cat "$T/pl5"; false; }'
+# Review r5 (opus L2): a plain rebase -i flattens a merge, so its reword is lost.
+check "push-scope: a merge is told to reword it with git rebase -i --rebase-merges" \
+  'grep -qF -- "(git rebase -i --rebase-merges, reword)" <<<"$(grep "merge: lside, own lens" "$T/pl5")" || { cat "$T/pl5"; false; }'
 git reset -q --hard HEAD~2
 # Review r3 (opus L1): trailers only, every value; a blank override is none.
 git commit -q --no-verify --allow-empty -m "feat: f1" -m "Evidence-security: security-review (classes: x)" -m "notes" -m "Evidence: PASS tier 3, 1 run 0 not run
@@ -920,6 +923,9 @@ check "push-scope: a commit that only names a lens is told to add a Lens-overrid
 # Review r4 (sonnet LOW 2): the remedy says where the trailer goes, and how.
 check "push-scope: the remedy says the Lens-override is the message's own last paragraph, with git commit --amend --trailer" \
   'l="$(grep "feat: f1" "$T/pl6")" && grep -qF "own last paragraph" <<<"$l" && grep -qF "git commit --amend --trailer '"'"'Lens-override: <why>'"'"' (git 2.32 or later)" <<<"$l" || { cat "$T/pl6"; false; }'
+# Review r5 (sonnet L2): the amended commit is past the last green gate.
+check "push-scope: the Lens-override remedy says to re-run the gate after amending or rebasing" \
+  'grep -qF -- "(git rebase -i --rebase-merges, reword), then re-run the gate" <<<"$(grep "feat: f1" "$T/pl6")" || { cat "$T/pl6"; false; }'
 git reset -q --hard HEAD~7
 # Review r4 (opus M1): the ledger route -- a body Evidence-security paragraph
 # with commit.sh's own Floor-override paragraph last -- is checked and FAILED.
