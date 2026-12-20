@@ -339,6 +339,9 @@ check "plain: --lens-because on a commit that changes no security_lens_names= li
   '! scripts/commit.sh --gate true --lens-because "x" -q -m "chore: lensx" -- lensx >/dev/null 2>"$T/cl5" && grep -q "changes no security_lens_names= line" "$T/cl5" || { cat "$T/cl5"; false; }'
 check "plain: a commit that leaves security_lens_names= alone is not asked" \
   'scripts/commit.sh --gate true -q -m "chore: lensx" -- lensx >/dev/null 2>"$T/cl6" && ! grep -q "Lens-override" <<<"$(body)" || { cat "$T/cl6"; false; }'
+printf '  security_lens_names = z-lens\n' >> .ant/config
+check "plain: an indented security_lens_names line, which ant evidence ignores, is not asked (review r3 L1)" \
+  'scripts/commit.sh --gate true -q -m "chore: indented lens" -- .ant/config >/dev/null 2>"$T/cl7" && ! grep -q "Lens-override" <<<"$(body)" || { cat "$T/cl7"; false; }'
 
 # @S-evidence-024
 # Earlier runs on the same source tree leave with the commit; a line in the
