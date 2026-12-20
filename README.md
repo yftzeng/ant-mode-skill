@@ -159,6 +159,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.15.0
+
+- `security_lens_names=` in `.ant/config` names a repository's own security lens for the tier 3-4 security review; it counts only once committed, and look-alike or empty names are refused. A commit that changes that line needs `scripts/commit.sh --lens-because "<why>"`, which writes a `Lens-override` trailer, and `ant push-scope` lists such a commit for a human (FAILED without the trailer). A repository that leaves the key out keeps today's lenses. Pinned repositories re-pin and re-vendor `scripts/commit.sh`.
+
 ## Changes in 0.14.1
 
 - The kit's `mutants.test.sh` holds only the kit's own suites (line 2 `# Part of the ant-mode kit`) to the fail-fast rule. In 0.14.0 it held every `*.test.sh` beside it, so a repository that vendors the kit failed on its own suites. Pinned repositories re-pin and re-vendor `scripts/mutants.test.sh`.

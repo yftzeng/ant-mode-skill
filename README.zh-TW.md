@@ -135,6 +135,10 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.15.0 的變更
+
+- `.ant/config` 的 `security_lens_names=` 可指定 repo 自己的安全審查 lens,用於第 3-4 級的安全審查;要先 commit 才算數,相似名稱或空名稱會被拒絕。改動這一行的 commit 需要 `scripts/commit.sh --lens-because "<原因>"`,它會寫入 `Lens-override` trailer,`ant push-scope` 會把這種 commit 列出來給人看(沒有 trailer 就是 FAILED)。不設這個鍵的 repo 維持現有的 lens。釘選的 repo 要重新釘版並重新 vendor `scripts/commit.sh`。
+
 ## 0.14.1 的變更
 
 - kit 的 `mutants.test.sh` 只要求 kit 自己的測試(第 2 行 `# Part of the ant-mode kit`)遇到第一個失敗就停。0.14.0 會要求它旁邊的每個 `*.test.sh`,所以 vendor 了 kit 的 repo 會因自己的測試而失敗。釘選的 repo 要重新釘版並重新 vendor `scripts/mutants.test.sh`。

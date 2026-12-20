@@ -135,6 +135,10 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.15.0 的变更
+
+- `.ant/config` 的 `security_lens_names=` 可指定仓库自己的安全审查 lens,用于第 3-4 级的安全审查;要先 commit 才算数,相似名称或空名称会被拒绝。改动这一行的 commit 需要 `scripts/commit.sh --lens-because "<原因>"`,它会写入 `Lens-override` trailer,`ant push-scope` 会把这种 commit 列出来给人看(没有 trailer 就是 FAILED)。不设这个键的仓库维持现有的 lens。固定版本的仓库要重新固定并重新 vendor `scripts/commit.sh`。
+
 ## 0.14.1 的变更
 
 - kit 的 `mutants.test.sh` 只要求 kit 自己的测试(第 2 行 `# Part of the ant-mode kit`)遇到第一个失败就停。0.14.0 会要求它旁边的每个 `*.test.sh`,所以 vendor 了 kit 的仓库会因自己的测试而失败。固定版本的仓库要重新固定并重新 vendor `scripts/mutants.test.sh`。
