@@ -21,7 +21,8 @@
 # cannot see a key the change added itself on the trunk, a detached HEAD or
 # with no base. Without a Lens-override trailer (scripts/commit.sh
 # --lens-because) it makes the verdict FAILED. A merge counts only when its
-# line matches none of its parents'; trailers are read as trailers.
+# line matches none of its parents'; lens names come from every
+# Evidence-security line and trailer, a Lens-override from the trailers only.
 set -uo pipefail
 # shellcheck source=./lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -98,7 +99,10 @@ while IFS= read -r c; do
   # S-commit-015: the security lens line, and a lens the parent did not list.
   # A merge is judged against every parent: listed only when its line matches
   # none of them, a lens only when none lists it (review r3, M1). The root
-  # commit has one empty parent. Trailers only, every value (review r3, L1).
+  # commit has one empty parent. Lens names come from every Evidence-security
+  # line of the message and every trailer value, unfolded: a body line still
+  # clears the security review (lib.sh security_covered), so it is checked
+  # too (review r4, M1, L1). Lens-override is read from the trailers only.
   lhit="" lmatch=0 pall="" pl1="" first=1
   cc="$(git show "$c:.ant/config" 2>/dev/null)" || cc=""
   cl="$(lens_lines "$cc")"
@@ -115,27 +119,34 @@ while IFS= read -r c; do
 }$pn"
   done
   [ "$lmatch" -eq 1 ] || lhit="security_lens_names= changed: ${pl1:-(unset)} -> ${cl:-(unset)}"
-  lts=()
+  if [ "$(wc -w <<<"$pars")" -gt 1 ]; then nolist="which no parent's .ant/config lists"
+  else nolist="which its parent's .ant/config does not list"; fi
+  lts=() seen=""
   while IFS= read -r sect; do
     sect="${sect%% (classes:*}"; IFS=',' read -r -a more <<<"$sect"; lts+=(${more[@]+"${more[@]}"})
-  done <<<"$(git log -1 --format='%(trailers:key=Evidence-security,valueonly)' "$c")"
+  done <<<"$(sed -n 's/^Evidence-security: //p' <<<"$(git log -1 --format=%B "$c")")
+$(git log -1 --format='%(trailers:key=Evidence-security,valueonly,unfold)' "$c")"
   for t in ${lts[@]+"${lts[@]}"}; do
     t="${t#"${t%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"; t="$(tr '[:upper:]' '[:lower:]' <<<"$t")"
     case "$t" in ""|security-audit|security-review) continue ;; esac
-    grep -qxF -- "$t" <<<"$pall" || lhit="${lhit:+$lhit; }Evidence-security names $t, which its parent's .ant/config does not list"
+    ! grep -qxF -- "$t" <<<"$seen" || continue
+    seen="$seen
+$t"
+    grep -qxF -- "$t" <<<"$pall" || lhit="${lhit:+$lhit; }Evidence-security names $t, $nolist"
   done
   if [ -n "$lhit" ]; then
     lensn=$((lensn + 1))
-    lov="$(grep '[^[:space:]]' <<<"$(git log -1 --format='%(trailers:key=Lens-override,valueonly)' "$c")" | paste -sd ';' -)" || lov=""
+    lov="$(grep '[^[:space:]]' <<<"$(git log -1 --format='%(trailers:key=Lens-override,valueonly,unfold)' "$c")" | paste -sd ';' -)" || lov=""
     if [ -n "$lov" ]; then note="$note  -- security lens: $(strip_unsafe <<<"$lhit") (Lens-override: $(strip_unsafe <<<"$lov"))"
     else
+      trl="add a Lens-override trailer as the message's own last paragraph, by amending (git commit --amend --trailer 'Lens-override: <why>' (git 2.32 or later)) or rebasing (git rebase -i, reword)"
       # S-commit-015: the fix this commit can take. commit.sh takes
       # --lens-because only for a commit that changes the line, and never
       # makes a merge (review r3, L2).
       if [ "$lmatch" -eq 0 ] && [ "$(wc -w <<<"$pars")" -le 1 ]; then
-        fix="make it again with scripts/commit.sh --lens-because \"<why>\", or add a Lens-override trailer by amending or rebasing"
+        fix="make it again with scripts/commit.sh --lens-because \"<why>\", or $trl"
       else
-        fix="add a Lens-override trailer by amending (git commit --amend) or rebasing (git rebase -i, reword)"
+        fix="$trl"
       fi
       note="$note  -- security lens: $(strip_unsafe <<<"$lhit") -- no Lens-override; $fix"; lensred=$((lensred + 1))
     fi
