@@ -99,6 +99,14 @@ Feature: the commit carries the change
     And   an outcome file that changed or went away since approval (its hash in the approval) refuses the commit as drift; an approval with no outcome line (tier 1, or recorded before the rule) leaves no Outcome trailer
     And   with an outcome in the approval, the EVIDENCE outcome row carries the hash of the outcome it walked ("outcome <hash>" in its log cell); a missing row or another hash refuses the commit: the walk is of this outcome
     And   the outcome is hashed as ant change approve hashes it (NUL bytes dropped, at most 4096 bytes; a larger one is refused)
+  @S-commit-015
+  Scenario: a change to the security lens a repo names is flagged at commit and at push
+    Given .ant/config's security_lens_names= decides which lens ant evidence accepts (S-evidence-014)
+    When  scripts/commit.sh (plain, --red or --change) commits a tree whose .ant/config changes a security_lens_names= line against HEAD -- added, edited or removed
+    Then  nothing is committed unless --lens-because "<why>" (one line, with a message) is given: the refusal quotes HEAD's and the new security_lens_names= lines and says the key decides which lens a tier 3-4 review is judged under
+    And   with --lens-because it commits and leaves "Lens-override: <why>" in the same trailer block as the others; --lens-because on a commit that changes no such line is refused; the line is checked again on the tree committed after the gate
+    And   ant push-scope lists every commit ahead that changes a security_lens_names= line (its parent's and its own value) and every commit whose Evidence-security names a lens other than security-audit and security-review that its parent's .ant/config (<commit>^) does not list; each is shown for a human to read before the push, and one without a Lens-override trailer makes the verdict FAILED
+    And   this flags a deliberate route as well as an accident; it does not close every route (a detached HEAD, a soft reset, an edited .ant/work/<name>/base reach ant evidence unflagged): commit and push are where the line change is seen
 ```
 
 ## Must NOT
@@ -146,3 +154,4 @@ Feature: the commit carries the change
 - 2026-12-06 · ~N-commit-002 · decision: none -- the kit now ships scripts/ant, the pin launcher, which runs the plugin by design; every other kit script still calls nothing from it
 - 2026-12-07 · +S-commit-014 · decision: none -- operator (2026-12-07, Optimal): the outcome a change promised and how it was walked travel with the commit, so ant push-scope and a later reader see what the change was for, not only what it touched
 - 2026-12-07 · ~S-commit-014 · decision: none -- review round 1 (M2): an outcome edited and approved again after evidence left as "Outcome: B" with the walk of A, and an approved outcome with no walk row left no trailer and no refusal
+- 2026-12-20 · +S-commit-015 · decision: none -- review r2 of security_lens_names= (opus security lens M1, sonnet M1): a lens key committed as WIP on the trunk, then git reset --soft, or a detached HEAD, a key committed before ant change new, or an edited base let a change be judged under a lens it added itself; operator (2026-12-20): flag it at commit and push time and say so in the docs. The loser: closing every route in ant evidence (detach, reset --soft, the base file), which the operator declined as more machinery than the risk

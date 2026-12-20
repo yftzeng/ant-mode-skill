@@ -298,6 +298,17 @@ check "plan: security_lens_names= names the repo's own lens as the lens to run" 
 # Review r1 (sonnet L4): the optional install line is noise beside a repo lens.
 check "plan: with a repo lens the plan does not offer to install security-audit" \
   '! grep -q "security-audit not installed" "$T/l5" || { cat "$T/l5"; false; }'
+check "plan: without --change it says that on a branch the change's base must list the lens too" \
+  'grep -q "on a branch ant evidence also needs the change.s base to list it (pass --change <name>)" "$T/l5" || { cat "$T/l5"; false; }'
+# Review r2 (opus L1, sonnet L1): with --change the plan reads the change's
+# base the way ant evidence does, so the two agree on a branch.
+printf 'gate=true\n' > .ant/config; git add .ant/config; git commit -q --no-verify -m "no lens" -- .ant/config
+LPB="$(git symbolic-ref --short HEAD)"; git checkout -q -b wt-lp
+mkdir -p .ant/work/lp; git rev-parse HEAD > .ant/work/lp/base
+printf 'gate=true\nsecurity_lens_names=opus-lens\n' > .ant/config; git commit -q --no-verify -m "wip: lens" -- .ant/config
+check "plan --change: on a branch a lens the change's base does not list is not the lens to run" \
+  'HOME="$H" "$ANT" review plan --tier 4 --author opus --available claude --change lp > "$T/l6" 2>&1 && ! grep -q "this repo.s lens" "$T/l6" && grep -q "security: opus-lens (security_lens_names=) takes effect once the change.s base lists it" "$T/l6" || { cat "$T/l6"; false; }'
+git checkout -q "$LPB"; git branch -q -D wt-lp; rm -rf .ant/work/lp
 check "plan: without security_lens_names= no repo lens is named" \
   '! grep -q "this repo.s lens" <<<"$(printf "gate=true\n" > .ant/config; HOME="$H" "$ANT" review plan --tier 3 --author opus --available claude 2>&1)"'
 # @S-review-setup-016

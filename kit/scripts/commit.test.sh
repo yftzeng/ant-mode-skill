@@ -319,6 +319,27 @@ sed 's/^| e2e | 2 |.*/&\n| security | 3 | review.md | checked: opus-lens (classe
 check "--change: a repo lens (security_lens_names=) leaves under its own name" \
   'scripts/commit.sh --gate true --change sec2 -q -m "feat: sec2" -- sec2 >/dev/null 2>"$T/csec2" && grep -qx "Evidence-security: opus-lens (classes: authz)" <<<"$(body)" || { cat "$T/csec2"; body; false; }'
 
+# @S-commit-015 -- a change to security_lens_names= is flagged at commit time
+# (review r2, opus M1; operator 2026-12-20: flag it, a human reads it).
+cp .ant/config "$T/cfl" 2>/dev/null || : > "$T/cfl"
+start lens1; printf 'security_lens_names=x-lens\n' >> .ant/config; approve lens1 auto; evidence lens1 PASS "none"
+check "--change: a commit that changes security_lens_names= is refused, naming the line and the flag" \
+  'c0="$(count)"; ! scripts/commit.sh --gate true --change lens1 -q -m "feat: lens1" -- .ant/config >/dev/null 2>"$T/cl1" && [ "$(count)" = "$c0" ] && grep -q "security_lens_names=x-lens" "$T/cl1" && grep -q -- "--lens-because" "$T/cl1" || { cat "$T/cl1"; false; }'
+check "--change: with --lens-because it commits, Lens-override in the one trailer block" \
+  'scripts/commit.sh --gate true --change lens1 --lens-because "the operator named the lens" -q -m "feat: lens1" -- .ant/config >/dev/null 2>"$T/cl2" && t="$(git log -1 --format="%(trailers:only)")" && grep -qx "Lens-override: the operator named the lens" <<<"$t" && grep -qx "Change: lens1" <<<"$t" || { cat "$T/cl2"; body; false; }'
+\cp -f "$T/cfl" .ant/config
+check "plain: removing security_lens_names= is refused too" \
+  'c0="$(count)"; ! scripts/commit.sh --gate true -q -m "chore: drop lens" -- .ant/config >/dev/null 2>"$T/cl3" && [ "$(count)" = "$c0" ] && grep -q "security_lens_names=x-lens" "$T/cl3" || { cat "$T/cl3"; false; }'
+check "plain: --lens-because takes one line" \
+  '! scripts/commit.sh --gate true --lens-because "$(printf "a\nb")" -q -m "chore: drop lens" -- .ant/config >/dev/null 2>"$T/cl3b" && grep -q "one line" "$T/cl3b" || { cat "$T/cl3b"; false; }'
+check "plain: with --lens-because it commits and leaves Lens-override" \
+  'scripts/commit.sh --gate true --lens-because "lens retired" -q -m "chore: drop lens" -- .ant/config >/dev/null 2>"$T/cl4" && body | grep -qx "Lens-override: lens retired" || { cat "$T/cl4"; body; false; }'
+echo lensx > lensx
+check "plain: --lens-because on a commit that changes no security_lens_names= line is refused" \
+  '! scripts/commit.sh --gate true --lens-because "x" -q -m "chore: lensx" -- lensx >/dev/null 2>"$T/cl5" && grep -q "changes no security_lens_names= line" "$T/cl5" || { cat "$T/cl5"; false; }'
+check "plain: a commit that leaves security_lens_names= alone is not asked" \
+  'scripts/commit.sh --gate true -q -m "chore: lensx" -- lensx >/dev/null 2>"$T/cl6" && ! body | grep -q "Lens-override" || { cat "$T/cl6"; false; }'
+
 # @S-evidence-024
 # Earlier runs on the same source tree leave with the commit; a line in the
 # notes, pasted below the header, does not speak for the report.

@@ -835,6 +835,31 @@ check "push-scope: every floor or tier override is named and counted" \
 check "push-scope: an auto-approved commit is named for review, with the command" \
   'grep -q "feat: a.*approved by no one" "$T/p1" && grep -q "git show .* -- specs/" "$T/p1" && ! grep -q "feat: b.*approved by no one" "$T/p1"'
 
+# @S-commit-015 -- push-scope lists a change to security_lens_names= and a
+# lens the parent did not list (review r2, opus M1; operator 2026-12-20).
+mkdir -p .ant; printf 'security_lens_names=x-lens\n' >> .ant/config; git add .ant/config; git commit -q --no-verify -m "chore: lens key"
+echo l > l; git add l; git commit -q --no-verify -m "feat: l" -m "Evidence: PASS tier 3, 1 run 0 not run
+Evidence-security: x-lens (classes: authz)"
+"$ANT" push-scope > "$T/pl1" 2>&1
+check "push-scope: a commit that changes security_lens_names= is listed with both values; without Lens-override the verdict is FAILED" \
+  'grep -q "chore: lens key.*security_lens_names= changed: (unset) -> security_lens_names=x-lens" "$T/pl1" && ! grep -q "feat: l .*lens" "$T/pl1" && last "$T/pl1" | grep -q "FAILED.*security_lens_names=" || { cat "$T/pl1"; false; }'
+git reset -q --hard HEAD~2
+mkdir -p .ant; printf 'security_lens_names=y-lens\n' >> .ant/config; echo m > m; git add .ant/config m
+git commit -q --no-verify -m "feat: m" -m "Evidence: PASS tier 3, 1 run 0 not run
+Evidence-security: y-lens, security-review (classes: authz)"
+echo z > z; git add z; git commit -q --no-verify -m "feat: z" -m "Evidence: PASS tier 3, 1 run 0 not run
+Evidence-security: z-lens (classes: authz)"
+"$ANT" push-scope > "$T/pl2" 2>&1
+check "push-scope: Evidence-security naming a lens its parent's .ant/config does not list is marked, FAILED without Lens-override" \
+  'grep -q "feat: m.*names y-lens, which its parent.s .ant/config does not list" "$T/pl2" && grep -q "feat: z.*names z-lens, which its parent.s .ant/config does not list" "$T/pl2" && ! grep -q "names security-review" "$T/pl2" && last "$T/pl2" | grep -q "FAILED" || { cat "$T/pl2"; false; }'
+git reset -q --hard HEAD~1
+git commit -q --no-verify --amend -m "feat: m" -m "Evidence: PASS tier 3, 1 run 0 not run
+Evidence-security: y-lens, security-review (classes: authz)
+Lens-override: the operator named y-lens"
+"$ANT" push-scope > "$T/pl3" 2>&1
+check "push-scope: with Lens-override the commit is still listed, with its reason, and the verdict is not FAILED" \
+  'grep -q "feat: m.*Lens-override: the operator named y-lens" "$T/pl3" && grep -q "1 commit(s) change the security lens" "$T/pl3" && ! grep -q "FAILED" "$T/pl3" || { cat "$T/pl3"; false; }'
+
 # @S-commit-007
 # A tier 3-4 commit leaves only with a security review behind it.
 git fetch -q; git reset -q --hard origin/HEAD 2>/dev/null || git reset -q --hard "$(git rev-list --max-parents=0 HEAD | tail -1)"
