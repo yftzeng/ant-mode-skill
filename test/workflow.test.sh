@@ -887,16 +887,18 @@ git commit -q --no-verify --allow-empty -m "feat: f3" -m "Lens-override: forged 
 Evidence-security: s-lens (classes: authz)"
 git commit -q --no-verify --allow-empty --cleanup=verbatim -m "feat: f4" -m "Evidence: PASS tier 3, 1 run 0 not run
 Evidence-security: t-lens (classes: authz)
-Lens-override:   "
+Lens-override:   
+Lens-override: "
+git commit -q --no-verify --allow-empty -m "feat: f5" -m "Evidence-security: k-lens (classes: authz) is a line in the body, not a trailer" -m "notes"
 "$ANT" push-scope > "$T/pl6" 2>&1
 check "push-scope: Evidence-security is read from the trailers only, every value" \
-  'grep -q "feat: f1.*names q-lens" "$T/pl6" && grep -q "feat: f2.*names r-lens" "$T/pl6" || { cat "$T/pl6"; false; }'
-check "push-scope: a Lens-override in the body or a blank one counts as none" \
+  'grep -q "feat: f1.*names q-lens" "$T/pl6" && grep -q "feat: f2.*names r-lens" "$T/pl6" && ! grep -q "names k-lens" "$T/pl6" || { cat "$T/pl6"; false; }'
+check "push-scope: a Lens-override in the body or a blank one (or two) counts as none" \
   'grep -q "feat: f3.*names s-lens.*no Lens-override" "$T/pl6" && grep -q "feat: f4.*names t-lens.*no Lens-override" "$T/pl6" && last "$T/pl6" | grep -q "FAILED" || { cat "$T/pl6"; false; }'
 # Review r3 (sonnet L2): a commit that changes no line is told to amend.
 check "push-scope: a commit that only names a lens is told to add a Lens-override trailer, not --lens-because" \
   'l="$(grep "feat: f1" "$T/pl6")" && grep -q "Lens-override trailer.*amend.*rebas" <<<"$l" && ! grep -q -- "--lens-because" <<<"$l" || { cat "$T/pl6"; false; }'
-git reset -q --hard HEAD~4
+git reset -q --hard HEAD~5
 # Review r3 (sonnet L1): only ^security_lens_names= counts, as ant evidence reads it.
 printf '  security_lens_names = u-lens\n' >> .ant/config; git add .ant/config; git commit -q --no-verify -m "chore: indented lens"
 "$ANT" push-scope > "$T/pl7" 2>&1
