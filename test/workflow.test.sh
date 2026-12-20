@@ -908,6 +908,8 @@ Evidence-security: security-review,
 # reversed).
 check "push-scope: Evidence-security is read from every body line and every trailer value" \
   'grep -q "feat: f1.*names q-lens" "$T/pl6" && grep -q "feat: f2.*names r-lens" "$T/pl6" && grep -q "feat: f5.*names k-lens.*no Lens-override" "$T/pl6" || { cat "$T/pl6"; false; }'
+check "push-scope: a lens in a trailer, which is also a body line, is named once" \
+  '[ "$(grep "feat: f1" "$T/pl6" | grep -o "names q-lens" | wc -l)" -eq 1 ] || { cat "$T/pl6"; false; }'
 check "push-scope: a folded Evidence-security trailer is read unfolded" \
   '! grep -q "feat: f7.*security lens" "$T/pl6" && grep -q "feat: f8.*names p-lens" "$T/pl6" && ! grep -q "names secrets\|names tenant" "$T/pl6" || { cat "$T/pl6"; false; }'
 check "push-scope: a Lens-override in the body or a blank one (or two) counts as none" \
