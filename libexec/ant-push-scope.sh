@@ -139,7 +139,9 @@ $t"
     lov="$(grep '[^[:space:]]' <<<"$(git log -1 --format='%(trailers:key=Lens-override,valueonly,unfold)' "$c")" | paste -sd ';' -)" || lov=""
     if [ -n "$lov" ]; then note="$note  -- security lens: $(strip_unsafe <<<"$lhit") (Lens-override: $(strip_unsafe <<<"$lov"))"
     else
-      trl="add a Lens-override trailer as the message's own last paragraph, by amending (git commit --amend --trailer 'Lens-override: <why>' (git 2.32 or later)) or rebasing (git rebase -i, reword)"
+      # --rebase-merges: a plain rebase -i flattens a merge; the new commit is
+      # past the last green gate, so the gate runs again (review r5, L2).
+      trl="add a Lens-override trailer as the message's own last paragraph, by amending (git commit --amend --trailer 'Lens-override: <why>' (git 2.32 or later)) or rebasing (git rebase -i --rebase-merges, reword), then re-run the gate"
       # S-commit-015: the fix this commit can take. commit.sh takes
       # --lens-because only for a commit that changes the line, and never
       # makes a merge (review r3, L2).
