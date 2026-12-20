@@ -20,7 +20,8 @@
 # .ant/config does not list, is shown for a human to read: ant evidence
 # cannot see a key the change added itself on the trunk, a detached HEAD or
 # with no base. Without a Lens-override trailer (scripts/commit.sh
-# --lens-because) it makes the verdict FAILED.
+# --lens-because) it makes the verdict FAILED. A merge counts only when its
+# line matches none of its parents'; trailers are read as trailers.
 set -uo pipefail
 # shellcheck source=./lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -51,7 +52,7 @@ if [ -n "$gate" ] && ! git cat-file -e "$gate^{commit}" 2>/dev/null; then gate="
 fdirs="$(features_dirs | tr '\n' ' ' | sed 's/ $//')"
 total=0 flagged=0 unreviewed=0 overridden=0 nosec=0 walkdebt=0 lensn=0 lensred=0
 lens_lines() {  # <config text> -- its security_lens_names= lines, as one line
-  grep -E '^[[:space:]]*security_lens_names[[:space:]]*=' <<<"$1" | paste -sd ' ' - || true
+  grep -E '^security_lens_names=' <<<"$1" | paste -sd ' ' - || true
 }
 while IFS= read -r c; do
   [ -n "$c" ] || continue
@@ -95,26 +96,49 @@ while IFS= read -r c; do
   brs="$(sed -n 's/^Evidence-budget-raise: //p' <<<"$(git log -1 --format=%B "$c")" | head -1)"
   [ -z "$brs" ] || note="$note  -- review budget raise: $(strip_unsafe <<<"$brs")"
   # S-commit-015: the security lens line, and a lens the parent did not list.
-  body="$(git log -1 --format=%B "$c")" lhit=""
-  pc="" pnames=""
-  # Here-strings, not pipes into head or grep -q (S-sigpipe-scan).
-  ! git rev-parse -q --verify "$c^" >/dev/null || pc="$(git show "$c^:.ant/config" 2>/dev/null)" || pc=""
+  # A merge is judged against every parent: listed only when its line matches
+  # none of them, a lens only when none lists it (review r3, M1). The root
+  # commit has one empty parent. Trailers only, every value (review r3, L1).
+  lhit="" lmatch=0 pall="" pl1="" first=1
   cc="$(git show "$c:.ant/config" 2>/dev/null)" || cc=""
-  pl="$(lens_lines "$pc")" cl="$(lens_lines "$cc")"
-  pnames="$(lens_names_parse "$(sed -n '/^security_lens_names=/{s///p;q;}' <<<"$pc")")" || pnames=""
-  [ "$pl" = "$cl" ] || lhit="security_lens_names= changed: ${pl:-(unset)} -> ${cl:-(unset)}"
-  sect="$(sed -n '/^Evidence-security: /{s///p;q;}' <<<"$body")"; sect="${sect%% (classes:*}"
-  lts=(); IFS=',' read -r -a lts <<<"$sect"
+  cl="$(lens_lines "$cc")"
+  pars="$(git rev-list --parents -n1 "$c")"; pars="${pars#* }"; [ "$pars" != "$c" ] || pars=""
+  for p in ${pars:-ROOT}; do
+    pc=""
+    [ "$p" = ROOT ] || pc="$(git show "$p:.ant/config" 2>/dev/null)" || pc=""
+    pl="$(lens_lines "$pc")"
+    [ "$first" -eq 0 ] || pl1="$pl"; first=0
+    [ "$pl" != "$cl" ] || lmatch=1
+    # Here-strings, not pipes into head or grep -q (S-sigpipe-scan).
+    pn="$(lens_names_parse "$(sed -n '/^security_lens_names=/{s///p;q;}' <<<"$pc")")" || pn=""
+    pall="${pall:+$pall
+}$pn"
+  done
+  [ "$lmatch" -eq 1 ] || lhit="security_lens_names= changed: ${pl1:-(unset)} -> ${cl:-(unset)}"
+  lts=()
+  while IFS= read -r sect; do
+    sect="${sect%% (classes:*}"; IFS=',' read -r -a more <<<"$sect"; lts+=(${more[@]+"${more[@]}"})
+  done <<<"$(git log -1 --format='%(trailers:key=Evidence-security,valueonly)' "$c")"
   for t in ${lts[@]+"${lts[@]}"}; do
     t="${t#"${t%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"; t="$(tr '[:upper:]' '[:lower:]' <<<"$t")"
     case "$t" in ""|security-audit|security-review) continue ;; esac
-    grep -qxF -- "$t" <<<"$pnames" || lhit="${lhit:+$lhit; }Evidence-security names $t, which its parent's .ant/config does not list"
+    grep -qxF -- "$t" <<<"$pall" || lhit="${lhit:+$lhit; }Evidence-security names $t, which its parent's .ant/config does not list"
   done
   if [ -n "$lhit" ]; then
     lensn=$((lensn + 1))
-    lov="$(sed -n '/^Lens-override: /{s///p;q;}' <<<"$body")"
+    lov="$(grep '[^[:space:]]' <<<"$(git log -1 --format='%(trailers:key=Lens-override,valueonly)' "$c")" | paste -sd ';' -)" || lov=""
     if [ -n "$lov" ]; then note="$note  -- security lens: $(strip_unsafe <<<"$lhit") (Lens-override: $(strip_unsafe <<<"$lov"))"
-    else note="$note  -- security lens: $(strip_unsafe <<<"$lhit") -- no Lens-override"; lensred=$((lensred + 1)); fi
+    else
+      # S-commit-015: the fix this commit can take. commit.sh takes
+      # --lens-because only for a commit that changes the line, and never
+      # makes a merge (review r3, L2).
+      if [ "$lmatch" -eq 0 ] && [ "$(wc -w <<<"$pars")" -le 1 ]; then
+        fix="make it again with scripts/commit.sh --lens-because \"<why>\", or add a Lens-override trailer by amending or rebasing"
+      else
+        fix="add a Lens-override trailer by amending (git commit --amend) or rebasing (git rebase -i, reword)"
+      fi
+      note="$note  -- security lens: $(strip_unsafe <<<"$lhit") -- no Lens-override; $fix"; lensred=$((lensred + 1))
+    fi
   fi
   if [ "$cov_rc" -eq 1 ]; then
     if hotfix_open "$c"; then
@@ -150,7 +174,7 @@ if [ "$nosec" -gt 0 ] || [ "$lensred" -gt 0 ]; then
   if [ "$flagged" -eq 0 ]; then g="all $total cleared by the last green gate"; else g="$flagged of $total not cleared by the last green gate"; fi
   why=""
   [ "$nosec" -eq 0 ] || why="$nosec commit(s) of tier 3-4 work carry no security review -- review them with a lens and record it in .ant/security-reviewed.tsv"
-  [ "$lensred" -eq 0 ] || why="${why:+$why; }$lensred commit(s) change security_lens_names= or name a lens their parent's .ant/config does not list, with no Lens-override -- a human reads each, then the commit is made again with scripts/commit.sh --lens-because \"<why>\""
+  [ "$lensred" -eq 0 ] || why="${why:+$why; }$lensred commit(s) change security_lens_names= or name a lens their parent's .ant/config does not list, with no Lens-override -- a human reads each, then clears it as its line says (a Lens-override trailer)"
   echo "ant push-scope: FAILED ($why; $g)"
   exit 1
 fi

@@ -865,7 +865,7 @@ sed -i 's/^security_lens_names=.*/security_lens_names=y-lens,w-lens/' .ant/confi
 git commit -q --no-verify -m "chore: w lens" -m "Lens-override: the operator named w-lens"
 git checkout -q -
 echo n > n; git add n; git commit -q --no-verify -m "feat: n"
-git merge -q --no-ff --no-edit lside >/dev/null 2>&1
+git merge -q --no-ff -m "Merge branch 'lside'" -m "Evidence-security: w-lens (classes: authz)" lside >/dev/null 2>&1
 "$ANT" push-scope > "$T/pl4" 2>&1
 check "push-scope: a merge that brings in a lens change with its own Lens-override is not FAILED" \
   'grep -q "chore: w lens.*Lens-override: the operator named w-lens" "$T/pl4" && ! grep -q "Merge branch.*security lens" "$T/pl4" && ! grep -q "FAILED" "$T/pl4" || { cat "$T/pl4"; false; }'

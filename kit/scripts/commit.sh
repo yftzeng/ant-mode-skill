@@ -274,7 +274,7 @@ fi
 # shows a human before the push (operator 2026-12-20). Checked again on the
 # tree committed after the gate.
 lens_lines(){  # <rev or tree> -- its .ant/config's security_lens_names= lines
-  git show "$1:.ant/config" 2>/dev/null | grep -E '^[[:space:]]*security_lens_names[[:space:]]*=' || true
+  git show "$1:.ant/config" 2>/dev/null | grep -E '^security_lens_names=' || true
 }
 lens_line=""
 lens_check(){  # <tree> -- sets lens_line, or exits refused
