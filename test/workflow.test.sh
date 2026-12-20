@@ -869,6 +869,11 @@ git merge -q --no-ff -m "Merge branch 'lside'" -m "Evidence-security: w-lens (cl
 "$ANT" push-scope > "$T/pl4" 2>&1
 check "push-scope: a merge that brings in a lens change with its own Lens-override is not FAILED" \
   'grep -q "chore: w lens.*Lens-override: the operator named w-lens" "$T/pl4" && ! grep -q "Merge branch.*security lens" "$T/pl4" && ! grep -q "FAILED" "$T/pl4" || { cat "$T/pl4"; false; }'
+# Review r4 (sonnet LOW 1): a merge's lens line names no parent, not "its parent".
+git commit -q --no-verify --amend -m "Merge branch 'lside'" -m "Evidence-security: u-lens (classes: authz)"
+"$ANT" push-scope > "$T/pl4b" 2>&1
+check "push-scope: a merge naming a lens no parent lists says no parent's .ant/config lists it" \
+  'l="$(grep "Merge branch .lside" "$T/pl4b")" && grep -q "names u-lens, which no parent.s .ant/config lists" <<<"$l" && ! grep -q "its parent" <<<"$l" || { cat "$T/pl4b"; false; }'
 git reset -q --hard HEAD~1
 git merge -q --no-ff --no-commit lside >/dev/null 2>&1
 sed -i 's/^security_lens_names=.*/security_lens_names=y-lens,v-lens/' .ant/config; git add .ant/config
@@ -890,15 +895,37 @@ Evidence-security: t-lens (classes: authz)
 Lens-override:   
 Lens-override: "
 git commit -q --no-verify --allow-empty -m "feat: f5" -m "Evidence-security: k-lens (classes: authz) is a line in the body, not a trailer" -m "notes"
+# Review r4 (opus L1): a folded trailer is one value, not one lens per line.
+git commit -q --no-verify --allow-empty -m "feat: f7" -m "Evidence: PASS tier 3, 1 run 0 not run
+Evidence-security: security-review (classes: authz on changed endpoints,
+  secrets, tenant scope)"
+git commit -q --no-verify --allow-empty -m "feat: f8" -m "Evidence: PASS tier 3, 1 run 0 not run
+Evidence-security: security-review,
+  p-lens (classes: authz)"
 "$ANT" push-scope > "$T/pl6" 2>&1
-check "push-scope: Evidence-security is read from the trailers only, every value" \
-  'grep -q "feat: f1.*names q-lens" "$T/pl6" && grep -q "feat: f2.*names r-lens" "$T/pl6" && ! grep -q "names k-lens" "$T/pl6" || { cat "$T/pl6"; false; }'
+# Review r4 (opus M1): a body line still clears the security review, so its
+# lens is checked too (this check said "! names k-lens" before, deliberately
+# reversed).
+check "push-scope: Evidence-security is read from every body line and every trailer value" \
+  'grep -q "feat: f1.*names q-lens" "$T/pl6" && grep -q "feat: f2.*names r-lens" "$T/pl6" && grep -q "feat: f5.*names k-lens.*no Lens-override" "$T/pl6" || { cat "$T/pl6"; false; }'
+check "push-scope: a folded Evidence-security trailer is read unfolded" \
+  '! grep -q "feat: f7.*security lens" "$T/pl6" && grep -q "feat: f8.*names p-lens" "$T/pl6" && ! grep -q "names secrets\|names tenant" "$T/pl6" || { cat "$T/pl6"; false; }'
 check "push-scope: a Lens-override in the body or a blank one (or two) counts as none" \
   'grep -q "feat: f3.*names s-lens.*no Lens-override" "$T/pl6" && grep -q "feat: f4.*names t-lens.*no Lens-override" "$T/pl6" && last "$T/pl6" | grep -q "FAILED" || { cat "$T/pl6"; false; }'
 # Review r3 (sonnet L2): a commit that changes no line is told to amend.
 check "push-scope: a commit that only names a lens is told to add a Lens-override trailer, not --lens-because" \
   'l="$(grep "feat: f1" "$T/pl6")" && grep -q "Lens-override trailer.*amend.*rebas" <<<"$l" && ! grep -q -- "--lens-because" <<<"$l" || { cat "$T/pl6"; false; }'
-git reset -q --hard HEAD~5
+# Review r4 (sonnet LOW 2): the remedy says where the trailer goes, and how.
+check "push-scope: the remedy says the Lens-override is the message's own last paragraph, with git commit --amend --trailer" \
+  'l="$(grep "feat: f1" "$T/pl6")" && grep -qF "own last paragraph" <<<"$l" && grep -qF "git commit --amend --trailer '"'"'Lens-override: <why>'"'"' (git 2.32 or later)" <<<"$l" || { cat "$T/pl6"; false; }'
+git reset -q --hard HEAD~7
+# Review r4 (opus M1): the ledger route -- a body Evidence-security paragraph
+# with commit.sh's own Floor-override paragraph last -- is checked and FAILED.
+git commit -q --no-verify --allow-empty -m "chore(ant): record the security review of abc" -m "Evidence-security: zz-lens (classes: authz) by the parent session: no finding" -m "Floor-override: 4 (.ant/security-reviewed.tsv): ledger row only"
+"$ANT" push-scope > "$T/pl6b" 2>&1
+check "push-scope: a ledger commit whose body Evidence-security names an unlisted lens is FAILED" \
+  'grep -q "chore(ant): record the security review of abc.*names zz-lens, which its parent.s .ant/config does not list -- no Lens-override" "$T/pl6b" && last "$T/pl6b" | grep -q "FAILED" || { cat "$T/pl6b"; false; }'
+git reset -q --hard HEAD~1
 # Review r3 (sonnet L1): only ^security_lens_names= counts, as ant evidence reads it.
 printf '  security_lens_names = u-lens\n' >> .ant/config; git add .ant/config; git commit -q --no-verify -m "chore: indented lens"
 "$ANT" push-scope > "$T/pl7" 2>&1
