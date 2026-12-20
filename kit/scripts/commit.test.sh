@@ -333,12 +333,12 @@ check "plain: removing security_lens_names= is refused too" \
 check "plain: --lens-because takes one line" \
   '! scripts/commit.sh --gate true --lens-because "$(printf "a\nb")" -q -m "chore: drop lens" -- .ant/config >/dev/null 2>"$T/cl3b" && grep -q "one line" "$T/cl3b" || { cat "$T/cl3b"; false; }'
 check "plain: with --lens-because it commits and leaves Lens-override" \
-  'scripts/commit.sh --gate true --lens-because "lens retired" -q -m "chore: drop lens" -- .ant/config >/dev/null 2>"$T/cl4" && body | grep -qx "Lens-override: lens retired" || { cat "$T/cl4"; body; false; }'
+  'scripts/commit.sh --gate true --lens-because "lens retired" -q -m "chore: drop lens" -- .ant/config >/dev/null 2>"$T/cl4" && grep -qx "Lens-override: lens retired" <<<"$(body)" || { cat "$T/cl4"; body; false; }'
 echo lensx > lensx
 check "plain: --lens-because on a commit that changes no security_lens_names= line is refused" \
   '! scripts/commit.sh --gate true --lens-because "x" -q -m "chore: lensx" -- lensx >/dev/null 2>"$T/cl5" && grep -q "changes no security_lens_names= line" "$T/cl5" || { cat "$T/cl5"; false; }'
 check "plain: a commit that leaves security_lens_names= alone is not asked" \
-  'scripts/commit.sh --gate true -q -m "chore: lensx" -- lensx >/dev/null 2>"$T/cl6" && ! body | grep -q "Lens-override" || { cat "$T/cl6"; false; }'
+  'scripts/commit.sh --gate true -q -m "chore: lensx" -- lensx >/dev/null 2>"$T/cl6" && ! grep -q "Lens-override" <<<"$(body)" || { cat "$T/cl6"; false; }'
 
 # @S-evidence-024
 # Earlier runs on the same source tree leave with the commit; a line in the

@@ -14,6 +14,13 @@
 # Evidence-tier-override trailer, nor UI walk debt (Evidence-walk-debt), each
 # named and counted the same way, nor a review budget override or stop
 # (Evidence-budget-override, Evidence-budget-stop, Evidence-budget-raise), each named.
+#
+# S-commit-015: a commit that changes the security_lens_names= line of
+# .ant/config, or whose Evidence-security names a lens its parent's
+# .ant/config does not list, is shown for a human to read: ant evidence
+# cannot see a key the change added itself on the trunk, a detached HEAD or
+# with no base. Without a Lens-override trailer (scripts/commit.sh
+# --lens-because) it makes the verdict FAILED.
 set -uo pipefail
 # shellcheck source=./lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -42,7 +49,10 @@ if [ -n "$gate" ] && ! git cat-file -e "$gate^{commit}" 2>/dev/null; then gate="
 [ -n "$gate" ] || echo "  (no record of a green gate in ${lg#"$ROOT"/} -- every commit is unchecked)"
 
 fdirs="$(features_dirs | tr '\n' ' ' | sed 's/ $//')"
-total=0 flagged=0 unreviewed=0 overridden=0 nosec=0 walkdebt=0
+total=0 flagged=0 unreviewed=0 overridden=0 nosec=0 walkdebt=0 lensn=0 lensred=0
+lens_lines() {  # <config text> -- its security_lens_names= lines, as one line
+  grep -E '^[[:space:]]*security_lens_names[[:space:]]*=' <<<"$1" | paste -sd ' ' - || true
+}
 while IFS= read -r c; do
   [ -n "$c" ] || continue
   total=$((total + 1))
@@ -84,6 +94,28 @@ while IFS= read -r c; do
   [ -z "$bst" ] || note="$note  -- review budget stop: $(strip_unsafe <<<"$bst")"
   brs="$(sed -n 's/^Evidence-budget-raise: //p' <<<"$(git log -1 --format=%B "$c")" | head -1)"
   [ -z "$brs" ] || note="$note  -- review budget raise: $(strip_unsafe <<<"$brs")"
+  # S-commit-015: the security lens line, and a lens the parent did not list.
+  body="$(git log -1 --format=%B "$c")" lhit=""
+  pc="" pnames=""
+  # Here-strings, not pipes into head or grep -q (S-sigpipe-scan).
+  ! git rev-parse -q --verify "$c^" >/dev/null || pc="$(git show "$c^:.ant/config" 2>/dev/null)" || pc=""
+  cc="$(git show "$c:.ant/config" 2>/dev/null)" || cc=""
+  pl="$(lens_lines "$pc")" cl="$(lens_lines "$cc")"
+  pnames="$(lens_names_parse "$(sed -n '/^security_lens_names=/{s///p;q;}' <<<"$pc")")" || pnames=""
+  [ "$pl" = "$cl" ] || lhit="security_lens_names= changed: ${pl:-(unset)} -> ${cl:-(unset)}"
+  sect="$(sed -n '/^Evidence-security: /{s///p;q;}' <<<"$body")"; sect="${sect%% (classes:*}"
+  lts=(); IFS=',' read -r -a lts <<<"$sect"
+  for t in ${lts[@]+"${lts[@]}"}; do
+    t="${t#"${t%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"; t="$(tr '[:upper:]' '[:lower:]' <<<"$t")"
+    case "$t" in ""|security-audit|security-review) continue ;; esac
+    grep -qxF -- "$t" <<<"$pnames" || lhit="${lhit:+$lhit; }Evidence-security names $t, which its parent's .ant/config does not list"
+  done
+  if [ -n "$lhit" ]; then
+    lensn=$((lensn + 1))
+    lov="$(sed -n '/^Lens-override: /{s///p;q;}' <<<"$body")"
+    if [ -n "$lov" ]; then note="$note  -- security lens: $(strip_unsafe <<<"$lhit") (Lens-override: $(strip_unsafe <<<"$lov"))"
+    else note="$note  -- security lens: $(strip_unsafe <<<"$lhit") -- no Lens-override"; lensred=$((lensred + 1)); fi
+  fi
   if [ "$cov_rc" -eq 1 ]; then
     if hotfix_open "$c"; then
       note="$note  -- hotfix: security review owed at ant hotfix clear ($why)"
@@ -113,9 +145,13 @@ fi
 [ "$unreviewed" -eq 0 ] || echo "  $unreviewed commit(s) carry a spec approved by no one -- read their spec diffs before pushing"
 [ "$overridden" -eq 0 ] || echo "  $overridden commit(s) carry a floor or tier override -- read each reason before pushing"
 [ "$walkdebt" -eq 0 ] || echo "  $walkdebt commit(s) carry UI walk debt (NOT VERIFIED / INCONCLUSIVE journeys) -- listed debt: walk them, or say so where you deploy"
-if [ "$nosec" -gt 0 ]; then
+[ "$lensn" -eq 0 ] || echo "  $lensn commit(s) change the security lens (security_lens_names=, or a lens the parent did not list) -- read each before pushing"
+if [ "$nosec" -gt 0 ] || [ "$lensred" -gt 0 ]; then
   if [ "$flagged" -eq 0 ]; then g="all $total cleared by the last green gate"; else g="$flagged of $total not cleared by the last green gate"; fi
-  echo "ant push-scope: FAILED ($nosec commit(s) of tier 3-4 work carry no security review -- review them with a lens and record it in .ant/security-reviewed.tsv; $g)"
+  why=""
+  [ "$nosec" -eq 0 ] || why="$nosec commit(s) of tier 3-4 work carry no security review -- review them with a lens and record it in .ant/security-reviewed.tsv"
+  [ "$lensred" -eq 0 ] || why="${why:+$why; }$lensred commit(s) change security_lens_names= or name a lens their parent's .ant/config does not list, with no Lens-override -- a human reads each, then the commit is made again with scripts/commit.sh --lens-because \"<why>\""
+  echo "ant push-scope: FAILED ($why; $g)"
   exit 1
 fi
 if [ "$flagged" -eq 0 ]; then

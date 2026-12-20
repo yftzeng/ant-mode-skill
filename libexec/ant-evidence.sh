@@ -444,7 +444,7 @@ security_lens() {
   local -a parts=()
   sec_used="" sec_classes="" sec_unav="" sec_bad=""
   wlens="$(security_lens_names_working)" && lens="$(security_lens_names)" || {
-    sec_bad=".ant/config: security_lens_names= is not a comma list of lens names -- ASCII letters, digits, \".\", \"_\", \"-\"; no look-alike of security-audit or security-review, no word for none, none starting \"unavailable\""; return 1; }
+    sec_bad=".ant/config: security_lens_names= is not a comma list of lens names -- ASCII letters, digits, \".\", \"_\", \"-\"; none starting like security-audit or security-review once \".\", \"_\", \"-\" are dropped (security-auditor too), no word for none, none starting \"unavailable\""; return 1; }
   known="security-audit, security-review"
   for t in $lens; do known="$known, $t"; done
   while IFS= read -r raw; do

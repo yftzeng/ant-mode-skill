@@ -10,6 +10,9 @@
 #                                                approval and EVIDENCE as trailers
 #   scripts/commit.sh --gate <cmd> ...               <cmd> is the gate this once,
 #                                                in place of gate= (shown in the command)
+#   scripts/commit.sh --lens-because "<why>" ...     a commit that changes the
+#                                                security_lens_names= line of .ant/config
+#                                                (S-commit-015): leaves Lens-override
 #
 # `-F -` reads the message from stdin, as with git.
 #
@@ -168,6 +171,7 @@ LOGS="${LOGS:-.ant/work/logs}"; [[ "$LOGS" == /* ]] || LOGS="$ROOT/$LOGS"
 
 red=0
 change="" covered="" etree="" gate_arg="" floor_because="" fb_set=0 change_fl=""
+lens_because="" lb_set=0
 args=()
 paths=()
 tmp=""
@@ -178,6 +182,7 @@ while (( $# )); do
     --gate) gate_arg="${2:?--gate needs a command}"; shift 2 ;;
     --change) change="${2:?--change needs a change name}"; shift 2 ;;
     --floor-because) floor_because="${2?--floor-because needs a reason}"; fb_set=1; shift 2 ;;
+    --lens-because) lens_because="${2?--lens-because needs a reason}"; lb_set=1; shift 2 ;;
     -F)
       if [[ "${2:-}" == "-" ]]; then
         tmp="$(mktemp)"; cat > "$tmp"; args+=(-F "$tmp")
@@ -260,6 +265,38 @@ if [[ -n "$others" ]]; then
   echo "commit.sh: staged but not named, left staged and out of this commit:" >&2
   sed 's/^/  /' <<<"$others" >&2
 fi
+
+# S-commit-015: security_lens_names= decides which lens ant evidence accepts
+# for a tier 3-4 review, and ant evidence cannot tell a key the change added
+# itself on the trunk, a detached HEAD or with no base (review r2, opus M1).
+# So a commit that changes the line, against HEAD, is refused unless
+# --lens-because says why; it leaves Lens-override, which ant push-scope
+# shows a human before the push (operator 2026-12-20). Checked again on the
+# tree committed after the gate.
+lens_lines(){  # <rev or tree> -- its .ant/config's security_lens_names= lines
+  git show "$1:.ant/config" 2>/dev/null | grep -E '^[[:space:]]*security_lens_names[[:space:]]*=' || true
+}
+lens_line=""
+lens_check(){  # <tree> -- sets lens_line, or exits refused
+  local h t
+  if (( lb_set )); then
+    case "$lens_because" in *$'\n'*|*$'\r'*) echo "commit.sh: --lens-because takes one line" >&2; exit 1 ;; esac
+    [[ -n "${lens_because//[[:space:]]/}" ]] || { echo "commit.sh: --lens-because needs a reason" >&2; exit 1; }
+  fi
+  h="$(lens_lines HEAD)"; t="$(lens_lines "$1")"
+  if [[ "$h" == "$t" ]]; then
+    (( ! lb_set )) || { echo "commit.sh: --lens-because: this commit changes no security_lens_names= line in .ant/config, so there is nothing to acknowledge" >&2; exit 1; }
+    lens_line=""; return 0
+  fi
+  if (( ! lb_set )); then
+    printf 'commit.sh: this commit changes the security lens line of .ant/config: %s -> %s -- security_lens_names= decides which lens a tier 3-4 review is judged under, so a human reads it first; commit with --lens-because "<why>" (it leaves Lens-override, which ant push-scope shows)\n' \
+      "${h:-(unset)}" "${t:-(unset)}" | LC_ALL=C tr -d '\000-\011\013-\037\177' >&2
+    exit 1
+  fi
+  lens_line="Lens-override: $lens_because"
+}
+lens_check "$tree"
+lens_pend="$lens_line"
 
 ch_fail(){ echo "commit.sh --change: $*" >&2; exit 1; }
 # The message: every -m paragraph and -F file, then the trailers in their own
@@ -647,6 +684,9 @@ $envpass"
 $override"
     else echo "commit.sh: the EVIDENCE's tier override names a file this commit does not carry -- the trailer stays out" >&2; fi
   fi
+  [[ -z "$lens_pend" ]] || trailers="$trailers
+$lens_pend"
+  lens_pend=""
   for d in $dec_ids; do trailers="$trailers
 Decision: $d"; done
   while IFS= read -r n; do [[ -z "$n" ]] || trailers="$trailers
@@ -738,13 +778,18 @@ if [[ -z "$change" ]] && (( floors_on )); then
   # parser does not read as trailers.
   rt="$floor_line"; [[ -z "$red_change" ]] || { rt="${rt:+$rt
 }Change: $red_change"; red_change=""; }
+  [[ -z "$lens_pend" ]] || { rt="${rt:+$rt
+}$lens_pend"; lens_pend=""; }
   [[ -z "$rt" ]] || add_trailers "$rt"
 elif (( fb_set )) && [[ -n "$change" ]]; then
   echo "commit.sh: --floor-because is for a commit without --change; with --change, ant evidence --because records the override" >&2; exit 1
 elif (( fb_set )); then
   echo "commit.sh: --floor-because: no tier floor is set in .ant/config (working or HEAD's), so there is nothing to override" >&2; exit 1
 fi
-[[ -z "$red_change" ]] || add_trailers "Change: $red_change"
+rt=""; [[ -z "$red_change" ]] || rt="Change: $red_change"
+[[ -z "$lens_pend" ]] || rt="${rt:+$rt
+}$lens_pend"
+[[ -z "$rt" ]] || add_trailers "$rt"
 
 # The secret scan reads this commit's own diff: HEAD to the tree it will have,
 # the named paths and nothing merely staged. A secret is in history for good
@@ -846,6 +891,8 @@ if [[ -z "$change" ]] && (( floors_on )); then
   had="$floor_line"; plain_floor
   [[ "$had" == "$floor_line" ]] || { echo "commit.sh: the commit's floor changed while the gate ran ($had -> $floor_line) -- run it again" >&2; exit 1; }
 fi
+had="$lens_line"; lens_check "$tree"
+[[ "$had" == "$lens_line" ]] || { echo "commit.sh: the commit's security_lens_names= line changed while the gate ran -- run it again" >&2; exit 1; }
 if [[ -n "$covered" && "$tree" != "$etree" ]]; then
   echo "commit.sh: HEAD moved since the EVIDENCE's tree -- nothing committed; run it again and the gate will run" >&2
   exit 1

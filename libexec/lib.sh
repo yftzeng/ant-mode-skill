@@ -211,9 +211,9 @@ security_skill_path() {
 # S-evidence-014 / S-review-setup-013: the repo's own security lens names in
 # one security_lens_names= value, lower-cased, one per line; nothing when
 # empty. Returns 1 on a value that is not a comma list of ASCII names, or that
-# names a look-alike of security-audit or security-review once "._-" are
-# dropped (a repo lens stands in for both, so naming one would let it pass a
-# tier alone), a word that means none, or a name starting "unavailable" (the
+# starts like security-audit or security-review once "._-" are dropped (a
+# prefix, so security-auditor too; review r2, sonnet L2) -- a repo lens
+# stands in for both, so naming one would let it pass a tier alone -- a word that means none, or a name starting "unavailable" (the
 # unavailable line would read it). Matched in the C locale (review r1, opus L1).
 lens_names_parse() {  # <value>
   local v n w out="" LC_ALL=C
@@ -240,8 +240,10 @@ lens_names_parse() {  # <value>
 security_lens_names_working() { lens_names_parse "$(conf security_lens_names)"; }
 # The names that count: listed by the working .ant/config and HEAD's, and on a
 # branch (FLOOR_BASE_REV) the base's too -- the key loosens the gate, so, as
-# the tier floor's keys, a change cannot add the lens it is judged under
-# (review r1, opus M1). Returns 1 as security_lens_names_working.
+# the tier floor's keys, a change on a branch with a recorded base cannot add
+# the lens it is judged under (review r1, opus M1). Elsewhere this guards
+# against accident only; scripts/commit.sh and ant push-scope flag the line
+# change (S-commit-015, review r2). Returns 1 as security_lens_names_working.
 security_lens_names() {
   local w h b="" n out=""
   w="$(security_lens_names_working)" || return 1

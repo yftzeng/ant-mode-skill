@@ -359,15 +359,32 @@ if [ "$TIER" -ge 3 ]; then
   # S-review-setup-013: a lens the repo names (security_lens_names=) is the one
   # to run, in place of both tools, and review.md records it by that name; a
   # name only the working .ant/config lists counts once committed.
-  wlens="" lens=""
+  # With --change, the change's base the way ant evidence derives it
+  # (FLOOR_BASE_REV on a branch), so the plan and the gate agree (review r2,
+  # opus L1, sonnet L1).
+  wlens="" lens="" hlens=""
+  if [ -n "$CHANGE" ] && [ -d "$ROOT/.ant/work/$CHANGE" ]; then
+    pb="" ps=trunk
+    IFS=$'\t' read -r pb ps _ <<<"$(change_base "$ROOT/.ant/work/$CHANGE")" || :
+    # shellcheck disable=SC2034  # read by security_lens_names (lib.sh)
+    if [ "$ps" = branch ] && [ -n "$pb" ]; then FLOOR_BASE_REV="$pb"; fi
+  fi
   if ! wlens="$(security_lens_names_working)"; then
     echo "  security: .ant/config security_lens_names= is not a comma list of lens names -- ant evidence will refuse it"; wlens=""
-  else lens="$(security_lens_names)" || lens=""; fi
+  else
+    lens="$(security_lens_names)" || lens=""
+    hlens="$(FLOOR_BASE_REV="" security_lens_names)" || hlens=""
+  fi
   if sk="$(security_skill_path)"; then echo "  security: security-audit ($sk)"
   elif [ -z "$lens" ]; then echo "  security: security-audit not installed -- optional: $SECURITY_SKILL_INSTALL"; fi
   echo "  security: security-review (Claude Code /security-review)"
-  for n in $wlens; do grep -qxF -- "$n" <<<"$lens" || echo "  security: $n (security_lens_names=) takes effect once committed"; done
+  for n in $wlens; do
+    grep -qxF -- "$n" <<<"$lens" && continue
+    if grep -qxF -- "$n" <<<"$hlens"; then echo "  security: $n (security_lens_names=) takes effect once the change's base lists it"
+    else echo "  security: $n (security_lens_names=) takes effect once committed"; fi
+  done
   for n in $lens; do echo "  security: $n (this repo's lens, security_lens_names=)"; done
+  [ -z "$lens" ] || [ -n "$CHANGE" ] || echo "  security: on a branch ant evidence also needs the change's base to list it (pass --change <name>)"
   if [ -n "$lens" ]; then echo "  security lens: one pass by $author in a fresh context -- $(tr '\n' ' ' <<<"$lens" | sed -E 's/ +$//; s/ /, /g') (this repo's lens, in place of security-audit and security-review)"
   elif [ "$TIER" -eq 4 ]; then echo "  security lens: one pass by $author in a fresh context -- security-audit with security-review's checklist in the same prompt"
   else echo "  security lens: one pass by $author in a fresh context -- security-audit (security-review when it is not installed)"; fi
