@@ -151,6 +151,7 @@ CB=$(mkrepo chbase)
     && git checkout -q main && git checkout -q -b feat && echo 1 > f && git add f && git commit -q --no-verify -m f1 \
     && echo 2 > f && git commit -q --no-verify -am f2 ) >/dev/null 2>&1
 cd "$CB" || exit 2
+# shellcheck disable=SC2034 # read inside the check strings
 MB="$(git rev-parse main)"
 # @S-change-008
 check "change new --base: records the revision as its full sha" \

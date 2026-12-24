@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# ant change new <name> [--outcome "<text>" [--not "<text>"]]   start a change: record the commit it starts from
+# ant change new <name> [--base <rev>] [--outcome "<text>" [--not "<text>"]]
+#                                                                start a change: record the commit it starts from
+#                                                                (HEAD, or <rev>: an ancestor of HEAD)
 # ant change outcome <name> "<text>" [--not "<text>"]            state or replace the outcome its target user gets
 # ant change approve <name> [--tier N] [--by "<words>"]          record the approval of the feature specs as they are now
 # ant change status <name>                                       approved | drifted | unapproved
@@ -83,10 +85,41 @@ has_outcome() { local o; o="$(repo_file "$dir/outcome" 4096 2>/dev/null | sed -n
 case "$verb" in
   new)
     [ -f "$dir/base" ] && { echo "ant change: $name exists (base $(cut -c1-12 "$dir/base")) -- continue it, or pick another name"; exit 1; }
+    # S-change-008: --base <rev> names the base; taken out before the outcome flags.
+    b_set=0 b_rev="" rest=()
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --base) [ $# -ge 2 ] || { echo "ant change: --base needs a revision -- ant change new $name --base <rev>" >&2; exit 2; }
+                b_set=1 b_rev="$2"; shift 2 ;;
+        *) rest+=("$1"); shift ;;
+      esac
+    done
+    set -- ${rest[@]+"${rest[@]}"}
     parse_outcome "$@"
     [ "$o_set" = 0 ] || outcome_ok || outcome_refuse
+    head_sha="$(git rev-parse -q --verify HEAD)" || { echo "ant change: no commit to start from" >&2; exit 2; }
+    if [ "$b_set" = 1 ]; then
+      # Never an option to git: a value starting with "-" is refused, and the
+      # rest goes through --verify with ^{commit} appended.
+      case "$b_rev" in ""|-*) echo "ant change: --base '$b_rev' is not a revision -- ant change new $name --base <rev>" >&2; exit 2 ;; esac
+      base_sha="$(git rev-parse -q --verify "$b_rev^{commit}" 2>/dev/null)" ||
+        { echo "ant change: --base '$b_rev' names no commit" >&2; exit 2; }
+      git merge-base --is-ancestor "$base_sha" "$head_sha" 2>/dev/null ||
+        { echo "ant change: --base '$b_rev' (${base_sha:0:12}) is not an ancestor of HEAD -- a base is a commit HEAD descends from" >&2; exit 2; }
+    else
+      base_sha="$head_sha"
+      # S-change-009: HEAD's commits not in the mainline count as already in the base; say so.
+      ml="$(mainline_ref)"
+      case "$ml" in ""|'!'*) ;; *)
+        n="$(git rev-list --count "$ml..$head_sha" -- 2>/dev/null)" || n=0
+        if [ "${n:-0}" -gt 0 ] 2>/dev/null && mb="$(git merge-base "$head_sha" "$ml" 2>/dev/null)" && [ -n "$mb" ]; then
+          mn="${ml#refs/heads/}"; mn="${mn#refs/remotes/}"
+          echo "ant change: HEAD is $n commit(s) ahead of $mn -- they count as already in the base; if they are this change's, run: ant change new $name --base $mb"
+        fi ;;
+      esac
+    fi
     mkdir -p "$dir"
-    git rev-parse -q --verify HEAD > "$dir/base" || { rm -rf "$dir"; echo "ant change: no commit to start from" >&2; exit 2; }
+    printf '%s\n' "$base_sha" > "$dir/base" || { rm -rf "$dir"; echo "ant change: the base could not be written" >&2; exit 2; }
     [ "$o_set" = 0 ] || { write_outcome; walk_hint; }
     if [ "$o_set" = 1 ]; then
       echo "ant change: started $name at $(cut -c1-12 "$dir/base") with its outcome -- revise the feature specs (ant spec find first), then: ant change approve $name"
