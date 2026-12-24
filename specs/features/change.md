@@ -42,6 +42,17 @@ Feature: one change, one approval
     Given an approved change with an outcome file
     When  the outcome file changes or is removed after approval
     Then  ant change status says drifted, and ant evidence and scripts/commit.sh refuse, as for a feature spec
+  @S-change-008
+  Scenario: a change can start from a named base
+    When  ant change new rate-limit --base <rev>
+    Then  .ant/work/rate-limit/base holds <rev> resolved to its full commit sha
+    And   a <rev> that names no commit, is not an ancestor of HEAD (HEAD itself counts), starts with "-" or is left empty is refused with exit 2 and nothing is written; the value never reaches git as an option
+  @S-change-009
+  Scenario: a base behind which the change's own commits may hide is named
+    Given mainline_ref names a branch and HEAD has N > 0 commits not in it
+    When  ant change new rate-limit without --base
+    Then  the base is still HEAD (a change stacked on another change's branch is legitimate) and one line says: "ant change: HEAD is N commit(s) ahead of <mainline> -- they count as already in the base; if they are this change's, run: ant change new rate-limit --base <merge-base sha>"
+    And   with no mainline, a "!" answer from mainline_ref, HEAD not ahead, or --base given, no such line is printed
 ```
 
 ## Must NOT
@@ -54,3 +65,4 @@ Feature: one change, one approval
 - 2026-12-07 · ~S-change-005 ~S-change-006 · decision: none -- review round 1 (M1): a tier 1 waiver in the approval let a later tier 2+ evidence pass with no outcome; flags taken as text, links, oversize or unreadable outcome files and a capitalised None closed with it
 - 2026-12-07 · ~S-change-005 · decision: none -- review round 2 (MEDIUM): approve took "no", "nil" and "see above", which evidence read as none, so no commit could carry the change; one predicate (none_word in lib.sh) now serves both
 - 2026-12-07 · ~S-change-005 · decision: none -- review round 3: an unfilled <...> slot reads as none (the same predicate as evidence); the listed words now match the code
+- 2026-12-25 · +S-change-008 +S-change-009 · decision: none -- a branch that already held the change's commits (commit first, change record later) recorded the change's own last commit as its base, so its diff, evidence and approval covered nothing and nothing said so; --base names the true one, and the ahead-of-mainline line makes the silent case visible without refusing a stacked change

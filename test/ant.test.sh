@@ -144,6 +144,40 @@ check "change approve: an outcome file that is not read is refused, even at tier
 rm -rf .ant/work/flags
 rm -rf .ant/work/goal .ant/work/bare
 
+# A repo of its own for --base and the ahead line: main, then a branch two commits ahead.
+CB=$(mkrepo chbase)
+( cd "$CB" && git branch -M main && mkdir -p .ant && echo "features=specs/features" > .ant/config && git add .ant/config \
+    && git commit -q --no-verify -m cfg && git checkout -q -b other && echo o > o && git add o && git commit -q --no-verify -m o \
+    && git checkout -q main && git checkout -q -b feat && echo 1 > f && git add f && git commit -q --no-verify -m f1 \
+    && echo 2 > f && git commit -q --no-verify -am f2 ) >/dev/null 2>&1
+cd "$CB" || exit 2
+MB="$(git rev-parse main)"
+# @S-change-008
+check "change new --base: records the revision as its full sha" \
+  '"$ANT" change new cb1 --base main >/dev/null 2>&1 && [ "$(cat .ant/work/cb1/base)" = "$MB" ]'
+check "change new --base: HEAD~1 resolves, with --outcome beside it" \
+  '"$ANT" change new cb2 --outcome "a user sees cb2 work" --base HEAD~1 >/dev/null 2>&1 && [ "$(cat .ant/work/cb2/base)" = "$(git rev-parse HEAD~1)" ] && grep -q "^Outcome: a user sees cb2" .ant/work/cb2/outcome'
+check "change new --base: no such revision is refused, exit 2, nothing written" \
+  '"$ANT" change new cb3 --base nosuchrev > "$T/cb3" 2>&1; [ $? -eq 2 ] && [ ! -e .ant/work/cb3 ]'
+check "change new --base: a commit not an ancestor of HEAD is refused, exit 2, nothing written" \
+  '"$ANT" change new cb4 --base other > "$T/cb4" 2>&1; [ $? -eq 2 ] && [ ! -e .ant/work/cb4 ] && grep -q "ancestor" "$T/cb4"'
+check "change new --base: a value starting with - is refused, exit 2, nothing written" \
+  '"$ANT" change new cb5 --base --all > "$T/cb5" 2>&1; r1=$?; "$ANT" change new cb5 --base -h >/dev/null 2>&1; r2=$?; [ $r1 -eq 2 ] && [ $r2 -eq 2 ] && [ ! -e .ant/work/cb5 ]'
+check "change new --base: empty or missing is refused, exit 2, nothing written" \
+  '"$ANT" change new cb6 --base "" >/dev/null 2>&1; r1=$?; "$ANT" change new cb6 --base >/dev/null 2>&1; r2=$?; [ $r1 -eq 2 ] && [ $r2 -eq 2 ] && [ ! -e .ant/work/cb6 ]'
+# @S-change-009
+check "change new: HEAD ahead of the mainline is named, the base stays HEAD" \
+  '"$ANT" change new cb7 > "$T/cb7" 2>&1 && [ "$(cat .ant/work/cb7/base)" = "$(git rev-parse HEAD)" ] && grep -qxF "ant change: HEAD is 2 commit(s) ahead of main -- they count as already in the base; if they are this change'"'"'s, run: ant change new cb7 --base $MB" "$T/cb7"'
+check "change new --base: no ahead line" '"$ANT" change new cb8 --base main > "$T/cb8" 2>&1 && ! grep -q "ahead of" "$T/cb8"'
+git checkout -q main
+check "change new: on the mainline itself, no ahead line" '"$ANT" change new cb9 > "$T/cb9" 2>&1 && ! grep -q "ahead of" "$T/cb9"'
+git checkout -q feat
+echo "mainline=nosuch" >> .ant/config
+check "change new: a ! answer from mainline_ref prints no ahead line" '"$ANT" change new cb10 > "$T/cb10" 2>&1 && ! grep -q "ahead of" "$T/cb10"'
+git checkout -q .ant/config; git branch -q -m main trunk
+check "change new: no mainline, no ahead line" '"$ANT" change new cb11 > "$T/cb11" 2>&1 && [ -s .ant/work/cb11/base ] && ! grep -q "ahead of" "$T/cb11"'
+cd "$R" || exit 2
+
 # ---------------------------------------------------------------- evidence
 # Every edit of the gauntlet after approval is drift; the cases below that
 # change it on purpose approve again with `again`.
