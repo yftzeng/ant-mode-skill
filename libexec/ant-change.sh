@@ -114,7 +114,7 @@ case "$verb" in
         n="$(git rev-list --count "$ml..$head_sha" -- 2>/dev/null)" || n=0
         if [ "${n:-0}" -gt 0 ] 2>/dev/null && mb="$(git merge-base "$head_sha" "$ml" 2>/dev/null)" && [ -n "$mb" ]; then
           mn="${ml#refs/heads/}"; mn="${mn#refs/remotes/}"
-          echo "ant change: HEAD is $n commit(s) ahead of $mn -- they count as already in the base; if they are this change's, run: ant change new $name --base $mb"
+          echo "ant change: HEAD is $n commit(s) ahead of $mn -- they count as already in the base; if they are this change's, start it from there: rm -r .ant/work/$name && ant change new $name --base $mb"
         fi ;;
       esac
     fi

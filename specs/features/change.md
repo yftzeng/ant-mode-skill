@@ -51,7 +51,7 @@ Feature: one change, one approval
   Scenario: a base behind which the change's own commits may hide is named
     Given mainline_ref names a branch and HEAD has N > 0 commits not in it
     When  ant change new rate-limit without --base
-    Then  the base is still HEAD (a change stacked on another change's branch is legitimate) and one line says: "ant change: HEAD is N commit(s) ahead of <mainline> -- they count as already in the base; if they are this change's, run: ant change new rate-limit --base <merge-base sha>"
+    Then  the base is still HEAD (a change stacked on another change's branch is legitimate) and one line says: "ant change: HEAD is N commit(s) ahead of <mainline> -- they count as already in the base; if they are this change's, start it from there: rm -r .ant/work/rate-limit && ant change new rate-limit --base <merge-base sha>" (the full sha), and that command, run as printed, leaves the base at the merge-base
     And   with no mainline, a "!" answer from mainline_ref, HEAD not ahead, or --base given, no such line is printed
 ```
 
@@ -66,3 +66,4 @@ Feature: one change, one approval
 - 2026-12-07 · ~S-change-005 · decision: none -- review round 2 (MEDIUM): approve took "no", "nil" and "see above", which evidence read as none, so no commit could carry the change; one predicate (none_word in lib.sh) now serves both
 - 2026-12-07 · ~S-change-005 · decision: none -- review round 3: an unfilled <...> slot reads as none (the same predicate as evidence); the listed words now match the code
 - 2026-12-25 · +S-change-008 +S-change-009 · decision: none -- a branch that already held the change's commits (commit first, change record later) recorded the change's own last commit as its base, so its diff, evidence and approval covered nothing and nothing said so; --base names the true one, and the ahead-of-mainline line makes the silent case visible without refusing a stacked change
+- 2026-12-25 · ~S-change-009 · decision: none -- the printed advice named ant change new on the change it had just created, which is refused as existing; the line now removes the change record first, so the command works as printed

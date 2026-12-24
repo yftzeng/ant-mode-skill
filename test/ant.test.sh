@@ -168,7 +168,9 @@ check "change new --base: empty or missing is refused, exit 2, nothing written" 
   '"$ANT" change new cb6 --base "" >/dev/null 2>&1; r1=$?; "$ANT" change new cb6 --base >/dev/null 2>&1; r2=$?; [ $r1 -eq 2 ] && [ $r2 -eq 2 ] && [ ! -e .ant/work/cb6 ]'
 # @S-change-009
 check "change new: HEAD ahead of the mainline is named, the base stays HEAD" \
-  '"$ANT" change new cb7 > "$T/cb7" 2>&1 && [ "$(cat .ant/work/cb7/base)" = "$(git rev-parse HEAD)" ] && grep -qxF "ant change: HEAD is 2 commit(s) ahead of main -- they count as already in the base; if they are this change'"'"'s, run: ant change new cb7 --base $MB" "$T/cb7"'
+  '"$ANT" change new cb7 > "$T/cb7" 2>&1 && [ "$(cat .ant/work/cb7/base)" = "$(git rev-parse HEAD)" ] && grep -qxF "ant change: HEAD is 2 commit(s) ahead of main -- they count as already in the base; if they are this change'"'"'s, start it from there: rm -r .ant/work/cb7 && ant change new cb7 --base $MB" "$T/cb7"'
+check "change new: the printed command, run as printed, leaves the base at the merge-base" \
+  'cmd="$(sed -n "s/^ant change: HEAD is .*start it from there: //p" "$T/cb7")"; [ -n "$cmd" ] && ( ant() { "$ANT" "$@"; }; eval "$cmd" ) >/dev/null 2>&1 && [ "$(cat .ant/work/cb7/base)" = "$MB" ]'
 check "change new --base: no ahead line" '"$ANT" change new cb8 --base main > "$T/cb8" 2>&1 && ! grep -q "ahead of" "$T/cb8"'
 git checkout -q main
 check "change new: on the mainline itself, no ahead line" '"$ANT" change new cb9 > "$T/cb9" 2>&1 && ! grep -q "ahead of" "$T/cb9"'
