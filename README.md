@@ -159,6 +159,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.15.1
+
+- `ant change new <name> --base <rev>` starts a change from a revision other than HEAD (an ancestor of HEAD, resolved to a full sha). Without `--base`, when HEAD already has commits the mainline lacks, `change new` says so and prints the one command that restarts the change from the merge-base.
+
 ## Changes in 0.15.0
 
 - `security_lens_names=` in `.ant/config` names a repository's own security lens for the tier 3-4 security review; it counts only once committed, and look-alike or empty names are refused. A commit that changes that line needs `scripts/commit.sh --lens-because "<why>"`, which writes a `Lens-override` trailer, and `ant push-scope` lists such a commit for a human (FAILED without the trailer). A repository that leaves the key out keeps today's lenses. Pinned repositories re-pin and re-vendor `scripts/commit.sh`.

@@ -135,6 +135,10 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.15.1 的變更
+
+- `ant change new <name> --base <rev>` 可從 HEAD 以外的版本開始一個 change(必須是 HEAD 的祖先,記成完整 sha)。沒給 `--base` 而 HEAD 已有 mainline 沒有的 commit 時,`change new` 會說出來,並印出從 merge-base 重新開始的那一行指令。
+
 ## 0.15.0 的變更
 
 - `.ant/config` 的 `security_lens_names=` 可指定 repo 自己的安全審查 lens,用於第 3-4 級的安全審查;要先 commit 才算數,相似名稱或空名稱會被拒絕。改動這一行的 commit 需要 `scripts/commit.sh --lens-because "<原因>"`,它會寫入 `Lens-override` trailer,`ant push-scope` 會把這種 commit 列出來給人看(沒有 trailer 就是 FAILED)。不設這個鍵的 repo 維持現有的 lens。釘選的 repo 要重新釘版並重新 vendor `scripts/commit.sh`。
