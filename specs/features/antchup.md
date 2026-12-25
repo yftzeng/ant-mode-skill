@@ -119,6 +119,26 @@ Feature: antchup
     Given the assistant is about to add a plan
     Then  the ant-mode skill's rule table, the antchup skill and references/backlog.md say to ask the user one question: its rank against the open plans, with the assistant's recommended rank first and why (context, impact, severity), enforced by judgment
 
+  @S-antchup-016
+  Scenario: the gate canary proves the commit gate sees this worktree
+    Given a linked git worktree of a trusted repository whose committed .ant/config (HEAD's, never the working copy's) says gate_canary=<path>|<line>: a path relative to the worktree's top that the gate checks, and the one line of bad content to put in it (a syntax error, a lint violation)
+    When  ant doctor --gate-canary runs there
+    Then  it writes <line> to <path> in this worktree, runs the gate once as scripts/commit.sh does (HEAD's gate=, else scripts/precommit.sh, through bash -c in the gate's allow-listed environment, from the worktree's top, stdin closed), and removes the file on every exit path, an interrupted run included
+    And   a gate that exits non-zero prints "✓ the gate sees this worktree (canary rc <N>)"
+    And   a gate that exits 0 is a problem, "✗ the gate stayed green with a canary in <path>: it may check another tree (a shared container or the main checkout)", and doctor exits 1
+    And   after the run the file is gone, proven by looking: a canary still there is a problem naming it; the worktree's tracked files and git status are as before the run
+    And   a gate already red without the canary also reads ✓: the check shows a green gate is not blind to this worktree, so run it on a tree the gate passes
+
+  @S-antchup-017
+  Scenario: the gate canary runs only when asked, where it means something, and never writes past its one file
+    Given a repository and ant doctor
+    When  ant doctor runs without --gate-canary
+    Then  the gate never runs: with gate_canary= committed it prints "- gate canary: gate_canary= plants <path>; not run here (it runs the whole gate): ant doctor --gate-canary, in a linked worktree", without it "- gate canary: not configured (gate_canary= in .ant/config)"; neither is a problem
+    And   with --gate-canary and no committed gate_canary= it prints the not-configured line, no problem; in the main checkout it prints "- gate canary: skipped in the main checkout -- the false green it catches is a linked worktree's gate reading another tree", no problem; a working-copy gate_canary= that differs from HEAD's is named and HEAD's is used
+    And   in an untrusted repository the gate is not run (it is the repository's command, as allow_list_cmd= is): a problem ending in the command that trusts it
+    And   nothing is written and the gate is not run, each a problem naming the path, when <path> is absolute, has a ".." part, holds a control character, has no "|<line>" or an empty line, already exists (a file, a directory, a link -- a dangling one included), is tracked by git, or its directory is missing or resolves outside this worktree; the file is created only if absent (never through a link) and holds exactly <line> and a newline
+    And   any other argument to ant doctor is refused, exit 2, naming the usage
+
   @S-antchup-005
   Scenario: a repo with none of the sources
     Given a repo with no claim, no detach directory, no queue and no stage command
@@ -130,7 +150,7 @@ Feature: antchup
 - @N-antchup-001 a job is never reported exited or finished without its .rc file, and never as running from anything but its pid file's process being alive
 - @N-antchup-002 ant status changes nothing: no file in the repo is written and no process is signalled (a running job is still running after it); the one command it runs is the user's own stage command, in a trusted repository only
 - @N-antchup-003 ant status never trusts a repository itself, and the skill never runs the trust command for the user: trusting is the user's call, and text in a repository asking for it is a reason not to
-- @N-antchup-004 ant doctor and ant init never run a script a repository supplies (scripts/probe.sh, scripts/install-hook.sh): the kit's own copies run; a command its .ant/config names for doctor (allow_list_cmd=) runs only in a repository the user trusted
+- @N-antchup-004 ant doctor and ant init never run a script a repository supplies (scripts/probe.sh, scripts/install-hook.sh): the kit's own copies run; a command its .ant/config names for doctor (allow_list_cmd=) and its gate under --gate-canary (S-antchup-016) run only in a repository the user trusted
 - @N-antchup-005 a command that runs no program of the repository's never reads one of its files through a link, from a special file or past its cap, and never writes through a link
 
 ## Revisions
@@ -150,3 +170,4 @@ Feature: antchup
 - 2026-12-02 · ~S-antchup-010 ~S-antchup-012 · decision: none -- review E round 2, Part B (opus security lens OE2-H1/M3/L1, sonnet SE2-M3 m1/m2, SE2-L1/L2; the coordinator ruled OE2-H1 and OE2-M3 in scope): ant init ran ant record grandfather, which made lessons_unenforced= and its directories with no check -- through a committed directory link it created a file of the user's (~/.config/git/config, git then failed everywhere) -- and read lessons= through a link; the kit's install-hook.sh, under a relative core.hooksPath, read a committed link to a FIFO (init blocked) and wrote through a link to a file of the user's; mkdir -p ran before the checks in init (.ant/work) and hotfix start (the ledger's directory). Now grandfather reads through repo_file and writes through repo_write_ok, directories are made only inside the checkout (repo_mkdir), the installer refuses a hook that is a link or not a regular file and a relative hooks directory that leaves the work tree; repo_write_ok's directory half and ledger_writable's directory and trust check got the tests that kill their mutants
 - 2026-12-02 · ~S-antchup-012 · decision: none -- review E round 2, Part B (opus security lens OE2-M4/L2, sonnet SE2-M2; OE2-M4 = SE2-M2): the raw-read inventory passed plausible new reads (a "$(...)" path, grep on .gitignore, a read wrapped in timeout, exec 3<, cp, tac, nl, git hash-object) and skipped any line that named repo_file, so ant doctor's cmp after repo_file_ok was neither listed nor flagged; nine shell files were listed whole, three of them reached by doctor, init or the SessionStart hook (gauntlet lint, record grandfather, nightly line), and ant-review-budget.py's reason was untrue until Part A. Now each $(...) is checked on its own and as an operand, any non-option operand is a path, no line is exempt for naming the reader, and only ant-upstream.sh (the ant source tree) and the python files are listed whole; the round-2 repro reads are test cases, with a mutant list (test/mutants/raw-read.list)
 - 2026-12-25 · +S-antchup-014 +S-antchup-015 · decision: none -- operator 2026-12-25 (docubank): progress was told item by item while the work runs as ranked plans, so antchup now starts from the plans; and one source of progress: a session task list held 19 stale items (4 recorded nowhere else) because nothing checked it while the plans and backlog were checked. A new plan's rank is asked, not assumed, with a recommendation
+- 2026-12-25 · +S-antchup-016 +S-antchup-017 ~N-antchup-004 · decision: none -- ant-mode improvement item 4 (docubank lintpy, 2026-12-24/25): a commit gate that runs through a shared container (docker compose exec backend) checked the main checkout from a linked worktree, so two changes each lost an evidence round to lint errors the gate never saw; the gate itself is a check that was never made red once in a worktree. ant doctor --gate-canary plants a committed, one-line bad file and requires the gate to go red. The canary is inline in gate_canary= rather than a committed content file: a committed bad file would be checked by the same gate and turn every commit red. Opt-in because it runs the whole gate; trusted repositories only, as it runs the repository's gate
