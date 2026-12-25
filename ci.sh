@@ -58,7 +58,9 @@ mkdir -p "$out/home"; printf '[user]\n\tuseConfigOnly = true\n' > "$out/home/.gi
 for t in "${suites[@]}"; do
   name="$(basename "$t" .test.sh)"
   # Redirect, never `| tee`: a pipeline's status is the last command's.
-  if HOME="$out/home" ANT_HOME="$out/home/apache-ant" bash "$t" > "$out/$name.txt" 2>&1; then
+  # A heavy slot of this run's own (S-evidence-039): a suite's ant evidence
+  # never waits on another run on this host, nor on the run this one is in.
+  if HOME="$out/home" ANT_HOME="$out/home/apache-ant" ANT_HEAVY_DIR="$out/heavy" bash "$t" > "$out/$name.txt" 2>&1; then
     echo "  ✓ $t -- $(tail -1 "$out/$name.txt")"
   else
     # The failing checks by name, with what they printed around them (a check

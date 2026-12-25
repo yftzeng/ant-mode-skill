@@ -9,7 +9,7 @@
 #   ant change new|outcome|approve|status <name>  one requirement or bug: its base, outcome and approval
 #   ant approval [auto|human]               is spec approval a human step (default auto)
 #   ant evidence-mode [trailer|commit]      where EVIDENCE goes (default trailer)
-#   ant evidence <name> --tier 1|2|3|4 [--because "<why>"]
+#   ant evidence <name> --tier 1|2|3|4 [--because "<why>"] [--no-wait]
 #                                           lint and run .ant/gauntlet.conf, write EVIDENCE.md
 #   ant gauntlet lint|suggest               layers that cannot fail | candidate layers for this repo
 #   ant setup --author <model> | --show | --set <key>=<value>   the settings a person decides, one question each

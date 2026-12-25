@@ -624,7 +624,7 @@ tier_floor() {  # [rev...] -- files on stdin; revs: read content from those, not
 GATE_ENV_PASS_NAMES=""
 gate_env_run() {  # <command...>
   local v a=() keep
-  keep="PATH HOME USER LOGNAME LANG LC_ALL TERM TMPDIR $(conf gate_env) $GATE_ENV_PASS_NAMES"
+  keep="PATH HOME USER LOGNAME LANG LC_ALL TERM TMPDIR ANT_HEAVY_HELD ANT_HEAVY_DIR $(conf gate_env) $GATE_ENV_PASS_NAMES"
   for v in $keep; do
     case "$v" in *[!A-Za-z0-9_]*|MAKEFLAGS|GNUMAKEFLAGS|MFLAGS|MAKEFILES|MAKELEVEL|BASH_ENV|ENV) continue ;; esac
     [ -z "${!v+x}" ] || a+=("$v=${!v}")

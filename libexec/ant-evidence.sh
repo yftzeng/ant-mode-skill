@@ -59,6 +59,12 @@
 # --change reads it back. ANT_GATE_ENV_PASS=VAR1,VAR2 passes variables to the
 # layers for one run, reported (S-evidence-015).
 #
+# The host's heavy slot (S-evidence-039..043): before its first layer runs, a
+# run takes one lock per user and host, ${ANT_HEAVY_DIR:-${XDG_RUNTIME_DIR:-/tmp}/ant-heavy-<uid>}/lock,
+# waiting in silence for a live holder (--no-wait: BUSY, exit 75) and taking
+# over a dead one; it gives it back on every way out. heavy_slot=off in HEAD's
+# .ant/config turns it off. The wait is reported, and is no layer's time.
+#
 # Dependency manifests are diffed against the same base. When one changed, the
 # layer named by `deps_layer=` in .ant/config (default deps) runs whatever its
 # tier, or is skipped with a reason.
@@ -68,13 +74,14 @@ set -uo pipefail
 
 name="${1:-}"
 [[ "$name" =~ $NAME_ERE ]] || { echo "ant evidence: '$name' is not a plain name" >&2; exit 2; }
-tier="" because="" because_set=0
+tier="" because="" because_set=0 no_wait=0
 shift
 while [ $# -gt 0 ]; do
   case "$1" in
     --tier) tier="${2:-}"; shift 2 || shift ;;
     --because) because="${2-}"; because_set=1; shift 2 || shift ;;
-    *) echo "ant evidence: unknown argument '$1' -- ant evidence <name> --tier N [--because \"<why>\"]" >&2; exit 2 ;;
+    --no-wait) no_wait=1; shift ;;
+    *) echo "ant evidence: unknown argument '$1' -- ant evidence <name> --tier N [--because \"<why>\"] [--no-wait]" >&2; exit 2 ;;
   esac
 done
 case "$tier" in 1|2|3|4) ;; *) echo "ant evidence: --tier 1|2|3|4 is required" >&2; exit 2 ;; esac
@@ -415,6 +422,179 @@ trap 'on_signal 129' HUP
 trap 'on_signal 130' INT
 trap 'on_signal 131' QUIT
 trap 'on_signal 143' TERM
+
+# S-evidence-039..043: the host's one heavy slot. Taken by heavy_take before
+# the first layer that runs (a run that runs none never waits), given back by
+# heavy_release on every way out: on_signal exits, and exit runs the EXIT trap.
+# The lock is ant nightly's mkdir lock, with an owner file written whole (a
+# rename) and a takeover lock so that takers of one stale lock go one at a
+# time. heavy_slot= is read from HEAD's .ant/config only: a working edit
+# cannot let a run skip the queue it is in.
+slot_state=pending slot_mine=0 slot_guard=0 slot_wait=0 slot_for="" slot_over=""
+slot_dir="" slot_lock="" slot_self_start="" slot_desc="" slot_who="" stale_from=""
+o_pid="" o_start="" o_since="" o_repo="" o_change="" o_raw=""
+heavy_committed="$(git show HEAD:.ant/config 2>/dev/null | sed -n 's/^heavy_slot=//p' | head -1 | sed 's/[[:space:]]*$//')"
+if [ "$heavy_committed" = off ]; then slot_state=off
+else
+  [ "$(conf heavy_slot | sed 's/[[:space:]]*$//')" != off ] ||
+    echo "  ! heavy_slot=off in the working .ant/config is not committed -- the committed value counts: the slot is taken"
+  case "$heavy_committed" in ""|on) ;; *) echo "  ! heavy_slot=$(cell "${heavy_committed:0:40}") at HEAD is neither on nor off: the slot is taken" ;; esac
+fi
+# A process's start time in clock ticks since boot: field 22 of
+# /proc/<pid>/stat, counted after the last ")" (the command name may hold
+# spaces and parentheses). "-" where there is no /proc (macOS, the BSDs).
+proc_start() {
+  local l
+  [ -r "/proc/$1/stat" ] || { echo -; return 0; }
+  l="$(cat "/proc/$1/stat" 2>/dev/null)" || { echo -; return 0; }
+  l="${l##*) }"
+  # shellcheck disable=SC2086  # split into its fields on purpose
+  set -- $l
+  echo "${20:--}"
+}
+# Whether the owner's process still runs: 0 alive, 1 gone, 2 a reused pid.
+# kill -0 plus the start time where /proc exists; kill -0 alone elsewhere,
+# where a reused pid reads as alive (a wait, never two holders). Never a
+# process listing: a pattern matches other processes.
+slot_alive() {  # <pid> <start>
+  local now
+  [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -gt 0 ] || return 1
+  kill -0 "$1" 2>/dev/null || return 1
+  { [ -d /proc/self ] && [ "$2" != - ]; } || return 0
+  now="$(proc_start "$1")"
+  [ "$now" != - ] || return 1
+  [ "$now" = "$2" ] || return 2
+}
+# The owner file, read whole and bounded; 1 when there is none.
+slot_read() {
+  local k v
+  o_pid="" o_start="" o_since="" o_repo="" o_change="" o_raw=""
+  [ -f "$slot_lock/owner" ] && [ ! -L "$slot_lock/owner" ] || return 1
+  o_raw="$(head -c 4096 "$slot_lock/owner" 2>/dev/null)" || return 1
+  while IFS='=' read -r k v; do
+    case "$k" in
+      pid) [[ "$v" =~ ^[0-9]{1,10}$ ]] && o_pid="$v" ;; start) [[ "$v" =~ ^([0-9]{1,20}|-)$ ]] && o_start="$v" ;;
+      since) o_since="$(cell "${v:0:40}")" ;; repo) o_repo="$(cell "${v:0:300}")" ;; change) o_change="$(cell "${v:0:80}")" ;;
+    esac
+  done <<<"$o_raw"
+  return 0
+}
+slot_write() {
+  local t="$slot_lock/owner.$$"
+  printf 'pid=%s\nstart=%s\nsince=%s\nrepo=%s\nchange=%s\n' "$$" "$slot_self_start" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${ROOT//$'\n'/ }" "$name" > "$t" &&
+    mv -f "$t" "$slot_lock/owner"
+}
+# One try: 0 taken, 1 busy (slot_desc, slot_who say by whom), 3 try again now.
+slot_try() {
+  local rc why had=0 took=0 before
+  if mkdir "$slot_lock" 2>/dev/null; then slot_mine=1; slot_write; return 0; fi
+  if slot_read; then
+    had=1
+    slot_who="$o_change in $o_repo (pid $o_pid)" slot_desc="$o_change in $o_repo since $o_since (pid $o_pid)"
+    slot_alive "$o_pid" "$o_start"; rc=$?
+    case "$rc" in 0) return 1 ;; 1) why="pid $o_pid is gone" ;; *) why="pid $o_pid is another process now" ;; esac
+    stale_from="$o_change in $o_repo ($why)"
+  else
+    [ -d "$slot_lock" ] || return 3  # given back since the mkdir
+    # Between a holder's mkdir and its owner file, or a holder killed there.
+    slot_who="an unnamed run (no owner file yet)" slot_desc="$slot_who"
+    [ -n "$(find "$slot_lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1
+    stale_from="an unnamed run (no owner file for over a minute)"
+  fi
+  # Stale. Under the takeover lock the owner is read again, and the lock goes
+  # only if it is still the one judged stale: a taker that came first has
+  # made a new one by then. A taker killed inside these few commands leaves
+  # the takeover lock behind; it goes after a minute.
+  # Test seam (test/heavy-slot.test.sh), ANT_HEAVY_TEST_STALL=1: hold here,
+  # after the judgement, until $slot_dir/stall exists (30 s at most) -- the
+  # window in which another taker can get in first. It touches only the
+  # slot directory, and the run says it is on.
+  if [ "${ANT_HEAVY_TEST_STALL:-}" = 1 ]; then
+    echo "  ! ANT_HEAVY_TEST_STALL=1: holding before the takeover (a test seam)"
+    : > "$slot_dir/stall.judged"; local n=0
+    while [ ! -e "$slot_dir/stall" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
+  fi
+  if ! mkdir "$slot_dir/takeover" 2>/dev/null; then
+    [ -z "$(find "$slot_dir/takeover" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$slot_dir/takeover" 2>/dev/null
+    return 3
+  fi
+  slot_guard=1 before="$o_raw"
+  if [ -d "$slot_lock" ] && { if slot_read; then [ "$had" = 1 ] && [ "$o_raw" = "$before" ]; else [ "$had" = 0 ] && [ -n "$(find "$slot_lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; fi; }; then
+    rm -rf "$slot_lock"
+    if mkdir "$slot_lock" 2>/dev/null; then slot_mine=1; slot_write; took=1; fi
+  fi
+  rmdir "$slot_dir/takeover" 2>/dev/null; slot_guard=0
+  [ "$took" = 1 ] || return 3
+  slot_over="$stale_from"
+  echo "ant evidence: took over the heavy slot from $stale_from"
+}
+heavy_release() {
+  [ "$slot_guard" != 1 ] || rmdir "$slot_dir/takeover" 2>/dev/null
+  [ "$slot_mine" = 1 ] || return 0
+  # Only our own: the owner file names this process, or none was written yet.
+  if slot_read; then [ "$o_pid" = "$$" ] && [ "$o_start" = "$slot_self_start" ] || return 0; fi
+  rm -rf "$slot_lock"; slot_mine=0
+}
+heavy_take() {
+  local t0=$SECONDS waited=0 r
+  [ "$slot_state" = pending ] || return 0
+  # A run started from a layer of a holder looks in the holder's directory
+  # (its ANT_HEAVY_HELD, "<lock> <pid> <start>"): the layer's environment has
+  # no XDG_RUNTIME_DIR, so the default would name another one (review r2 opus L1).
+  local held_lock="${ANT_HEAVY_HELD:-}"; held_lock="${held_lock% * *}"
+  if [ -n "${ANT_HEAVY_DIR:-}" ]; then slot_dir="$ANT_HEAVY_DIR"
+  elif [ -n "${ANT_HEAVY_HELD:-}" ] && [ "$held_lock" != "$ANT_HEAVY_HELD" ] && [ "${held_lock%/lock}" != "$held_lock" ]; then slot_dir="${held_lock%/lock}"
+  else slot_dir="${XDG_RUNTIME_DIR:-/tmp}/ant-heavy-$(id -u)"; fi
+  case "$slot_dir" in /*) ;; *)
+    echo "  ✗ ANT_HEAVY_DIR must be an absolute path (it is '$(cell "${slot_dir:0:120}")')"
+    echo "ant evidence: FAILED (the heavy slot's directory is not an absolute path; nothing ran)"; exit 1 ;; esac
+  # A trailing / would make the link test follow the link.
+  while [ "$slot_dir" != / ] && [ "${slot_dir%/}" != "$slot_dir" ]; do slot_dir="${slot_dir%/}"; done
+  [ -L "$slot_dir" ] || [ -e "$slot_dir" ] || { mkdir -p "$(dirname "$slot_dir")" 2>/dev/null; mkdir -m 700 "$slot_dir" 2>/dev/null; }
+  # Another user who can write in it could plant a live holder or a takeover.
+  if [ -L "$slot_dir" ] || [ ! -d "$slot_dir" ] || [ ! -O "$slot_dir" ] || [ -n "$(find "$slot_dir" -maxdepth 0 \( -perm -020 -o -perm -002 \) 2>/dev/null)" ]; then
+    echo "  ✗ $(cell "${slot_dir:0:200}") is a link or not a directory of this user's (or others can write in it) -- chmod go-w it, remove it, or set ANT_HEAVY_DIR to a directory of your own"
+    echo "ant evidence: FAILED (the heavy slot's directory is not usable; nothing ran)"; exit 1
+  fi
+  slot_lock="$slot_dir/lock" slot_self_start="$(proc_start "$$")"
+  # A run started from a layer of the holder: its ANT_HEAVY_HELD names the
+  # lock and its live owner exactly. Waiting would wait on itself.
+  if [ -n "${ANT_HEAVY_HELD:-}" ] && slot_read && [ "$ANT_HEAVY_HELD" = "$slot_lock $o_pid $o_start" ] && slot_alive "$o_pid" "$o_start"; then
+    slot_state=nested; return 0
+  fi
+  trap heavy_release EXIT
+  while :; do
+    slot_try; r=$?
+    [ "$r" -ne 0 ] || break
+    if [ "$r" -eq 3 ]; then sleep 0.2; continue; fi
+    if [ "$no_wait" = 1 ]; then echo "ant evidence: BUSY (the heavy slot is held by $slot_desc; --no-wait)"; exit 75; fi
+    # One line when the wait starts, none per poll.
+    if [ "$waited" = 0 ]; then echo "ant evidence: waiting for the heavy slot held by $slot_desc"; waited=1 slot_for="$slot_who"; fi
+    sleep 1
+  done
+  slot_wait=$((SECONDS - t0))
+  if [ -n "$slot_over" ]; then slot_state=over
+  elif [ "$waited" = 1 ]; then slot_state=waited
+  else slot_state=at-once; fi
+  # Named to the layers (gate_env_run keeps it), for a run started from one.
+  export ANT_HEAVY_HELD="$slot_lock $$ $slot_self_start"
+}
+slot_line() {
+  local where=""
+  # Always named: a directory of one's own is a queue of one (review r2 opus L2).
+  case "$slot_state" in off|pending) ;; *) where=" -- slot $(cell "${slot_dir:0:200}")" ;; esac
+  printf '%s%s\n' "$(slot_line_state)" "$where"
+}
+slot_line_state() {
+  case "$slot_state" in
+    off) echo "off (heavy_slot=off at HEAD)" ;;
+    pending) echo "not needed (no layer ran)" ;;
+    nested) echo "held by the run this one is a layer of (ANT_HEAVY_HELD)" ;;
+    at-once) echo "taken at once" ;;
+    waited) echo "waited ${slot_wait}s for $slot_for" ;;
+    over) echo "taken over from $slot_over${slot_for:+, after waiting ${slot_wait}s for $slot_for}" ;;
+  esac
+}
 
 # S-evidence-022: the review is checked before any layer runs -- it needs no
 # layer's result, and a record found wrong after a green make ci cost the whole
@@ -994,6 +1174,8 @@ while IFS='|' read -r l_name l_tier l_expect l_cmd || [ -n "$l_name" ]; do
   fi
   # layer_pid is empty until the fork returns: a signal before that has no
   # group to stop, and must not stop a stale one.
+  # Before the clock starts: the wait is no layer's time (S-evidence-042).
+  heavy_take
   start=$SECONDS inflight="$l_name" layer_pid="" pre_bang="${!:-}"
   # No stdin: the loop reads the conf from it, and a layer that reads stdin
   # (make, a test runner, cat) would swallow every layer after it.
@@ -1079,6 +1261,7 @@ if [ "$(evidence_mode)" = commit ]; then report="$(evidence_dir)/$(date -u +%Y-%
   echo "- source tree $before (HEAD $(git rev-parse -q --verify HEAD || echo none))"
   echo "- gauntlet $(gauntlet_hash) (.ant/gauntlet.conf)"
   echo "- ant: $ant_id"
+  echo "- heavy slot: $(slot_line)"
   echo "- $approval"
   [ -z "$base" ] || echo "- base: $base ($base_how; $base_scope)"
   [ -z "$env_pass" ] || echo "- gate env passed: $env_pass (ANT_GATE_ENV_PASS)"

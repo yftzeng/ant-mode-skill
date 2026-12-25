@@ -64,7 +64,8 @@ Feature: Rate limit per API key
    - every layer;
    - the spec -> test mapping (UNMAPPED fails the run);
    - layers not run, as `<layer> n-a|unavailable|substituted <reason>` lines in `.ant/work/<name>/skip`;
-   - the honest notes, from `.ant/work/<name>/notes.md`.
+   - the honest notes, from `.ant/work/<name>/notes.md`;
+   - `- heavy slot:` how long it waited for the host's one heavy slot. A run that executes a layer takes the slot first (a lock in `${ANT_HEAVY_DIR:-${XDG_RUNTIME_DIR:-/tmp}/ant-heavy-<uid>}`), waits for a live holder with one line and none per poll (`--no-wait`: `BUSY`, exit 75), takes over a dead one (pid gone, or reused: another start time in `/proc`) in one line, and gives it back on every way out; the wait is no layer's time. A run started from a layer of the holder does not wait on it (`ANT_HEAVY_HELD`). The line names the slot directory: it keeps runs from overlapping by accident and is not a gate (a directory of one's own is a queue of one). `heavy_slot=off`, read from HEAD's `.ant/config` only, turns it off for a host that wants parallel runs.
 8. **`scripts/commit.sh --change <name> -F - -- <code> <tests> <features> <decisions>`** checks every link above and appends the trailers.
 
 ## The outcome: one line before approval
