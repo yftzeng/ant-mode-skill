@@ -134,6 +134,13 @@ Feature: backlog
     And   a tag on an open entry naming no declared plan, a plan declared twice, two plans with one rank, and a plan file that is absolute or climbs out with ".." are each drift naming the line: show ends with the drift count and exits 1, check ends FAILED and exits 1; a tag on a closed entry is not judged and "default" never needs declaring
     And   a backlog with no declaration and no tag reads as before, every open entry in "default", with no drift; the plan file is named, never opened
     And   a backlog_plan_re= without a group, or a backlog_plan_decl_re= without the named groups name and rank, fails with exit 2 naming the key
+
+  @S-backlog-018
+  Scenario: one machine-readable line per plan
+    Given the backlog of S-backlog-017, some tagged entries closed
+    When  ant backlog show --plans runs
+    Then  it prints, in rank order and default last, one line per plan "PLAN " followed by one JSON object in ASCII (name, rank or null for an undeclared default, state "open" when it has open entries else "clear", open, done = its closed entries still in the file, next = its highest-priority open entry first in the file as line, pri and text, or null, file), and nothing else before the verdict line, so a session task list can be generated from it and never written by hand
+    And   drift still ends it with exit 1, as show does
 ```
 
 ## Must NOT
@@ -167,3 +174,4 @@ Feature: backlog
 - 2026-12-07 · ~S-backlog-016 · decision: none -- review round 1 (sonnet, opus security lens): a newline in why drew a second, unchecked Fastest line with exit 0, and escape, zero-width and fullwidth forms passed the label check; why now refuses control and format characters and the label check folds NFKC; the width refusal quoted the whole line and deeply nested JSON gave a traceback
 - 2026-12-07 · ~S-backlog-016 · decision: none -- review round 2 (sonnet, opus security lens): the round-1 refusal covered only fastest, so a newline in a title, item or aside still drew an unchecked Fastest line and an escape in cost reached the terminal, and U+2028 / U+2029 (Zl, Zp) passed; every printed line of a backlog timeline is now checked once, where the fields converge; schedule timelines are out of this change's scope
 - 2026-12-25 · +S-backlog-017 · decision: none -- operator 2026-12-25 (docubank, plan-first progress): progress was read entry by entry, while the work runs as a few ranked plans; every entry now belongs to at least one plan (untagged = default, so old files stay valid), declared in the backlog file itself so no new file is read and an untrusted clone is counted the same way. Rejected: a plan list in .ant/config (not read in an untrusted repository, so every tag there would read undeclared, and it is policy, not progress) and a separate plans file (a second file read through the same guards: links, tracking, size, FIFO)
+- 2026-12-25 · +S-backlog-018 · decision: none -- coordinator 2026-12-25: the operator's plan mirrors per-plan progress into the session's checklist later (generated, never hand-kept), so show gains one JSON line per plan to generate it from; JSON in ASCII so an entry's text cannot add a line or a terminal escape

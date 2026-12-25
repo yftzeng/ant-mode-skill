@@ -987,6 +987,33 @@ check "plans: an undeclared tag, a plan declared twice, a shared rank and an abs
 "$ANT" backlog check > "$T/pl4" 2>&1; rc=$?
 check "plans: check fails on the same drift" '[ $rc -eq 1 ] && grep -qF "plan ghost is not declared" "$T/pl4" && last "$T/pl4" | grep -q "FAILED" || { tail -3 "$T/pl4"; false; }'
 check "plans: the plan file is named, never opened" '! grep -q "root:" "$T/pl3" "$T/pl4"'
+# @S-backlog-018
+git show HEAD~1:docs/backlog.md > "$T/pl-clean.md" && cp "$T/pl-clean.md" docs/backlog.md && git add -A && git commit -q --no-verify -m pl3
+"$ANT" backlog show --plans > "$T/pj" 2>&1; rc=$?
+check "plans --plans: one PLAN line of ASCII JSON per plan, rank order, default last, nothing else before the verdict" \
+  '[ $rc -eq 0 ] && [ "$(grep -c "^PLAN {" "$T/pj")" -eq 3 ] && [ "$(grep -vc "^PLAN {" "$T/pj")" -eq 1 ] && last "$T/pj" | grep -q "^ant backlog: " && ! LC_ALL=C grep -q "[^ -~]" <(grep "^PLAN" "$T/pj") || { cat "$T/pj"; false; }'
+check "plans --plans: name, rank, state, open, done, next and file per plan" \
+  'grep "^PLAN" "$T/pj" | sed "s/^PLAN //" | python3 -c "
+import json,sys
+r=[json.loads(l) for l in sys.stdin]
+assert [p[\"name\"] for p in r]==[\"billing\",\"onprem\",\"default\"], r
+b,o,d=r
+assert (b[\"rank\"],b[\"state\"],b[\"open\"],b[\"done\"],b[\"file\"])==(1,\"open\",2,0,\"docs/plans/billing.md\"), b
+assert b[\"next\"][\"line\"]==10 and b[\"next\"][\"pri\"]==\"P1\" and \"refund floor\" in b[\"next\"][\"text\"], b
+assert (o[\"open\"],o[\"next\"][\"line\"])==(1,11), o
+assert (d[\"rank\"],d[\"open\"],d[\"done\"],d[\"file\"])==(None,1,0,\"\"), d
+"'
+printf -- '- `P3` (fixed) **billing done** `plan:billing` -- landed\n- `P2` (fixed) **onprem done** `plan:onprem` -- landed\n' >> docs/backlog.md
+sed -i 's/^- `P2` \*\*two plans\*\* `plan:billing,onprem`.*$/- `P2` (fixed) **two plans** `plan:billing,onprem` -- shared/' docs/backlog.md
+git add -A && git commit -q --no-verify -m pl4
+"$ANT" backlog show --plans > "$T/pj2" 2>&1
+check "plans --plans: done counts closed tagged entries; a plan with nothing open is clear, next null" \
+  'grep "^PLAN" "$T/pj2" | sed "s/^PLAN //" | python3 -c "
+import json,sys
+r={p[\"name\"]:p for p in map(json.loads, sys.stdin)}
+assert (r[\"billing\"][\"open\"],r[\"billing\"][\"done\"])==(1,2), r
+assert (r[\"onprem\"][\"state\"],r[\"onprem\"][\"open\"],r[\"onprem\"][\"done\"],r[\"onprem\"][\"next\"])==(\"clear\",0,2,None), r
+"'
 cd "$R" || exit 2
 "$ANT" backlog show > "$T/pl5" 2>&1
 check "plans: a backlog with no declaration and no tag puts every open entry in default, no drift" \
