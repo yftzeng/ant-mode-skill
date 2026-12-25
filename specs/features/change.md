@@ -46,13 +46,20 @@ Feature: one change, one approval
   Scenario: a change can start from a named base
     When  ant change new rate-limit --base <rev>
     Then  .ant/work/rate-limit/base holds <rev> resolved to its full commit sha
-    And   a <rev> that names no commit, is not an ancestor of HEAD (HEAD itself counts), starts with "-" or is left empty is refused with exit 2 and nothing is written; the value never reaches git as an option
+    And   a <rev> that names no commit, is not an ancestor of HEAD (HEAD itself counts), starts with "-" or is left empty is refused with exit 2 and nothing is written; a value starting with "-" is refused by ant itself ("is not a revision") and never reaches git as an argument
   @S-change-009
   Scenario: a base behind which the change's own commits may hide is named
-    Given mainline_ref names a branch and HEAD has N > 0 commits not in it
+    Given mainline_ref names a branch and HEAD, on a branch or detached, has N > 0 commits not in it
     When  ant change new rate-limit without --base
-    Then  the base is still HEAD (a change stacked on another change's branch is legitimate) and one line says: "ant change: HEAD is N commit(s) ahead of <mainline> -- they count as already in the base; if they are this change's, start it from there: rm -r .ant/work/rate-limit && ant change new rate-limit --base <merge-base sha>" (the full sha), and that command, run as printed, leaves the base at the merge-base
-    And   with no mainline, a "!" answer from mainline_ref, HEAD not ahead, or --base given, no such line is printed
+    Then  the base is still HEAD (a change stacked on another change's branch is legitimate) and one line says: "ant change: HEAD is N commit(s) ahead of <mainline> -- they count as already in the base; if they are this change's, start it from there: ant change new rate-limit --base <merge-base sha>" (the full sha), and that command, run as printed, leaves the base at the merge-base and the outcome given with --outcome as it was
+    And   with no mainline, a "!" answer from mainline_ref, HEAD not ahead (a detached HEAD at the mainline included), or --base given, no such line is printed
+  @S-change-010
+  Scenario: an unapproved change's base can move, and nothing else of it
+    Given a change rate-limit with no approval, and an outcome, notes or a walk in .ant/work/rate-limit/
+    When  ant change new rate-limit --base <rev>
+    Then  only .ant/work/rate-limit/base changes, to <rev> resolved to its full commit sha, refused as in S-change-008 (then the base is as it was), and the line says the base moved from the old sha to the new one
+    And   on a change with an approval file it is refused with exit 1 and nothing is written: the approval is bound to the specs changed since the base, so the message says to remove .ant/work/rate-limit/approval, move the base and approve again
+    And   --outcome or --not beside it on an existing change is refused with exit 2 and nothing is written (the outcome has its verb: ant change outcome), and ant change new rate-limit without --base on an existing change stays refused as existing
 ```
 
 ## Must NOT
@@ -67,3 +74,4 @@ Feature: one change, one approval
 - 2026-12-07 · ~S-change-005 · decision: none -- review round 3: an unfilled <...> slot reads as none (the same predicate as evidence); the listed words now match the code
 - 2026-12-25 · +S-change-008 +S-change-009 · decision: none -- a branch that already held the change's commits (commit first, change record later) recorded the change's own last commit as its base, so its diff, evidence and approval covered nothing and nothing said so; --base names the true one, and the ahead-of-mainline line makes the silent case visible without refusing a stacked change
 - 2026-12-25 · ~S-change-009 · decision: none -- the printed advice named ant change new on the change it had just created, which is refused as existing; the line now removes the change record first, so the command works as printed
+- 2026-12-25 · ~S-change-008 ~S-change-009 +S-change-010 · decision: none -- operator (ant-mode 改進 item 6): the ahead advice `rm -r .ant/work/<name> && ant change new ...` deleted an outcome written with new --outcome, so ant change new --base on an existing unapproved change now moves only its base and the advice is that command (loser: a separate verb such as `ant change base`, one more verb for the same act; the advice and S-change-008 already name `new --base`); the "-" guard test passed without the guard because git refused those values first, so the test now asserts ant refuses them and no git argument carries them; the ahead line on a detached HEAD is tested, not traced

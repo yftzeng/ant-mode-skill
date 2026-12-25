@@ -165,19 +165,44 @@ check "change new --base: no such revision is refused, exit 2, nothing written" 
   '"$ANT" change new cb3 --base nosuchrev > "$T/cb3" 2>&1; [ $? -eq 2 ] && [ ! -e .ant/work/cb3 ]'
 check "change new --base: a commit not an ancestor of HEAD is refused, exit 2, nothing written" \
   '"$ANT" change new cb4 --base other > "$T/cb4" 2>&1; [ $? -eq 2 ] && [ ! -e .ant/work/cb4 ] && grep -q "ancestor" "$T/cb4"'
-check "change new --base: a value starting with - is refused, exit 2, nothing written" \
-  '"$ANT" change new cb5 --base --all > "$T/cb5" 2>&1; r1=$?; "$ANT" change new cb5 --base -h >/dev/null 2>&1; r2=$?; [ $r1 -eq 2 ] && [ $r2 -eq 2 ] && [ ! -e .ant/work/cb5 ]'
+# git refuses these values itself, so exit 2 alone cannot tell the guard ran:
+# a git that logs its arguments shows the value never reaches it, and the
+# message is the guard's own.
+mkdir -p "$T/gitlog"; REALGIT="$(command -v git)"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" >> "%s/gitlog/args"\nexec "%s" "$@"\n' "$T" "$REALGIT" > "$T/gitlog/git"; chmod +x "$T/gitlog/git"
+check "change new --base: a value starting with - is refused by ant, exit 2, nothing written, never given to git" \
+  ': > "$T/gitlog/args"; PATH="$T/gitlog:$PATH" "$ANT" change new cb5 --base --zq9x > "$T/cb5" 2>&1; r1=$?; PATH="$T/gitlog:$PATH" "$ANT" change new cb5 --base -zq9x > "$T/cb5b" 2>&1; r2=$?; [ $r1 -eq 2 ] && [ $r2 -eq 2 ] && [ ! -e .ant/work/cb5 ] && grep -q "is not a revision" "$T/cb5" && grep -q "is not a revision" "$T/cb5b" && [ -s "$T/gitlog/args" ] && ! grep -q zq9x "$T/gitlog/args"'
 check "change new --base: empty or missing is refused, exit 2, nothing written" \
   '"$ANT" change new cb6 --base "" >/dev/null 2>&1; r1=$?; "$ANT" change new cb6 --base >/dev/null 2>&1; r2=$?; [ $r1 -eq 2 ] && [ $r2 -eq 2 ] && [ ! -e .ant/work/cb6 ]'
 # @S-change-009
 check "change new: HEAD ahead of the mainline is named, the base stays HEAD" \
-  '"$ANT" change new cb7 > "$T/cb7" 2>&1 && [ "$(cat .ant/work/cb7/base)" = "$(git rev-parse HEAD)" ] && grep -qxF "ant change: HEAD is 2 commit(s) ahead of main -- they count as already in the base; if they are this change'"'"'s, start it from there: rm -r .ant/work/cb7 && ant change new cb7 --base $MB" "$T/cb7"'
-check "change new: the printed command, run as printed, leaves the base at the merge-base" \
-  'cmd="$(sed -n "s/^ant change: HEAD is .*start it from there: //p" "$T/cb7")"; [ -n "$cmd" ] && ( ant() { "$ANT" "$@"; }; eval "$cmd" ) >/dev/null 2>&1 && [ "$(cat .ant/work/cb7/base)" = "$MB" ]'
+  '"$ANT" change new cb7 --outcome "a user sees cb7 work" > "$T/cb7" 2>&1 && [ "$(cat .ant/work/cb7/base)" = "$(git rev-parse HEAD)" ] && grep -qxF "ant change: HEAD is 2 commit(s) ahead of main -- they count as already in the base; if they are this change'"'"'s, start it from there: ant change new cb7 --base $MB" "$T/cb7"'
+echo "a note" > .ant/work/cb7/notes; cp .ant/work/cb7/outcome "$T/cb7.outcome"
+check "change new: the printed command, run as printed, leaves the base at the merge-base and keeps the outcome and notes" \
+  'cmd="$(sed -n "s/^ant change: HEAD is .*start it from there: //p" "$T/cb7")"; [ -n "$cmd" ] && ( ant() { "$ANT" "$@"; }; eval "$cmd" ) >/dev/null 2>&1 && [ "$(cat .ant/work/cb7/base)" = "$MB" ] && cmp -s .ant/work/cb7/outcome "$T/cb7.outcome" && [ "$(cat .ant/work/cb7/notes)" = "a note" ]'
 check "change new --base: no ahead line" '"$ANT" change new cb8 --base main > "$T/cb8" 2>&1 && ! grep -q "ahead of" "$T/cb8"'
 git checkout -q main
 check "change new: on the mainline itself, no ahead line" '"$ANT" change new cb9 > "$T/cb9" 2>&1 && ! grep -q "ahead of" "$T/cb9"'
+# @S-change-009: a detached HEAD, ahead and at the mainline.
+git checkout -q --detach feat
+check "change new: a detached HEAD ahead of the mainline is named, with the count and the merge-base" \
+  '"$ANT" change new cb12 > "$T/cb12" 2>&1 && [ "$(cat .ant/work/cb12/base)" = "$(git rev-parse feat)" ] && grep -qxF "ant change: HEAD is 2 commit(s) ahead of main -- they count as already in the base; if they are this change'"'"'s, start it from there: ant change new cb12 --base $MB" "$T/cb12"'
+git checkout -q --detach main
+check "change new: a detached HEAD at the mainline, no ahead line" '"$ANT" change new cb13 > "$T/cb13" 2>&1 && [ "$(cat .ant/work/cb13/base)" = "$MB" ] && ! grep -q "ahead of" "$T/cb13"'
 git checkout -q feat
+# @S-change-010
+newch cb14; echo "a note" > .ant/work/cb14/notes; cp -p .ant/work/cb14/outcome .ant/work/cb14/walk "$T/"
+check "change new --base on an existing unapproved change: only the base moves, and the line says from what to what" \
+  '"$ANT" change new cb14 --base main > "$T/cb14" 2>&1 && [ "$(cat .ant/work/cb14/base)" = "$MB" ] && cmp -s .ant/work/cb14/outcome "$T/outcome" && cmp -s .ant/work/cb14/walk "$T/walk" && [ "$(cat .ant/work/cb14/notes)" = "a note" ] && grep -qF "$(git rev-parse feat | cut -c1-12)" "$T/cb14" && grep -qF "${MB:0:12}" "$T/cb14" && grep -q "moved" "$T/cb14"'
+check "change new --base on an existing change: a revision refused as for a new one leaves the base as it was" \
+  '"$ANT" change new cb14 --base nosuchrev >/dev/null 2>&1; r1=$?; "$ANT" change new cb14 --base other >/dev/null 2>&1; r2=$?; "$ANT" change new cb14 --base -zq9x >/dev/null 2>&1; r3=$?; [ $r1 -eq 2 ] && [ $r2 -eq 2 ] && [ $r3 -eq 2 ] && [ "$(cat .ant/work/cb14/base)" = "$MB" ]'
+check "change new --base on an existing change: --outcome beside it is refused, exit 2, nothing written" \
+  '"$ANT" change new cb14 --base HEAD --outcome "a user sees other work" > "$T/cb14o" 2>&1; [ $? -eq 2 ] && [ "$(cat .ant/work/cb14/base)" = "$MB" ] && cmp -s .ant/work/cb14/outcome "$T/outcome" && grep -q "ant change outcome" "$T/cb14o"'
+check "change new on an existing change without --base: still refused as existing" \
+  '! "$ANT" change new cb14 > "$T/cb14e" 2>&1 && grep -q "cb14 exists" "$T/cb14e" && [ "$(cat .ant/work/cb14/base)" = "$MB" ]'
+newch cb15; "$ANT" change approve cb15 >/dev/null 2>&1
+check "change new --base on an approved change: refused, exit 1, base and approval kept, the message says what to do" \
+  'cp -p .ant/work/cb15/approval "$T/cb15.approval"; "$ANT" change new cb15 --base main > "$T/cb15" 2>&1; [ $? -eq 1 ] && [ "$(cat .ant/work/cb15/base)" = "$(git rev-parse HEAD)" ] && cmp -s .ant/work/cb15/approval "$T/cb15.approval" && grep -qF "rm .ant/work/cb15/approval" "$T/cb15" && grep -q "approve again" "$T/cb15"'
 echo "mainline=nosuch" >> .ant/config
 check "change new: a ! answer from mainline_ref prints no ahead line" '"$ANT" change new cb10 > "$T/cb10" 2>&1 && ! grep -q "ahead of" "$T/cb10"'
 git checkout -q .ant/config; git branch -q -m main trunk
