@@ -22,7 +22,7 @@ struck through (`- ~~`P1`...`), and no closed marker (backlog_closed_re=)
 follows the priority. Headings (`#` to `######`) group entries.
 
 Library (used by `ant backlog` and by a repo's own lint): open_items, counts,
-declared, check, section_pairs, time_blocked, deployed_shas,
+declared, check, plans, plan_progress, section_pairs, time_blocked, deployed_shas,
 stale_deploy_markers, unjudgeable_deploy_claims, load_config, active. They
 take text, not files, and what needs git or a clock (is_ancestor, today) is
 passed in, so their tests need neither. Each takes cfg=; without it the
@@ -30,7 +30,7 @@ active config is read once from the repo's .ant/config.
 
 Command (`ant backlog` runs it; a repo's gate may run its vendored copy
 without the plugin). The last line is the verdict, the exit status matches:
-    python3 scripts/_backlog_ranking.py [--root DIR] facts [--pri P0,P1] [--today YYYY-MM-DD]
+    python3 scripts/_backlog_ranking.py [--root DIR] facts [--pri P0,P1] [--today YYYY-MM-DD] [--plans]
     python3 scripts/_backlog_ranking.py [--root DIR] check [--deployed SHA]
     python3 scripts/_backlog_ranking.py [--root DIR] config
 --no-config (before the subcommand) reads the defaults only, never
@@ -93,6 +93,13 @@ KEYS: list[tuple[str, str, str]] = [
      "it, never raise it without saying which citation and why)"),
     ("backlog_lang", "en",
      "the language of the rendered table and timeline: en, zh-TW or zh-CN"),
+    ("backlog_plan_re", r"`plan:([a-z0-9][a-z0-9._-]{0,39}(?:,[a-z0-9][a-z0-9._-]{0,39})*)`",
+     "a plan tag on an entry line: group 1 the plan names, comma separated; "
+     "an open entry with none belongs to the plan default"),
+    ("backlog_plan_decl_re",
+     r"^\s*[-*] plan `(?P<name>[a-z0-9][a-z0-9._-]{0,39})` rank (?P<rank>\d{1,4})(?: -- (?P<file>\S+))?",
+     "a plan declaration line: named groups name and rank, optional file "
+     "(the plan's own document, named and never opened)"),
 ]
 DEFAULTS = {k: v for k, v, _ in KEYS}
 KINDS = ("count", "bands", "top")
@@ -173,6 +180,12 @@ class Config:
         if v["backlog_lang"] not in ("en", "zh-TW", "zh-CN"):
             raise ConfigError(f"backlog_lang={v['backlog_lang']} is not en, zh-TW or zh-CN")
         self.lang = v["backlog_lang"]
+        self.plan = _rx("backlog_plan_re", v["backlog_plan_re"])
+        if self.plan.groups < 1:
+            raise ConfigError("backlog_plan_re= needs a group: the plan names, comma separated")
+        self.plan_decl = _rx("backlog_plan_decl_re", v["backlog_plan_decl_re"])
+        if not {"name", "rank"} <= set(self.plan_decl.groupindex):
+            raise ConfigError("backlog_plan_decl_re= needs the named groups name and rank")
 
     def _tables(self, spec: str) -> list[Table]:
         out, seen = [], set()
@@ -378,6 +391,112 @@ def declared(text: str, cfg: Config | None = None) -> dict:
     return d
 
 
+DEFAULT_PLAN = "default"
+
+
+def plans(text: str, cfg: Config | None = None) -> tuple[list[dict], dict[str, dict[str, int]], list[str]]:
+    """(declared plans in rank order, open count per plan and priority, drift).
+    The per-plan done count and next entry are plan_progress()'s.
+
+    A plan is declared by a line backlog_plan_decl_re= matches, anywhere in
+    the backlog; an open entry belongs to every plan its line tags, or to
+    "default" when it tags none. The plan file is named, never opened. One
+    pass over the lines: nothing here grows faster than the file."""
+    c = cfg or active()
+    decl: list[dict] = []
+    first: dict[str, int] = {}
+    bad: list[str] = []
+    for lineno, line in enumerate(text.split("\n"), 1):
+        m = c.plan_decl.match(line)
+        if not m:
+            continue
+        name, rank, f = m.group("name"), int(m.group("rank")), (m.groupdict().get("file") or "")
+        if name in first:
+            bad.append(f"L{lineno}: plan {name} is declared twice (first on L{first[name]})")
+            continue
+        for d in decl:
+            if d["rank"] == rank:
+                bad.append(f"L{lineno}: plans {d['name']} and {name} share rank {rank}")
+        if f and (f.startswith("/") or f.startswith("~") or ".." in Path(f).parts):
+            bad.append(f"L{lineno}: plan {name} names the file {f}, outside the repository")
+        first[name] = lineno
+        decl.append({"name": name, "rank": rank, "file": f, "line": lineno})
+    decl.sort(key=lambda d: d["rank"])
+    prog = _progress(text, c, set(first) | {DEFAULT_PLAN}, bad)
+    return decl, {n: v["cnt"] for n, v in prog.items()}, bad
+
+
+def _tags(c: Config, line: str) -> list[str]:
+    names: list[str] = []
+    for m in c.plan.finditer(line):
+        names += [n for n in m.group(1).split(",") if n and n not in names]
+    return names
+
+
+def _progress(text: str, c: Config, known: set[str], bad: list[str]) -> dict[str, dict]:
+    """Per known plan: open count per priority, done (closed entries the item
+    pattern still reads) and next (the highest-priority open entry, first in
+    the file). Drift for an open entry's unknown tag goes to bad."""
+    per = {n: {"cnt": {p: 0 for p in c.priorities}, "done": 0, "next": None} for n in known}
+    rank = {p: i for i, p in enumerate(c.priorities)}
+    for ln, line in enumerate(text.split("\n"), 1):
+        if HEAD.match(line):
+            continue
+        m = c.item.match(line)
+        if not m:
+            continue
+        pri, is_open = m.group(1), c.is_open(m.group(2))
+        names = _tags(c, line)
+        if is_open:
+            for n in names:
+                if n not in known:
+                    bad.append(f"L{ln}: plan {n} is not declared (declare it: - plan `{n}` rank <n> -- <file>)")
+        for n in [n for n in names if n in known] or ([] if names else [DEFAULT_PLAN]):
+            v = per[n]
+            if not is_open:
+                v["done"] += 1
+            elif pri in v["cnt"]:
+                v["cnt"][pri] += 1
+                if v["next"] is None or rank[pri] < rank[v["next"]["pri"]]:
+                    rest = c.plan.sub("", m.group(2)).strip()
+                    v["next"] = {"line": ln, "pri": pri, "text": re.sub(r"\s+", " ", rest)[:120]}
+    return per
+
+
+def plan_progress(text: str, cfg: Config | None = None) -> list[dict]:
+    """One record per plan, rank order, default last unless declared: name,
+    rank (None for an undeclared default), state, open, done, next, file."""
+    c = cfg or active()
+    decl, _, _ = plans(text, c)
+    prog = _progress(text, c, {d["name"] for d in decl} | {DEFAULT_PLAN}, [])
+    rows = [(d["name"], d["rank"], d["file"]) for d in decl]
+    if DEFAULT_PLAN not in {d["name"] for d in decl}:
+        rows.append((DEFAULT_PLAN, None, ""))
+    out = []
+    for name, rank, f in rows:
+        v = prog[name]
+        n = sum(v["cnt"].values())
+        out.append({"name": name, "rank": rank, "state": "open" if n else "clear", "open": n,
+                    "done": v["done"], "next": v["next"], "file": f})
+    return out
+
+
+def _plan_lines(c: Config, text: str) -> list[str]:
+    decl, per, _ = plans(text, c)
+    if not decl:
+        n = sum(per[DEFAULT_PLAN].values())
+        return [f"  PLANS: none declared -- every open entry is in default ({n} open)"]
+    out = [f"  PLANS: {len(decl)} declared, by rank; an untagged open entry is in default"]
+    for d in decl:
+        cnt = per[d["name"]]
+        tail = f" -- {d['file']}" if d["file"] else ""
+        out.append(f"    #{d['rank']} {d['name']}: {sum(cnt.values())} open ({_tally(c, cnt)}){tail}")
+    if not any(d["name"] == DEFAULT_PLAN for d in decl):
+        cnt = per[DEFAULT_PLAN]
+        out.append(f"    default: {sum(cnt.values())} open ({_tally(c, cnt)})")
+    return out
+
+
 def _label(prios: Iterable[str]) -> str:
     return "+".join(prios)
 
@@ -395,6 +514,7 @@ def check(text: str, cfg: Config | None = None) -> list[str]:
     for ln, pri, _ in open_items(text, c):
         if pri not in scale:
             bad.append(f"line {ln}: priority {pri} is not in backlog_priorities=")
+    bad += plans(text, c)[2]
     # A summary line the repo configured and that is gone is drift: finding
     # nothing must not read as "nothing disagrees" (N-backlog-002).
     if "backlog_summary_re" in c.set_keys and c.summary and "total" not in d:
@@ -776,10 +896,28 @@ def _missing(c: Config, name: str, verb: str) -> int:
     return 2
 
 
-def cmd_facts(c: Config, name: str, pri: list[str], today: date) -> int:
+def cmd_plans(c: Config, name: str, text: str) -> int:
+    """S-backlog-018: one "PLAN <json>" line per plan, then the verdict. JSON
+    in ASCII: an entry's text can add no line and no terminal escape."""
+    import json
+    for p in plan_progress(text, c):
+        print("PLAN " + json.dumps(p, ensure_ascii=True, separators=(",", ":")))
+    drift = check(text, c)
+    cnt = counts(text, c)
+    tail = f"{sum(cnt.values())} open ({_tally(c, cnt)})"
+    if drift:
+        print(f"{name}: {tail}; {len(drift)} drift(s) -- run ant backlog show to read them")
+        return 1
+    print(f"{name}: {tail}")
+    return 0
+
+
+def cmd_facts(c: Config, name: str, pri: list[str], today: date, as_plans: bool = False) -> int:
     text, where = _read(c)
     if text is None:
         return _missing(c, name, "show")
+    if as_plans:
+        return cmd_plans(c, name, text)
     lines = text.split("\n")
     cnt = counts(text, c)
     total = sum(cnt.values())
@@ -790,6 +928,8 @@ def cmd_facts(c: Config, name: str, pri: list[str], today: date) -> int:
     d = declared(text, c)
     if not d:
         print("  - no summary line and no ranking table found: nothing to cross-check the counts against")
+    for ln_ in _plan_lines(c, text):
+        print(ln_)
     blocked = time_blocked(text, today, c)
     print(f"  TIME-GATED: {len(blocked)} -- leave them off the table until their date, and name them under it")
     for ln, until, src in blocked:
@@ -840,6 +980,12 @@ def cmd_check(c: Config, name: str, deployed: str) -> int:
     else:
         print("  - no summary line and no ranking table found: the counts are not cross-checked"
               " (backlog_summary_re=, backlog_tables=)")
+
+    print("== plans ==")
+    decl = plans(text, c)[0]
+    print(f"  · plans: {len(decl)} declared (a tag naming none is drift, above)")
+    for ln_ in _plan_lines(c, text)[1:]:
+        print(ln_)
 
     print("== commits the entries cite ==")
     # No __pycache__ beside the kit: in a repo it is an untracked directory,
@@ -995,9 +1141,12 @@ def _main(argv: list[str] | None) -> int:
     if cmd == "facts":
         pri: list[str] = []
         today = date.today()
+        as_plans = False
         while args:
             a = args.pop(0)
-            if a == "--pri" and args:
+            if a == "--plans":
+                as_plans = True
+            elif a == "--pri" and args:
                 pri = [p for p in args.pop(0).split(",") if p]
             elif a == "--today" and args:
                 try:
@@ -1008,7 +1157,7 @@ def _main(argv: list[str] | None) -> int:
             else:
                 print(f"{name}: unknown argument '{a}'")
                 return 2
-        return cmd_facts(c, name, pri, today)
+        return cmd_facts(c, name, pri, today, as_plans)
     if cmd == "check":
         deployed = ""
         while args:

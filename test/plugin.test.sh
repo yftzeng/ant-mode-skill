@@ -33,7 +33,11 @@ ROUTING_MAX=2048
 # 12.75 KB until 2026-12-07: the outcome line before approval (loop step 1, one
 # rule row, the walk in Done) measured 293 bytes with none left; the loop is
 # where an agent reads it before acting. Its detail is in workflow.md.
-SKILL_MAX=13440
+# 13.125 KB until 2026-12-25: the two plan rows (one source of progress, a
+# new plan's rank asked) measured 290 bytes with 50 left; a rule an agent
+# breaks mid-session has to be in the table it rereads. Their detail is in
+# references/backlog.md (Plans) and the antchup skill.
+SKILL_MAX=13696
 
 # ---------------------------------------------------------------- manifests
 check "plugin.json names the plugin" 'grep -q "\"name\": *\"ant-mode\"" "$P/.claude-plugin/plugin.json"'

@@ -22,6 +22,21 @@ It prints the open count per priority, every **drift** (a summary line or rankin
 - **Do not report that the file was edited.** It is the user's file; derive the numbers again each time.
 - **No counter, no numbers.** If `ant backlog` cannot read the backlog, say "totals not verified" and print none. A missing number reads as missing; a hand-counted wrong one does not.
 
+### Plans: every entry belongs to one
+
+The work runs as a few ranked plans, and progress is read per plan first. A plan is declared in the backlog file itself, one line each, anywhere in it:
+
+```
+- plan `billing` rank 1 -- docs/plans/billing.md
+- plan `onprem` rank 2 -- docs/plans/onprem.md
+```
+
+An entry joins a plan by a tag on its line, `` `plan:billing` `` or `` `plan:billing,onprem` `` for two; an open entry with no tag is in the plan `default`, so a backlog written before plans is still valid and reads as all `default`. `show` lists each plan by rank with its open count per priority and its file (named, never opened), `default` last unless it is declared; `show` and `check` call drift a tag naming no declared plan, a plan declared twice, two plans with one rank, and a plan file that is absolute or climbs out with `..`. A tag on a closed entry is history and is not judged.
+
+- **For a machine**: `ant backlog show --plans` prints one line per plan, `PLAN ` and ASCII JSON `{"name", "rank", "state": "open"|"clear", "open", "done", "next": {"line", "pri", "text"}|null, "file"}`, rank order, `default` last (rank `null` unless declared), then the verdict. A session checklist is generated from these lines, never written by hand.
+- **A new plan's rank is the user's call**: before declaring one, ask its rank against the open plans in one question, your recommended rank first with why (context, impact, severity), the other ranks after it.
+- **Why in the file, not in `.ant/config`**: an untrusted clone's config is not read, so every tag there would read undeclared, and the plan list is progress, which changes weekly, not policy; a separate plans file would be a second file read through every guard the backlog file has.
+
 ## 2. Staleness: prove each candidate is not already fixed
 
 Only for the candidates going into the table, not for every entry:
@@ -153,6 +168,8 @@ Everything a repo writes its own way is a key in `.ant/config`; `ant backlog con
 | `backlog_quote_re` | double quotes, straight or curly | quoted words are talk about the words, not a claim |
 | `backlog_dangling_baseline` | `0` | dangling citations tolerated: lower it, never raise it without saying which and why |
 | `backlog_lang` | `en` | the table and timeline language: `en`, `zh-TW`, `zh-CN` |
+| `backlog_plan_re` | `` `plan:<name>[,<name>]` `` | a plan tag on an entry line, group 1 the names; an open entry with none is in `default` |
+| `backlog_plan_decl_re` | ``- plan `<name>` rank <n> -- <file>`` | a plan declaration line, named groups `name` and `rank`, optional `file` |
 
 The three table kinds: **count** -- the heading states how many entries of its priorities are open; **bands** -- the heading states that count and each band row a part, and the parts add up to it; **top** -- the heading states how many entries the rows cover out of the universe (all open entries of its priorities), each row gives a section's count per priority and a total, and the rows must be the top sections by total (ties pass; a section that grew past the smallest row without being listed fails).
 

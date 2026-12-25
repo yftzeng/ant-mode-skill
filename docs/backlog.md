@@ -2,7 +2,7 @@
 
 Not done yet. An entry is a shape seen once, not a fact: check it is still true before working on it, and delete it in the change that lands it. Ranked with `ant backlog` (`skills/ant-mode/references/backlog.md`); this file uses the generic layout, so no `backlog*` key is set.
 
-Open items: 70 -- `P0` 0 / `P1` 0 / `P2` 13 / `P3` 57 / `P4` 0
+Open items: 71 -- `P0` 0 / `P1` 0 / `P2` 14 / `P3` 57 / `P4` 0
 
 ## Measuring ant-mode itself, and the 0.13.0 leftovers
 
@@ -54,6 +54,7 @@ Open items: 70 -- `P0` 0 / `P1` 0 / `P2` 13 / `P3` 57 / `P4` 0
 
 ## Backlog counter and catch-up
 
+- `P2` **propose merging similar entries across plans** -- with plans declared (S-backlog-017), two plans can each hold an entry for one defect, and two plans whose worktrees touch the same files race and conflict; nothing names either. Wanted: an `ant backlog` report (a subcommand or part of `show`) listing candidate pairs with why (shared files or headings, the same cited path or commit, overlapping worktree diffs from `git worktree list` and `git diff --name-only <base>`), proposing only, never editing. Learned in planfirst: the per-plan records (`ant backlog show --plans`) give the entries per plan and their lines; similarity of free text needs a measured threshold (`references/measure.md`) or it reads as noise; the worktree half needs the branch's base, which `.ant/work/<name>` records. Operator 2026-12-25, ant-mode 改進 item 4.
 - `P3` **trust follows a path, not content** -- `ant.trustedRepo` trusts a directory, as git's safe.directory does: a contributor's branch checked out for review, or another repository later cloned to a trusted path, is trusted too, and its `.ant/config` can then name the user's ignored `.env` as the queue on "done?" or run its `deployed_sha_cmd=` on "what next" (its `gate=` already runs on commit). Fix, if it matters: bind trust to a hash of the trusted `.ant/config`, or keep a tracked rule for key-named files inside trusted repositories.
 - `P3` **trusted layouts that fail closed** -- an entry spelt through a symlinked parent (or a `~/` with HOME reached through a link) is not matched, since only the real path is compared (the printed command uses the real path); with HOME unset a `~/` entry makes git drop every entry; entries in an included git config file are not read (`--global` does not follow includes); a linked worktree of a bare repository or of a checkout with a separate git directory must be listed itself. Each reads "not trusted" with the right command, never trusted wrongly.
 - `P3` **job files committed in a trusted repository** -- with the tracked-job check gone, a pid and log a trusted repository commits read as a running job with the committed line (a false fact, no file of the user's).

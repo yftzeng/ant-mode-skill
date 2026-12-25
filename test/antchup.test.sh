@@ -350,10 +350,10 @@ check "plans first: antchup gathers the plans from ant backlog show" 'grep -qF "
 check "plans first: since your last message and the schedule start with one line per plan in rank order" \
   'grep -qF "one line per plan in rank order (its state and its next step), then the rest" "$CU" && grep -qF "the plans first" <(sed -n "/^## The schedule plan/,\$p" "$CU")'
 check "one source: the rule table has the progress row, enforced by judgment" \
-  'sed -n "/<!-- rules:start -->/,/<!-- rules:end -->/p" "$AM" | grep -qF "| Progress lives in the records the repo checks (plans, backlog, \`ant status\`); never keep a second progress list (a session task list, a todo tool) beside them | judgment |"'
+  'grep -qF "| Progress lives in the records the repo checks (plans, backlog, \`ant status\`); never keep a second progress list (a session task list, a todo tool) beside them | judgment |" <<<"$(sed -n "/<!-- rules:start -->/,/<!-- rules:end -->/p" "$AM")"'
 # @S-antchup-015
 check "a new plan: the rank question is in the rule table, antchup and the backlog reference" \
-  'sed -n "/<!-- rules:start -->/,/<!-- rules:end -->/p" "$AM" | grep -qE "^\| A new plan: ask the user its rank against the open plans.*recommended.*\| judgment \|$" && grep -qF "ask its rank against the open plans" "$CU" && grep -qF "ask its rank against the open plans" "$BREF"'
+  'grep -qE "^\| A new plan: ask the user its rank against the open plans.*recommended.*\| judgment \|$" <<<"$(sed -n "/<!-- rules:start -->/,/<!-- rules:end -->/p" "$AM")" && grep -qF "ask its rank against the open plans" "$CU" && grep -qF "ask its rank against the open plans" "$BREF"'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

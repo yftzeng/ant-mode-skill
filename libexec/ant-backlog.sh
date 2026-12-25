@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# ant backlog [show] [--pri P0,P1] [--today YYYY-MM-DD]   the counts, drift, time-gated entries, candidates
+# ant backlog [show] [--pri P0,P1] [--today YYYY-MM-DD]   the counts, drift, time-gated entries, candidates, plans
+# ant backlog show --plans                               one "PLAN <json>" line per plan, then the verdict
 # ant backlog table [--lang L] [<rows.json>|-]           the ranked table, drawn (4-6 rows, plain cells)
 # ant backlog timeline [--lang L] <rows.json> <plan.json>   the Optimal plan as a timeline
 # ant backlog check [--deployed <sha>]                    drift, dangling commit citations, stale "not deployed"
@@ -24,7 +25,14 @@
 #          is wrong), the time-gated entries (clock mark, latest date still
 #          ahead: keep them off the table and name them under it), and the
 #          open entries of --pri (default the top two of the scale) with their
-#          line numbers. Exit 1 on drift.
+#          line numbers, and each declared plan by rank with its open
+#          counts (untagged entries are in default). Exit 1 on drift; a
+#          plan tag naming no declared plan is drift. --plans prints only
+#          one line per plan, "PLAN " + ASCII JSON {name, rank (null: the
+#          undeclared default), state open|clear, open, done (closed entries
+#          still in the file), next {line, pri, text} or null, file}, rank
+#          order, default last; then the verdict (an untrusted repository's
+#          notice line comes first: read the PLAN lines by their prefix).
 # table    rows.json = [{"n","item","why","size","cost"}, ...], optionally
 #          "route" (ready + "check" | checks-first + "owner" | owner-decision:
 #          a Route column); a cell with
@@ -67,12 +75,16 @@
 #   backlog_quote_re=           quoted text, ignored when reading a claim
 #   backlog_dangling_baseline=  dangling citations tolerated (default 0; lower only)
 #   backlog_lang=               table and timeline language: en, zh-TW, zh-CN (default en)
+#   backlog_plan_re=            a plan tag on an entry line: group 1 the names (default
+#                               "`plan:billing,onprem`"); none = the plan default
+#   backlog_plan_decl_re=       a plan declaration: groups name, rank, file (default
+#                               "- plan `billing` rank 1 -- docs/plans/billing.md")
 set -uo pipefail
 # shellcheck source=./lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 cd "$ROOT" || exit 2
 
-usage() { sed -n '2,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 have python3 || { echo "ant backlog: needs python3"; exit 2; }
 # No __pycache__ written next to the plugin's scripts: one in kit/scripts/
 # would read as a kit file to ant init and ant doctor.

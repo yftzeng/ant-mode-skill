@@ -961,14 +961,14 @@ cat > docs/backlog.md <<'PLANS'
 
 ## Items
 
-- `P1` **refund floor** `plan:billing` -- no floor
+- `P1` **refund floor** `plan:billing` -- no floor (退款)
 - `P2` **two plans** `plan:billing,onprem` -- shared
 - `P2` **untagged** -- in default
 - `P3` (fixed) **closed one** `plan:ghost` -- history, not judged
 PLANS
 git add -A && git commit -q --no-verify -m pl
 "$ANT" backlog show > "$T/pl1" 2>&1; rc=$?
-lno() { grep -n "$1" "$2" | head -1 | cut -d: -f1; }
+lno() { grep -n "$1" "$2" | sed -n 1p | cut -d: -f1; }
 check "plans: show lists each declared plan in rank order with its counts and file, default last" \
   '[ $rc -eq 0 ] && grep -qE "^    #1 billing: 2 open \(P0 0 / P1 1 / P2 1 / P3 0 / P4 0\) -- docs/plans/billing.md" "$T/pl1" && grep -qE "^    #2 onprem: 1 open .* -- docs/plans/onprem.md" "$T/pl1" && grep -qE "^    default: 1 open \(P0 0 / P1 0 / P2 1 / P3 0 / P4 0\)" "$T/pl1" && [ "$(lno "#1 billing" "$T/pl1")" -lt "$(lno "#2 onprem" "$T/pl1")" ] && [ "$(lno "#2 onprem" "$T/pl1")" -lt "$(lno "    default:" "$T/pl1")" ] || { cat "$T/pl1"; false; }'
 "$ANT" backlog check > "$T/pl2" 2>&1; rc=$?
