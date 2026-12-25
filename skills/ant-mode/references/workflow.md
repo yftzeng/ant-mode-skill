@@ -16,7 +16,7 @@ specs/                        product knowledge: readable without ant-mode
 
 Decision records sit beside the features, not inside them. Features are renamed, split and merged; decisions are history and often span several features. A decision names its features in a `| Features | a, b |` header row, and the index shows the decisions of each feature. A repo with its own layout maps it: `features=docs/specs`, `decisions=docs/decisions`. A file in a features directory without a ```gherkin block is a prose spec and is left alone.
 
-A repository that pins its ant (`ant_mode_version=`, `ant_mode_tree=` in `.ant/config`) calls `scripts/ant <cmd>`, the kit's launcher, instead of the plugin's `bin/ant`: it runs only the pinned ant-mode, exits 127 when none is found and 126 when none matches, and hashes only the payload ant loads, so a docs-only ant-mode commit re-pins nobody (specs/features/pin.md in ant-mode). A hand-written launcher is replaced by the vendored one, and the pin moves once.
+A repository that pins its ant (`ant_mode_version=`, `ant_mode_tree=` in `.ant/config`) calls `scripts/ant <cmd>`, the kit's launcher, instead of the plugin's `bin/ant`: it runs only the pinned ant-mode, exits 127 when none is found and 126 when none matches, and hashes only the payload ant loads, so a docs-only ant-mode commit re-pins nobody (specs/features/pin.md in ant-mode). A hand-written launcher is replaced by the vendored one, and the pin moves once. To move the pin: `ant pin keep-old <dir>` (the mainline runs with `ANT_MODE_HOME=<dir>` until the pin lands), move the default tree (`~/ant-mode-skill`) to the new release, `ant pin set <it>` (refused while the default search would not find it), commit, land, `rm -r <dir>`.
 
 ## A feature spec
 

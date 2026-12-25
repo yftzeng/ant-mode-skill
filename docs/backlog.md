@@ -2,7 +2,7 @@
 
 Not done yet. An entry is a shape seen once, not a fact: check it is still true before working on it, and delete it in the change that lands it. Ranked with `ant backlog` (`skills/ant-mode/references/backlog.md`); this file uses the generic layout, so no `backlog*` key is set.
 
-Open items: 71 -- `P0` 0 / `P1` 0 / `P2` 14 / `P3` 57 / `P4` 0
+Open items: 67 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 55 / `P4` 0
 
 ## Measuring ant-mode itself, and the 0.13.0 leftovers
 
@@ -93,8 +93,4 @@ Open items: 71 -- `P0` 0 / `P1` 0 / `P2` 14 / `P3` 57 / `P4` 0
 
 ## ant-mode 改進 (the operator's additions, 2026-12-25)
 
-- `P2` **a pin bump in a consumer repo needs the clone moved first** -- the pin commit's gate runs tests that scrub the environment, and those find ant only at the `~/ant-mode-skill` clone, so the clone has to move to the new release before the pin lands, and until it does the consumer's main needs `ANT_MODE_HOME` pointed at the old tree. Fix: one command that does the bump in that order, or the order written down where the pin is bumped (`kit/scripts/ant`, the pin's docs).
-- `P2` **the ahead-of-mainline advice deletes a written outcome** -- the advice `ant change new` prints when HEAD is ahead of the mainline says `rm -r .ant/work/<name>`, which also deletes the change's outcome (and its walk); following it as printed loses what the user stated. Fix: advise removing only the base file, or `ant change new <name> --base <rev>` over the existing directory.
-- `P3` **the `--base` "-" guard test cannot fail** -- the test of a `--base` value starting with "-" passes because git refuses such values first, so the guard in `ant change new` is never what refuses it; a mutant that removes the guard survives. Fix: a value git would accept (or a stubbed rev-parse) so the guard alone is what refuses it.
-- `P3` **the ahead line on a detached HEAD is traced, not tested** -- the "ahead of the mainline" line for a detached HEAD was checked by reading the code only; no test runs it.
 - `P3` **mutants.sh --copy canary: review LOWs (mutcopy, 2026-12-25)** -- the canary proves only the first listed file and the first case that goes red (a later file read by an absolute path, or a later case mounting the checkout, still passes); 124 (timeout) and 125 count as seen, inside the 1-125 test-failure range; no log tail on a canary exit 2 or 3; the link and inside-the-copy checks run once at list parse, so a suite that turns a listed file in the copy into a link gets the canary and mutant writes followed through it (pre-existing since S-mutants-009; the test command is the operator's own code).

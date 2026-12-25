@@ -74,6 +74,13 @@ echo mine > "$T/old/mine"
 run keep-old "$T/old"
 check "keep-old: an existing <dir> is refused, exit 1, left as it was" '[ "$(rc)" = 1 ] && [ "$(cat "$T/old/mine")" = mine ]'
 rm -f "$T/old/mine"
+# A launcher whose --which names a tree that is not the pinned one (a
+# hand-written or older scripts/ant): the copy does not hash to the pin.
+mv scripts/ant "$T/ant.real"
+printf '#!/usr/bin/env bash\n[ "$1" = --which ] && { echo "%s/bin/ant (clone, ant-mode 2.0.0)"; exit 0; }\nexec "%s" "$@"\n' "$R2" "$KIT" > scripts/ant; chmod +x scripts/ant
+run keep-old "$T/old3"
+check "keep-old: a copy that does not hash to the pin is refused, exit 1, no <dir>" '[ "$(rc)" = 1 ] && [ ! -e "$T/old3" ] && grep -q "does not hash to the pin" "$T/out"'
+mv "$T/ant.real" scripts/ant
 clone_at "$R2"; run keep-old "$T/old2"
 check "keep-old: the default search runs no pinned tree: refused, exit 1, no <dir>" '[ "$(rc)" = 1 ] && [ ! -e "$T/old2" ]'
 
@@ -94,6 +101,7 @@ clone_at "$R2"
 run set "$CL"
 check "set: the default tree moved: the pin becomes its version and hash, in place, other lines kept" \
   '[ "$(rc)" = 0 ] && [ "$(cat .ant/config)" = "$(printf "features=specs/features\nant_mode_version=2.0.0\nother=keep\nant_mode_tree=%s" "$H2")" ]'
+# @N-pin-003
 check "set: never edits scripts/ant, never commits" 'cmp -s scripts/ant "$KIT" && [ "$(git rev-list --count HEAD)" = 1 ] && [ -n "$(git status --porcelain .ant/config)" ]'
 # The path the commands print, walked: the pin branch's gate, its environment
 # scrubbed, runs the new release; the mainline, still pinned to the old one,

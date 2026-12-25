@@ -22,6 +22,7 @@
 #   ant stale <fix-string> [--deployed <sha>]   fixed? deployed?
 #   ant post-deploy [--expect <sha>]        the deployed commit is the one shipped, and post_deploy passes
 #   ant push-scope [<upstream>]             commits ahead that no green gate cleared
+#   ant pin show | keep-old <dir> | set <ant-mode dir>   move a consumer's pin: keep the old tree, set the new one
 #   ant hotfix start "<reason>" | clear <sha> | status   an emergency fix: declared, recorded, paid back
 #   ant upstream lint | status [--strict]   adapted references: recorded at which upstream commit, moved since?
 #   ant record new lesson|decision|failure <title>  | ant record lint
@@ -50,7 +51,7 @@ usage() { sed -n '/^#   ant /p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; 
 
 cmd="${1:-}"
 case "$cmd" in
-  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|upstream|usage|claude-batch|brief|verdict|nightly|backlog|status|metrics|pending|capabilities)
+  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|pin|upstream|usage|claude-batch|brief|verdict|nightly|backlog|status|metrics|pending|capabilities)
     shift
     exec bash "$ANT_HOME/libexec/ant-$cmd.sh" "$@" ;;
   approval|evidence-mode)

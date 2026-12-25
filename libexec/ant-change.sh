@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ant change new <name> [--base <rev>] [--outcome "<text>" [--not "<text>"]]
 #                                                                start a change: record the commit it starts from
-#                                                                (HEAD, or <rev>: an ancestor of HEAD)
+#                                                                (HEAD, or <rev>: an ancestor of HEAD); on an
+#                                                                existing unapproved change, --base moves only its base
 # ant change outcome <name> "<text>" [--not "<text>"]            state or replace the outcome its target user gets
 # ant change approve <name> [--tier N] [--by "<words>"]          record the approval of the feature specs as they are now
 # ant change status <name>                                       approved | drifted | unapproved
@@ -84,7 +85,6 @@ has_outcome() { local o; o="$(repo_file "$dir/outcome" 4096 2>/dev/null | sed -n
 
 case "$verb" in
   new)
-    [ -f "$dir/base" ] && { echo "ant change: $name exists (base $(cut -c1-12 "$dir/base")) -- continue it, or pick another name"; exit 1; }
     # S-change-008: --base <rev> names the base; taken out before the outcome flags.
     b_set=0 b_rev="" rest=()
     while [ $# -gt 0 ]; do
@@ -95,6 +95,15 @@ case "$verb" in
       esac
     done
     set -- ${rest[@]+"${rest[@]}"}
+    # S-change-010: on an existing change only --base, and only before approval.
+    moving=0
+    if [ -f "$dir/base" ]; then
+      [ "$b_set" = 1 ] || { echo "ant change: $name exists (base $(cut -c1-12 "$dir/base")) -- continue it, or pick another name"; exit 1; }
+      [ "$#" -eq 0 ] || { echo "ant change: $name exists -- new --base moves only its base; its outcome: $OUTCOME_HOW" >&2; exit 2; }
+      [ ! -e "$dir/approval" ] && [ ! -L "$dir/approval" ] ||
+        { echo "ant change: $name is approved -- the approval is bound to the specs changed since its base, so the base does not move under it: rm .ant/work/$name/approval, ant change new $name --base <rev>, then approve again: ant change approve $name"; exit 1; }
+      moving=1
+    fi
     parse_outcome "$@"
     [ "$o_set" = 0 ] || outcome_ok || outcome_refuse
     head_sha="$(git rev-parse -q --verify HEAD)" || { echo "ant change: no commit to start from" >&2; exit 2; }
@@ -114,9 +123,16 @@ case "$verb" in
         n="$(git rev-list --count "$ml..$head_sha" -- 2>/dev/null)" || n=0
         if [ "${n:-0}" -gt 0 ] 2>/dev/null && mb="$(git merge-base "$head_sha" "$ml" 2>/dev/null)" && [ -n "$mb" ]; then
           mn="${ml#refs/heads/}"; mn="${mn#refs/remotes/}"
-          echo "ant change: HEAD is $n commit(s) ahead of $mn -- they count as already in the base; if they are this change's, start it from there: rm -r .ant/work/$name && ant change new $name --base $mb"
+          echo "ant change: HEAD is $n commit(s) ahead of $mn -- they count as already in the base; if they are this change's, start it from there: ant change new $name --base $mb"
         fi ;;
       esac
+    fi
+    if [ "$moving" = 1 ]; then
+      was="$(cut -c1-12 "$dir/base")"
+      write_ok "$dir/base"
+      printf '%s\n' "$base_sha" > "$dir/base" || { echo "ant change: the base could not be written" >&2; exit 2; }
+      echo "ant change: moved the base of $name from $was to ${base_sha:0:12} (outcome and notes kept) -- next: ant change approve $name"
+      exit 0
     fi
     mkdir -p "$dir"
     printf '%s\n' "$base_sha" > "$dir/base" || { rm -rf "$dir"; echo "ant change: the base could not be written" >&2; exit 2; }

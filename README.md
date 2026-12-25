@@ -126,6 +126,18 @@ file it did not write and names it; `ant doctor` reports it as drift until you
 delete it and rerun `ant init`) and moves `ant_mode_tree=` once: the old
 whole-tree hash and the payload hash differ.
 
+To move the pin to a new ant-mode, run `ant pin` in the consumer repository,
+in this order. Suites that scrub their environment reach `scripts/ant` with no
+`ANT_MODE_HOME`, so the pin commit's gate needs the default tree (e.g.
+`~/ant-mode-skill`) at the new release, while the mainline, still on the old
+pin, needs the old tree. `ant pin keep-old <dir>` copies the pinned tree and
+prints the `ANT_MODE_HOME=<dir>` the mainline uses until the pin lands. Then
+move the default tree to the new release and run `ant pin set <it>`, which
+writes `ant_mode_version=` and `ant_mode_tree=` and refuses while the default
+search would not find the new release. Commit `.ant/config`, land it with
+`ANT_MODE_HOME=<dir>`, then `rm -r <dir>`. `ant pin show` prints the pin and
+the tree the default search runs.
+
 Your own `CLAUDE.md` keeps precedence: put language, project facts and team
 conventions there (`skills/ant-mode/templates/CLAUDE.project.md` is a starting
 point).
