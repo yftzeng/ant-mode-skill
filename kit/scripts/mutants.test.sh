@@ -177,6 +177,26 @@ check "--copy: a link deeper than the first directory is checked too" \
   'C4="$T/l4/chk"; rm -rf "$T/l4" "$T/l4tmp" "$T/vic4"; mkdir -p "$C4/a/b/c" "$T/l4tmp/vic4" "$T/vic4/c" && cp -a "$C/src" "$C/scripts" "$C4/" && echo f > "$C4/a/b/c/f" && echo f > "$T/vic4/c/f" && ( cd "$C4" && git init -q . && git config user.email t@example.invalid && git config user.name t && git add -A && git commit -q -m seed && rm -rf a/b && ln -s ../../../vic4 a/b ) && cd "$C4" && TMPDIR="$T/l4tmp" scripts/mutants.sh --copy -f "$T/one.list" -- true > "$T/p10" 2>&1; rc=$?; cd "$R"; [ "$rc" -eq 2 ] && grep -q "outside the copy" "$T/p10" && [ ! -e "$T/l4tmp/vic4/c" ] || { echo "rc=$rc"; cat "$T/p10"; ls -R "$T/l4tmp/vic4"; false; }'
 check "--copy outside a git checkout is refused (exit 2)" \
   'mkdir -p "$T/nogit/src" && cp "$T/orig" "$T/nogit/src/clamp.sh" && cd "$T/nogit" && GIT_CEILING_DIRECTORIES="$T" "$R/scripts/mutants.sh" --copy -f "$T/one.list" -- true > "$T/p3" 2>&1; rc=$?; cd "$R"; [ "$rc" -eq 2 ] && grep -q "needs a git checkout" "$T/p3"'
+# @S-mutants-010
+# A test command that reads the checkout by its absolute path (a container
+# mounting the worktree, say) never sees the copy: the canary survives.
+C5="$T/canary.chk"
+mkdir -p "$C5/src" "$C5/scripts"
+cp "$SRC/mutants.sh" "$C5/scripts/"; cp "$T/orig" "$C5/src/clamp.sh"
+( cd "$C5" && git init -q . && git config user.email t@example.invalid && git config user.name t && git add -A && git commit -q -m seed ) >/dev/null 2>&1
+check "--copy: a test command that reads the checkout, not the copy, stops before any mutant (exit 3)" \
+  'cd "$C5" && scripts/mutants.sh --copy -f "$T/one.list" -- bash -c ". \"$C5/src/clamp.sh\"; [ \"\$(clamp 10)\" = 9 ]" > "$T/q1" 2>&1; rc=$?; cd "$R"; [ "$rc" -eq 3 ] && last "$T/q1" | grep -qE "^mutants: ERROR \(canary survived: the test command did not read the copy at /.+; it may run against $C5 instead\)$" && ! grep -qE "^  (killed|SURVIVED)" "$T/q1" && cmp -s "$C5/src/clamp.sh" "$T/orig" || { echo "rc=$rc"; cat "$T/q1"; false; }'
+check "--copy: a canary the suite sees is one line, counted apart from the score" \
+  'cd "$C5" && scripts/mutants.sh --copy -f "$T/one.list" -- bash -c ". src/clamp.sh; [ \"\$(clamp 10)\" = 9 ]" > "$T/q2" 2>&1; rc=$?; cd "$R"; [ "$rc" -eq 0 ] && [ "$(grep -c "^  canary   seen (rc 1) src/clamp.sh" "$T/q2")" = 1 ] && last "$T/q2" | grep -q "^mutants: 1/1 killed" || { echo "rc=$rc"; cat "$T/q2"; false; }'
+# A setup error the canary causes (pytest: a collection error, rc 2) shows
+# the copy was read as well as a failed test does.
+check "--copy: a canary that ends the suite in a setup error (rc 2) is seen too" \
+  'cd "$C5" && scripts/mutants.sh --copy -f "$T/one.list" -- bash -c "bash -n src/clamp.sh || exit 2; . src/clamp.sh; [ \"\$(clamp 10)\" = 9 ]" > "$T/q3" 2>&1; rc=$?; cd "$R"; [ "$rc" -eq 0 ] && grep -q "^  canary   seen (rc 2) src/clamp.sh" "$T/q3" || { echo "rc=$rc"; cat "$T/q3"; false; }'
+# Each run notes whether its copy of the file held the canary; only the
+# first run under MUTANTS_FAIL_FAST (the canary) may.
+check "--copy: the canary is restored before the first mutant runs" \
+  'cd "$C5" && rm -f "$T/q4.seen" && scripts/mutants.sh --copy -f "$T/one.list" -- bash -c "[ -z \"\$MUTANTS_FAIL_FAST\" ] || grep -c canary src/clamp.sh >> \"$T/q4.seen\"; . src/clamp.sh; [ \"\$(clamp 10)\" = 9 ]" > "$T/q4" 2>&1; rc=$?; cd "$R"; [ "$rc" -eq 0 ] && [ "$(tr "\n" " " < "$T/q4.seen")" = "1 0 " ] || { echo "rc=$rc"; cat "$T/q4" "$T/q4.seen"; false; }'
+check "no canary without --copy" '! grep -q canary "$T/o1"'
 cd "$R" || exit 2
 
 # Interrupted mid-run (the first mutant's test sleeps): the original is back
