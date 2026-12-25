@@ -74,7 +74,7 @@ At the first correction, make the right way the only way (script, guard, lint) a
 | Before deleting a directory, list what is in it ("untracked" is not "recoverable"); before committing records that leave the machine, scan for credential shapes | judgment |
 | Assumptions stated; confusion surfaced; 2+ defensible designs means stop and offer options; push back on contradictory or wasteful requests, with an alternative; a fact that would change the user's instruction and an irreversible step: stop and ask first | judgment |
 | A task reply ends with "not done / not checked / risk" or "none" | judgment |
-| Progress lives in the records the repo checks (plans, backlog, `ant status`); never keep a second progress list (a session task list, a todo tool) beside them | judgment |
+| Progress lives in the records the repo checks (plans, backlog, `ant status`); a session task list only as `ant backlog tasks`, verbatim | `ant status` (stale mirror); judgment |
 | A new plan: ask the user its rank against the open plans, once, your recommended rank first with why | judgment |
 | A subagent's conclusion is re-checked in the current code before acting; "no caller" and "not guarded" first | judgment |
 | Two fixes on one premise failed the same check: test each of its conditions before a third | judgment |

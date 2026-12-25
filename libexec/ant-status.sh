@@ -3,7 +3,8 @@
 #
 # It writes nothing and signals nothing (a pid is tested with kill -0, which
 # sends nothing); the one command it runs is your own stage command (below),
-# and only in a repository you trusted (below). It
+# and only in a repository you trusted (below), besides ant's own backlog
+# counter for the task list mirror's digest. It
 # exists because "done" said from memory is how a job that died gets reported
 # as finished: every line here comes from a file or a command run now.
 #
@@ -16,6 +17,7 @@
 #   stage  <line>                                   the stage command's first line
 #   hotfix <short sha> open since <time>: <reason>  (ant hotfix: owes a full gate)
 #   approval <change> -- approval=human and not approved yet
+#   tasks  mirror fresh|stale|unknown ...           the session task list mirror (ant backlog tasks)
 #   none   <source> -- <what is missing, and the key that sets it>
 # Last line: ant status: <n> claim(s), <n> running, <n> finished, <n> died, <n> queued
 # In a repository you have not trusted, only these three:
@@ -273,6 +275,28 @@ if [ "$(approval_mode)" = human ] && [ -d .ant/work ]; then
     n="$(basename "$d")"
     [[ "$n" =~ $NAME_ERE ]] && [ -f "$d/base" ] && [ ! -f "$d/approval" ] && echo "approval $n -- approval=human and not approved yet"
   done
+fi
+
+# ---- the session task list mirror (S-antchup-018): the digest a session last
+# applied (ant backlog tasks --applied) against the one the plans give now.
+# The list itself is the assistant's and no shell can read it; the record is
+# a local file, read as the hotfix ledger is.
+mf="$(logs_abs)/ant/tasks-mirror" mrc=0 mt=""
+if { [ -e "$mf" ] || [ -L "$mf" ]; } && git_tracks "$mf"; then mrc=2; else mt="$(rfile "$mf" 64)" || mrc=$?; fi
+mt="$(printf '%s' "$mt" | head -1 | tr -d '[:space:]')"
+if [ "$mrc" -eq 1 ]; then
+  echo "none   tasks -- no task list mirror recorded here (ant backlog tasks prints one; --applied <digest> records it)"
+elif [ "$mrc" -ne 0 ] || ! [[ "$mt" =~ ^[0-9a-f]{16}$ ]]; then
+  echo "none   tasks -- $(printf '%s' "${mf#"$ROOT"/}" | clean) not read: a link, not a regular file, over 64 bytes, tracked by git, or not 16 hex"
+elif ! have python3; then
+  echo "tasks  mirror unknown -- no python3 here to run the backlog counter"
+else
+  # ant's own counter (the plugin's copy), never a program of the repository's.
+  mo="$(PYTHONDONTWRITEBYTECODE=1 python3 "$ANT_HOME/kit/scripts/_backlog_ranking.py" --root "$ROOT" --name "ant backlog" facts --tasks 2>&1)"
+  cur="$(sed -n 's/^DIGEST \([0-9a-f]\{16\}\)$/\1/p' <<<"$mo" | head -1)"
+  if [ -z "$cur" ]; then echo "tasks  mirror unknown -- the backlog counter gave no digest: $(tail -n 1 <<<"$mo" | clean 160)"
+  elif [ "$cur" = "$mt" ]; then echo "tasks  mirror fresh $mt"
+  else echo "tasks  mirror stale -- applied $mt, the plans now give $cur: run ant backlog tasks, apply it, then --applied $cur"; fi
 fi
 
 echo "ant status: $nclaim claim(s), $nrun running, $nfin finished, $ndied died, $nq queued"

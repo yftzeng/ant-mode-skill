@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # ant backlog [show] [--pri P0,P1] [--today YYYY-MM-DD]   the counts, drift, time-gated entries, candidates, plans
 # ant backlog show --plans                               one "PLAN <json>" line per plan, then the verdict
+# ant backlog tasks [--applied <digest>]                 the session task list, generated; record the digest applied
 # ant backlog table [--lang L] [<rows.json>|-]           the ranked table, drawn (4-6 rows, plain cells)
 # ant backlog timeline [--lang L] <rows.json> <plan.json>   the Optimal plan as a timeline
 # ant backlog check [--deployed <sha>]                    drift, dangling commit citations, stale "not deployed"
 # ant backlog config                                      every backlog key, set or default
 #
-# No subcommand writes the backlog or any other file. check runs one command:
+# No subcommand writes the backlog or any other file, but tasks --applied its one
+# local record (below). check runs one command:
 # deployed_sha_cmd= from .ant/config, as ant stale does, bounded to 20 s
 # (ANT_BOUND_SECONDS=<n> changes it), and says that it ran -- only in a
 # repository you trusted (git config --global --add ant.trustedRepo <its
@@ -33,6 +35,18 @@
 #          still in the file), next {line, pri, text} or null, file}, rank
 #          order, default last; then the verdict (an untrusted repository's
 #          notice line comes first: read the PLAN lines by their prefix).
+# tasks    S-backlog-019: the session task list (the CLI checklist) as one
+#          "TASK " + ASCII JSON {plan, subject, status, description} per plan,
+#          in --plans order, an undeclared default with no entry left out;
+#          subject "<rank>. <name>: <open> open / <done> done"; status by rule:
+#          completed when clear, in_progress for the first open plan, pending
+#          for later open ones; description the next entry's text or "nothing
+#          open". Then "DIGEST <16 hex>" (SHA-256 of the TASK lines) and the
+#          verdict. A session applies the lines verbatim -- creates, updates
+#          and deletes until its list equals them -- then runs
+#          --applied <digest>: the current digest only, written to
+#          <logs_dir>/ant/tasks-mirror (never through a link), in a trusted
+#          repository only; ant status compares it with the current digest.
 # table    rows.json = [{"n","item","why","size","cost"}, ...], optionally
 #          "route" (ready + "check" | checks-first + "owner" | owner-decision:
 #          a Route column); a cell with
@@ -84,7 +98,7 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 cd "$ROOT" || exit 2
 
-usage() { sed -n '2,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 have python3 || { echo "ant backlog: needs python3"; exit 2; }
 # No __pycache__ written next to the plugin's scripts: one in kit/scripts/
 # would read as a kit file to ant init and ant doctor.
@@ -115,6 +129,25 @@ lang_args() {
 cmd="${1:-show}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   show) untrusted_line; rank "" facts "$@" ;;
+  tasks)
+    if [ $# -eq 0 ]; then untrusted_line; rank "" facts --tasks; exit $?; fi
+    [ "$1" = "--applied" ] && [ $# -eq 2 ] || usage
+    want="$2"
+    [[ "$want" =~ ^[0-9a-f]{16}$ ]] || { echo "ant backlog tasks: --applied takes the 16 hex of a DIGEST line, not '$(printf '%s' "${want:0:20}" | LC_ALL=C tr -cd '[:alnum:]')'" >&2; exit 2; }
+    # S-backlog-020: written only where ant status reads it -- a trusted repository.
+    [ -n "$trusted" ] || { untrusted_line; echo "ant backlog tasks: not recorded -- ant status reads no mirror record in a repository you have not trusted"; exit 1; }
+    now="$(rank "" facts --tasks | sed -n 's/^DIGEST //p')"
+    [[ "$now" =~ ^[0-9a-f]{16}$ ]] || { echo "ant backlog tasks: not recorded -- the counter gave no digest (ant backlog tasks says why)"; exit 1; }
+    [ "$want" = "$now" ] || { echo "ant backlog tasks: not recorded -- the plans now give $now, not $want: apply the current TASK lines, then --applied $now"; exit 1; }
+    f="$(logs_abs)/ant/tasks-mirror"
+    { [ -d "${f%/*}" ] || repo_mkdir "${f%/*}" || mkdir -p "${f%/*}"; } 2>/dev/null
+    d="$(real_dir "${f%/*}" 2>/dev/null)" || d=""
+    if [ -z "$d" ] || [ -L "$f" ] || { [ -e "$f" ] && [ ! -f "$f" ]; }; then
+      echo "ant backlog tasks: not recorded -- ${f#"$ROOT"/} is a link or not a regular file"; exit 1
+    fi
+    tmp="$(mktemp "$d/.tasks-mirror.XXXXXX")" || { echo "ant backlog tasks: not recorded -- cannot write in ${f%/*}"; exit 1; }
+    printf '%s\n' "$want" > "$tmp" && mv -f "$tmp" "$d/tasks-mirror" || { rm -f "$tmp"; echo "ant backlog tasks: not recorded -- the write failed"; exit 1; }
+    echo "ant backlog tasks: applied $want" ;;
   check|lint)
     untrusted_line
     dep=""

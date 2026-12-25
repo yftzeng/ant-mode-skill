@@ -22,7 +22,7 @@ struck through (`- ~~`P1`...`), and no closed marker (backlog_closed_re=)
 follows the priority. Headings (`#` to `######`) group entries.
 
 Library (used by `ant backlog` and by a repo's own lint): open_items, counts,
-declared, check, plans, plan_progress, section_pairs, time_blocked, deployed_shas,
+declared, check, plans, plan_progress, tasks, task_lines, section_pairs, time_blocked, deployed_shas,
 stale_deploy_markers, unjudgeable_deploy_claims, load_config, active. They
 take text, not files, and what needs git or a clock (is_ancestor, today) is
 passed in, so their tests need neither. Each takes cfg=; without it the
@@ -30,7 +30,7 @@ active config is read once from the repo's .ant/config.
 
 Command (`ant backlog` runs it; a repo's gate may run its vendored copy
 without the plugin). The last line is the verdict, the exit status matches:
-    python3 scripts/_backlog_ranking.py [--root DIR] facts [--pri P0,P1] [--today YYYY-MM-DD] [--plans]
+    python3 scripts/_backlog_ranking.py [--root DIR] facts [--pri P0,P1] [--today YYYY-MM-DD] [--plans|--tasks]
     python3 scripts/_backlog_ranking.py [--root DIR] check [--deployed SHA]
     python3 scripts/_backlog_ranking.py [--root DIR] config
 --no-config (before the subcommand) reads the defaults only, never
@@ -912,12 +912,60 @@ def cmd_plans(c: Config, name: str, text: str) -> int:
     return 0
 
 
-def cmd_facts(c: Config, name: str, pri: list[str], today: date, as_plans: bool = False) -> int:
+def tasks(text: str, cfg: Config | None = None) -> list[dict]:
+    """S-backlog-019: the session task list, one item per plan, generated so
+    it cannot drift. Status by rule, no judgement: a clear plan is completed,
+    the first open one in plan_progress order is in_progress, later open ones
+    pending. An undeclared default with no entry is left out."""
+    out, first = [], True
+    for p in plan_progress(text, cfg):
+        if p["rank"] is None and not p["open"] and not p["done"]:
+            continue
+        head = f"{p['rank']}. {p['name']}" if p["rank"] is not None else p["name"]
+        if not p["open"]:
+            st = "completed"
+        elif first:
+            st, first = "in_progress", False
+        else:
+            st = "pending"
+        out.append({"plan": p["name"], "subject": f"{head}: {p['open']} open / {p['done']} done",
+                    "status": st, "description": p["next"]["text"] if p["next"] else "nothing open"})
+    return out
+
+
+def task_lines(text: str, cfg: Config | None = None) -> tuple[list[str], str]:
+    """The TASK lines and their digest: the first 16 hex of the SHA-256 of
+    the lines, each with its newline. JSON in ASCII, keys in a fixed order."""
+    import hashlib
+    import json
+    lines = ["TASK " + json.dumps(t, ensure_ascii=True, separators=(",", ":")) for t in tasks(text, cfg)]
+    return lines, hashlib.sha256("".join(ln + "\n" for ln in lines).encode()).hexdigest()[:16]
+
+
+def cmd_tasks(c: Config, name: str, text: str) -> int:
+    lines, dg = task_lines(text, c)
+    for ln in lines:
+        print(ln)
+    print(f"DIGEST {dg}")
+    n_open = sum(1 for ln in lines if '"status":"completed"' not in ln)
+    drift = check(text, c)
+    tail = f"{len(lines)} task(s), {n_open} open, digest {dg}"
+    if drift:
+        print(f"{name} tasks: {tail}; {len(drift)} drift(s) -- run ant backlog show to read them")
+        return 1
+    print(f"{name} tasks: {tail}")
+    return 0
+
+
+def cmd_facts(c: Config, name: str, pri: list[str], today: date, as_plans: bool = False,
+              as_tasks: bool = False) -> int:
     text, where = _read(c)
     if text is None:
         return _missing(c, name, "show")
     if as_plans:
         return cmd_plans(c, name, text)
+    if as_tasks:
+        return cmd_tasks(c, name, text)
     lines = text.split("\n")
     cnt = counts(text, c)
     total = sum(cnt.values())
@@ -1141,11 +1189,13 @@ def _main(argv: list[str] | None) -> int:
     if cmd == "facts":
         pri: list[str] = []
         today = date.today()
-        as_plans = False
+        as_plans = as_tasks = False
         while args:
             a = args.pop(0)
             if a == "--plans":
                 as_plans = True
+            elif a == "--tasks":
+                as_tasks = True
             elif a == "--pri" and args:
                 pri = [p for p in args.pop(0).split(",") if p]
             elif a == "--today" and args:
@@ -1157,7 +1207,7 @@ def _main(argv: list[str] | None) -> int:
             else:
                 print(f"{name}: unknown argument '{a}'")
                 return 2
-        return cmd_facts(c, name, pri, today, as_plans)
+        return cmd_facts(c, name, pri, today, as_plans, as_tasks)
     if cmd == "check":
         deployed = ""
         while args:

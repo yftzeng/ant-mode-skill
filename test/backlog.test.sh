@@ -1030,6 +1030,7 @@ check "plans: a backlog_plan_decl_re= without the groups name and rank fails wit
 TK="$T/tk"; mkdir -p "$TK/docs"; cd "$TK" || exit 2
 git init -q . && git config user.email t@example.invalid && git config user.name t
 trust "$TK"
+mkdir -p .ant/work && echo '*' > .ant/work/.gitignore  # as ant init leaves it (S-runtime-dirs-001)
 cat > docs/backlog.md <<'TASKS'
 # Backlog
 
@@ -1045,7 +1046,7 @@ git add -A && git commit -q --no-verify -m tk
 "$ANT" backlog tasks > "$T/tk1" 2>&1; rc=$?
 # The expected set, written out; its digest computed here, not by the counter.
 cat > "$T/tk-want" <<'WANT'
-TASK {"plan":"billing","subject":"1. billing: 2 open / 0 done","status":"in_progress","description":"**refund floor** -- no floor (退款)"}
+TASK {"plan":"billing","subject":"1. billing: 2 open / 0 done","status":"in_progress","description":"**refund floor** -- no floor (\u9000\u6b3e)"}
 TASK {"plan":"onprem","subject":"2. onprem: 1 open / 0 done","status":"pending","description":"**two plans** -- shared"}
 TASK {"plan":"docs","subject":"3. docs: 0 open / 1 done","status":"completed","description":"nothing open"}
 WANT

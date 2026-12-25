@@ -376,7 +376,7 @@ check "mirror: a changed plan makes it stale, naming both digests and what to ru
   '[ $rc -eq 0 ] && [ "$TN" != "$TD" ] && grep -qxF "tasks  mirror stale -- applied $TD, the plans now give $TN: run ant backlog tasks, apply it, then --applied $TN" "$T/out" && last "$T/out" | grep -qE "^ant status: [0-9]+ claim\(s\), " || { cat "$T/out"; false; }'
 printf 'not-a-digest\n' > "$TREC"; st
 check "mirror: a record that is not 16 hex is not read" 'grep -qE "^none   tasks -- .*tasks-mirror not read" "$T/out" && ! grep -q "not-a-digest" "$T/out" || { cat "$T/out"; false; }'
-rm -f "$TREC" && printf '%s\n' "$TN" > "$T/elsewhere" && ln -s "$T/elsewhere" "$TREC"; st
+rm -f "$TREC" && printf '%s\n' "$TN" > "$T/tm-elsewhere" && ln -s "$T/tm-elsewhere" "$TREC"; st
 check "mirror: a record that is a link is not read" 'grep -qE "^none   tasks -- .*tasks-mirror not read" "$T/out" && ! grep -q "mirror fresh" "$T/out" || { cat "$T/out"; false; }'
 rm -f "$TREC" && printf '%s\n' "$TN" > "$TREC" && git rm -q docs/backlog.md && git commit -qm tm3; st
 check "mirror: a counter that cannot give a digest is unknown, with why" 'grep -qE "^tasks  mirror unknown -- .+" "$T/out" || { cat "$T/out"; false; }'
