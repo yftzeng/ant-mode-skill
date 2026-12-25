@@ -148,6 +148,14 @@ Feature: review setup
     Then  references/review.md says the reviewer states the load it assumed (from the README or the deploy config) before judging scale, that each finding has four parts (what the code does, what goes wrong with a concrete case, the smallest fix, what happens if skipped), that findings are numbered once across the severity groups so the user can say "fix 2 and 5", and that the review reads the callers of every changed signature, not only the diff
     And   the reviewer prompt asks for the load line, the four parts, the callers of every changed signature, and a reuse lens: "reuse: name the existing path" the new code duplicates
     And   the review.md example carries "- load:" and one finding with the four labels
+  @S-review-setup-023
+  Scenario: ant review lint lists every record error at once, with the checks ant evidence runs
+    Given a change whose records (.ant/work/<name>/review.md, failure-model.md, walk, outcome, skip) hold several errors, say an Act on item with no "blocks:", a Consider item missing its four parts, a "- rounds:" with extra text, a tier 4 security line naming one lens and a malformed Outcome line
+    When  ant review lint <name> [--tier N] runs
+    Then  it prints every error, one line each, "<file>[:<line>]: <the message ant evidence prints for it, fix hint included>", the line where the error names one, and ends "ant review lint: FAILED (<n> record error(s))", exit 1; with none it ends "ant review lint: OK (tier <N>)", exit 0; a bad name, tier or argument is exit 2
+    And   it runs the same functions ant evidence runs (libexec/ant-records.sh, sourced by both), on the records as they are: no layer, no approval, no spec index, no file written, well under a second; with no --tier it takes tier 3 when review.md or failure-model.md exists, else 2, and says the tier was assumed
+    And   ant evidence on the same records still stops at the first error with its message unchanged, "ant evidence: FAILED (<reason>; nothing ran)", and the line before it says "run: ant review lint <name> --tier <N> to see all record errors"
+    And   once lint is clean, ant evidence passes its record stage
 ```
 
 ## Must NOT
@@ -187,3 +195,4 @@ Feature: review setup
 - 2026-12-20 · ~S-review-setup-013 · decision: none -- with S-evidence-014: the plan names the repo's own lens (security_lens_names=) so the agent runs that lens and records it under its own name
 - 2026-12-20 · ~S-review-setup-013 · decision: none -- review r1 (opus M1, sonnet L4): the plan names a repo lens only once committed, says when one is not yet, and drops the optional security-audit install line beside a repo lens
 - 2026-12-20 · ~S-review-setup-013 · decision: none -- review r2 (opus security lens L1, sonnet L1): on a branch the plan named a lens that ant evidence then refused (the base did not list it), so a lens pass was run for nothing; with --change the plan now derives the base as ant evidence does
+- 2026-12-25 · +S-review-setup-023 · decision: none -- ant evidence stopped at the first record error after its startup, so one change took 4-5 evidence starts to clear its records; the record checks moved out of ant-evidence.sh into libexec/ant-records.sh, which evidence (first error, as before) and ant review lint (every error) both run
