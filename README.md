@@ -171,6 +171,16 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.16.0
+
+- `ant evidence` takes one host-wide heavy slot before its first layer; a second run waits with one line (`--no-wait` exits 75), and a stale holder is taken over.
+- `scripts/mutants.sh --copy` first runs a canary that breaks the copy; a suite still green reads the checkout instead, and the run stops (exit 3). A canary ended by a signal proves nothing and exits 2. Pinned repositories re-vendor the kit.
+- A backlog can declare plans (`- plan \`name\` rank N -- <file>`) and tag entries `plan:<name>`; `ant backlog show` and `check` count per plan, `show --plans` prints one PLAN json line per plan, and antchup reports plans first.
+- `ant doctor --gate-canary` proves, in a linked worktree, that the commit gate checks this worktree (`gate_canary=` in `.ant/config`).
+- `ant review lint <name> [--tier N]` lists every record error at once, with file:line and its fix, without running a layer.
+- `ant pin show | keep-old <dir> | set <dir>` moves a consumer repo's pin without a red gate; `ant change new <name> --base <rev>` on an unapproved change moves only its base.
+- `ant backlog tasks` prints a task-list mirror generated from the plans with a digest; `ant status` says whether the applied mirror is fresh or stale.
+
 ## Changes in 0.15.1
 
 - `ant change new <name> --base <rev>` starts a change from a revision other than HEAD (an ancestor of HEAD, resolved to a full sha). Without `--base`, when HEAD already has commits the mainline lacks, `change new` says so and prints the one command that restarts the change from the merge-base.

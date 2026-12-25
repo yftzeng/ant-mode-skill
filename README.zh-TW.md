@@ -135,6 +135,16 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.16.0 的變更
+
+- `ant evidence` 在第一個 layer 之前取得整台主機唯一的重工作位置;第二個執行會用一行字等待(`--no-wait` 結束碼 75),失效的持有者會被接手。
+- `scripts/mutants.sh --copy` 先跑一個把副本弄壞的 canary;測試仍然綠就代表讀的是原 checkout,執行停下(結束碼 3)。被 signal 結束的 canary 不算證明,結束碼 2。固定版本的 repo 要重新 vendor kit。
+- backlog 可宣告 plan(`- plan \`name\` rank N -- <檔案>`)並以 `plan:<name>` 標記條目;`ant backlog show` 與 `check` 依 plan 計數,`show --plans` 每個 plan 印一行 PLAN json,antchup 先報 plan。
+- `ant doctor --gate-canary` 在連結的 worktree 裡證明 commit gate 檢查的是這個 worktree(`.ant/config` 的 `gate_canary=`)。
+- `ant review lint <name> [--tier N]` 一次列出所有紀錄錯誤,附 file:line 與修法,不跑任何 layer。
+- `ant pin show | keep-old <dir> | set <dir>` 讓使用端 repo 換 pin 不會紅 gate;對未核准的 change 下 `ant change new <name> --base <rev>` 只移動它的 base。
+- `ant backlog tasks` 從 plan 產生 task list 鏡像並附 digest;`ant status` 說明已套用的鏡像是否過期。
+
 ## 0.15.1 的變更
 
 - `ant change new <name> --base <rev>` 可從 HEAD 以外的版本開始一個 change(必須是 HEAD 的祖先,記成完整 sha)。沒給 `--base` 而 HEAD 已有 mainline 沒有的 commit 時,`change new` 會說出來,並印出從 merge-base 重新開始的那一行指令。

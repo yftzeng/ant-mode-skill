@@ -135,6 +135,16 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.16.0 的变更
+
+- `ant evidence` 在第一个 layer 之前取得整台主机唯一的重任务位置;第二个运行会用一行字等待(`--no-wait` 退出码 75),失效的持有者会被接手。
+- `scripts/mutants.sh --copy` 先跑一个把副本弄坏的 canary;测试仍然绿就代表读的是原 checkout,运行停止(退出码 3)。被 signal 结束的 canary 不算证明,退出码 2。固定版本的仓库要重新 vendor kit。
+- backlog 可声明 plan(`- plan \`name\` rank N -- <文件>`)并以 `plan:<name>` 标记条目;`ant backlog show` 与 `check` 按 plan 计数,`show --plans` 每个 plan 打印一行 PLAN json,antchup 先报 plan。
+- `ant doctor --gate-canary` 在链接的 worktree 里证明 commit gate 检查的是这个 worktree(`.ant/config` 的 `gate_canary=`)。
+- `ant review lint <name> [--tier N]` 一次列出所有记录错误,附 file:line 与修法,不运行任何 layer。
+- `ant pin show | keep-old <dir> | set <dir>` 让使用端仓库换 pin 不会红 gate;对未核准的 change 执行 `ant change new <name> --base <rev>` 只移动它的 base。
+- `ant backlog tasks` 从 plan 生成 task list 镜像并附 digest;`ant status` 说明已套用的镜像是否过期。
+
 ## 0.15.1 的变更
 
 - `ant change new <name> --base <rev>` 可从 HEAD 以外的版本开始一个 change(必须是 HEAD 的祖先,记成完整 sha)。没给 `--base` 而 HEAD 已有 mainline 没有的 commit 时,`change new` 会说出来,并打印从 merge-base 重新开始的那一行命令。
