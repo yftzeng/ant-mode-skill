@@ -27,6 +27,14 @@
 # none is read mid-run. The last line names that source state ("on tree
 # <id>"), and says when the checkout has moved since: that run's score is
 # for the copy, and the final check is a run on the final state.
+# Before any mutant a canary proves the test command reads the copy: the
+# first listed file is replaced there by a line no source parses, the suite
+# runs once, and the original is put back from its backup (proven by cmp).
+# A status 1-125 counts as seen -- a setup error too (pytest's collection
+# error, rc 2): the baseline was green and the canary is the only change;
+# 126/127 (could not run) and 128+ (a signal) prove nothing: exit 2. A
+# green canary is a test command that runs against the checkout (a
+# container mounting it, an absolute path): the run stops, exit 3.
 #
 # A kill is the test runner saying "tests failed": an exit status in
 # --kill-rc (comma-separated, default 1 -- pytest, jest, go test, a bash
@@ -50,7 +58,8 @@
 # 2 = it could not prove the run: a bad list, an anchor that is absent or not
 # unique, a mutant that changes nothing, a suite red before mutating or after
 # restoring, a test command that could not run (rc 126/127), a status under a
-# mutant that is not a test failure (see --kill-rc).
+# mutant that is not a test failure (see --kill-rc); 3 = under --copy the
+# canary survived: the test command did not read the copy.
 #
 # Reach for the language's mutation tool first (mutmut, Stryker, PIT,
 # cargo-mutants): it mutates the syntax tree, so it cannot apply a mutant to
@@ -356,6 +365,30 @@ for c in $(seq 0 $((nrun - 1))); do
     rm -f "$T/trace.$c"
   fi
 done
+
+# ---------------------------------------------------------------- canary
+# --copy only: the first listed file, in the copy, replaced whole; the suite
+# must not stay green. Written and restored as a mutant is.
+if [ "$copy" = 1 ]; then
+  f="${files[0]}"; b="$(backup_of "$f")"
+  sleep 1; printf ')( mutants.sh --copy canary: the tests must not pass with this file )(\n' > "$f" || { say_error "could not write the canary to $f"; exit 2; }
+  if cmp -s "$b" "$f"; then say_error "$f: the canary did not change it"; exit 2; fi
+  rc=0
+  for c in $(seq 0 $((nrun - 1))); do
+    run_case "$c" "$T/canary.log" mutant; rc=$?
+    [ "$rc" -eq 0 ] || break
+  done
+  sleep 1; cat "$b" > "$f"
+  cmp -s "$b" "$f" || { say_error "$f was not restored after the canary"; exit 2; }
+  case "$rc" in
+    0) say_error "canary survived: the test command did not read the copy at $copy_real; it may run against $src_root instead"; exit 3 ;;
+    126|127) say_error "the test command could not run (rc $rc) under the canary"; exit 2 ;;
+  esac
+  # A signal (128 and up) is no test result: a killed wrapper may never have
+  # read the copy (review round 1; --kill-rc holds the same line).
+  [ "$rc" -lt 128 ] || { say_error "the canary run ended by a signal (rc $rc): it proves nothing about the copy -- run again"; exit 2; }
+  echo "  canary   seen (rc $rc) $f replaced in the copy -- the test command reads the copy"
+fi
 
 # ---------------------------------------------------------------- mutants
 killed=0 survivors="" case_runs=0

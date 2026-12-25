@@ -151,7 +151,7 @@ kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会�
 
 - `scripts/mutants.sh --case '<command>'`（可重复）：多个文件组成的测试套件以 case 运行。每个 case 在 baseline 时追踪一次（bash `set -x`，经 `BASH_ENV`）；变异先跑离被改行最近的 case，第一次杀死就停；存活的变异跑过每一个 case，所以分数与整套一样。判决前一行统计 case 运行次数。在 `test/mutants/review-usage.list`（14 个变异、三套测试）上的测量见 commit 正文。
 - 只有在变异下，测试命令才会看到 `MUTANTS_FAIL_FAST=1`；kit 的 bash 测试套件（以及本仓库的）在第一个失败的检查就 exit 1。
-- `scripts/mutants.sh --copy`：在开始时取的 checkout 副本上变异（HEAD 加上所有跟踪与未跟踪、未忽略的文件），审查修正可以同时落在 checkout，也没有人会读到变异后的文件；最后一行写出它跑的 tree，checkout 之后有变动时也会说明。
+- `scripts/mutants.sh --copy`：在开始时取的 checkout 副本上变异（HEAD 加上所有跟踪与未跟踪、未忽略的文件），审查修正可以同时落在 checkout，也没有人会读到变异后的文件；最后一行写出它跑的 tree，checkout 之后有变动时也会说明。任何变异之前先跑一次 canary：把副本里列出的第一个文件整个换掉再跑测试；测试仍然全绿就表示测试命令没有读副本（容器挂载的是 checkout、用了绝对路径），整次运行以 exit 3 停下。
 - `scripts/sigpipe-scan.sh [--allow <file>] <file>...`：在 pipefail 下的测试套件里，管道接到 `head` 或 `grep -q/-m/-l/-L`（SIGPIPE 141 会让通过的检查变红，或在 `!` 下让失败的变绿）。`ci.sh` 以 `test/sigpipe.allow` 扫描本仓库的测试套件，记下现有的 170 个，数字只能往下调。
 - 钉住版本的仓库要重新钉（`scripts/ant --tree-hash`）并重新 vendor kit（`ant init --force` 更新 `scripts/mutants.sh`、新增 `scripts/sigpipe-scan.sh`）。
 

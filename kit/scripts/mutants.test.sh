@@ -192,6 +192,10 @@ check "--copy: a canary the suite sees is one line, counted apart from the score
 # the copy was read as well as a failed test does.
 check "--copy: a canary that ends the suite in a setup error (rc 2) is seen too" \
   'cd "$C5" && scripts/mutants.sh --copy -f "$T/one.list" -- bash -c "bash -n src/clamp.sh || exit 2; . src/clamp.sh; [ \"\$(clamp 10)\" = 9 ]" > "$T/q3" 2>&1; rc=$?; cd "$R"; [ "$rc" -eq 0 ] && grep -q "^  canary   seen (rc 2) src/clamp.sh" "$T/q3" || { echo "rc=$rc"; cat "$T/q3"; false; }'
+# A canary run ended by a signal proves nothing (review round 1): a wrapper
+# reading the checkout, killed once under the canary, must not read as seen.
+check "--copy: a canary run ended by a signal (rc 137) stops before any mutant (exit 2)" \
+  'cd "$C5" && echo 0 > "$T/q5.n" && scripts/mutants.sh --copy -f "$T/one.list" -- bash -c "n=\$(cat \"$T/q5.n\"); echo \$((n + 1)) > \"$T/q5.n\"; [ \"\$n\" != 1 ] || kill -KILL \$\$; . \"$C5/src/clamp.sh\"; [ \"\$(clamp 10)\" = 9 ]" > "$T/q5" 2>&1; rc=$?; cd "$R"; [ "$rc" -eq 2 ] && ! grep -qE "^  (canary   seen|killed|SURVIVED)" "$T/q5" && last "$T/q5" | grep -q "^mutants: ERROR (the canary run ended by a signal (rc 137)" && cmp -s "$C5/src/clamp.sh" "$T/orig" || { echo "rc=$rc"; cat "$T/q5"; false; }'
 # Each run notes whether its copy of the file held the canary; only the
 # first run under MUTANTS_FAIL_FAST (the canary) may.
 check "--copy: the canary is restored before the first mutant runs" \
