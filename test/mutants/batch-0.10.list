@@ -1,7 +1,7 @@
 # The guards added in 0.10.0 outside ant verdict and ant nightly. Each must make
 # one of the suites red:
 #   kit/scripts/mutants.sh -f test/mutants/batch-0.10.list -- bash -c 'bash test/evidence-checks.test.sh && bash test/self.test.sh && bash kit/scripts/commit.test.sh'
-@@ libexec/ant-evidence.sh
+@@ libexec/ant-records.sh
 - for b in "Act on" Consider Noted Dismissed Dropped; do
 + for b in "Act on" Consider Noted Dismissed; do
 - case "$l" in *"blocks: user-hit bug"*|*"blocks: failed gate"*|*"blocks: wrong shipped doc"*) ;; *)
@@ -36,10 +36,12 @@
 + elif false; then review_bad="walk: a VERIFIED
 - review_bad="walk: each line is
 + : "walk: each line is
+@@ libexec/ant-evidence.sh
 - [ -z "$fm_row" ] || rows="$rows| failure model
 + true || rows="$rows| failure model
 - echo "- ant: $ant_id"
 + echo "- ant: unknown"
+@@ libexec/ant-records.sh
 - case "$it" in '!'*) items_bad="review.md: write each Act on
 + case "$it" in '!x'*) items_bad="review.md: write each Act on
 - case "$it" in '!'*) items_bad="review.md: write each Dismissed

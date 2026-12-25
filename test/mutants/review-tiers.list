@@ -2,7 +2,7 @@
 # Run: kit/scripts/mutants.sh -f test/mutants/review-tiers.list -- bash -c 'bash test/review.test.sh && bash test/workflow.test.sh && bash test/ant.test.sh && bash kit/scripts/commit.test.sh'
 
 # the author counts as its own reviewer
-@@ libexec/ant-evidence.sh
+@@ libexec/ant-records.sh
 -     found="$(lead reviewer | grep -vxF -e "${author:-.}" | grep . | sort -u)"
 +     found="$(lead reviewer | grep . | sort -u)"
 
@@ -12,12 +12,12 @@
 +   need=1
 
 # any reviewer counts as another vendor
-@@ libexec/ant-evidence.sh
+@@ libexec/ant-records.sh
 -     for m in $found; do [ "$(model_vendor "$m")" != "$(model_vendor "$author")" ] && cross=1; done
 +     for m in $found; do cross=1; done
 
 # no author line is accepted
-@@ libexec/ant-evidence.sh
+@@ libexec/ant-records.sh
 -     elif [ -z "$author" ]; then review_bad=
 +     elif false; then review_bad=
 
@@ -77,7 +77,7 @@
 +     fable|opus|sonnet|haiku|claude*) echo claude ;;
 
 # the author compared as a pattern
-@@ libexec/ant-evidence.sh
+@@ libexec/ant-records.sh
 -     found="$(lead reviewer | grep -vxF -e "${author:-.}" | grep . | sort -u)"
 +     found="$(lead reviewer | grep -vx "${author:-.}" | grep . | sort -u)"
 

@@ -89,11 +89,13 @@ check "review lint: one line per error, no layer run" \
 check "review lint: well under a second ($lms ms)" '[ "$lms" -lt 1000 ]'
 check "review lint: writes nothing" '[ -z "$(find . -newer "$T/mark" ! -path "./.git/*")" ]'
 
-"$ANT" evidence burst --tier 4 > "$T/e1" 2>&1; erc=$?
+"$ANT" evidence burst --tier 4 > "$T/e1" 2>&1
+# shellcheck disable=SC2034  # read in the check below
+erc=$?
 check "evidence: the same records still stop at the first error, message unchanged" \
   '[ "$erc" = 1 ] && last "$T/e1" | grep -q "^ant evidence: FAILED (review.md: an Act on finding says what it blocks -- .*; nothing ran)$" && [ ! -e "$T/layer-ran" ] && ! grep -q "four parts" "$T/e1" || { cat "$T/e1"; false; }'
 check "evidence: the line before its verdict points at ant review lint" \
-  '[ "$(tail -n 2 "$T/e1" | head -1)" = "  run: ant review lint burst --tier 4 to see all record errors" ] || { cat "$T/e1"; false; }'
+  '[ "$(tail -n 2 "$T/e1" | sed -n 1p)" = "  run: ant review lint burst --tier 4 to see all record errors" ] || { cat "$T/e1"; false; }'
 
 good
 "$ANT" review lint burst --tier 4 > "$T/l2" 2>&1; lrc=$?
@@ -104,7 +106,9 @@ check "evidence: after lint is clean, the record stage passes and the layer runs
   '[ -e "$T/layer-ran" ] && ! grep -q "nothing ran" "$T/e2" || { cat "$T/e2"; false; }'
 
 rm -f "$T/layer-ran"
-"$ANT" review lint burst > "$T/l3" 2>&1; lrc=$?
+"$ANT" review lint burst > "$T/l3" 2>&1
+# shellcheck disable=SC2034  # read in the check below
+lrc=$?
 check "review lint: no --tier assumes tier 3 when review.md exists, and says so" \
   '[ "$lrc" = 0 ] && grep -q "tier 3 assumed" "$T/l3" && last "$T/l3" | grep -qx "ant review lint: OK (tier 3)" || { cat "$T/l3"; false; }'
 check "review lint: a name that is no change is a usage error" \

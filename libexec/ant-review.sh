@@ -4,6 +4,7 @@
 # ant review defaults --author <model> [--available ...]   (for ant setup --show)
 # ant review decide <name> continue [--rounds N] [--budget +N] --by "<words>" | stop --by "<words>" | skip
 # ant review resume <name>
+# ant review lint <name> [--tier N]   every record error ant evidence would stop at, at once
 #
 # Where .ant/config sets a review budget (feature review-budget), plan
 # --change <name> computes it and, before a round that would cross it, stops
@@ -160,7 +161,9 @@ sub="${1:-}"; shift || :
 # review, and the round it approved (libexec/ant-review-budget.py).
 case "$sub" in setup|plan|usage|defaults) ;;
   decide|resume) review_budget_py "$sub" "$@"; exit $? ;;
-  *) echo "ant review: setup|plan|usage|defaults|decide|resume" >&2; exit 2 ;; esac
+  # S-review-setup-023: every record error at once, by ant evidence's checks.
+  lint) exec bash "$(dirname "${BASH_SOURCE[0]}")/ant-review-lint.sh" "$@" ;;
+  *) echo "ant review: setup|plan|usage|defaults|decide|resume|lint" >&2; exit 2 ;; esac
 
 # ant review usage <model> --codex-json <file> | --gemini-json <file> | --tokens <n>
 # Prints one "usage: ..." line for review.md: a cost when .ant/config has

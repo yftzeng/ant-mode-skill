@@ -55,8 +55,10 @@
 @@ libexec/ant-evidence.sh
 - if [ -f "$dir/review-pending.md" ]; then
 + if false; then
+@@ libexec/ant-records.sh
 -         rrows="$rrows| review budget | $tier | review.md | $bud_row | | | |\n"
 +         :
+@@ libexec/ant-evidence.sh
 - if review_pending_any && command -v python3 >/dev/null 2>&1; then review_budget_py reminder; fi
 + if false; then review_budget_py reminder; fi
 @@ kit/scripts/commit.sh
@@ -111,7 +113,7 @@
 +     override = ovs[0].group(1).strip() if ovs else ""
 -     override = clean(ovs[0].group(1)).strip() if ovs else ""
 +     override = clean(ovs[-1].group(1)).strip() if ovs else ""
-@@ libexec/ant-evidence.sh
+@@ libexec/ant-records.sh
 -       "override "*) bud_override="$(cell "${l#override }")" ;;
 +       "override "*) ;;
 @@ kit/scripts/commit.sh

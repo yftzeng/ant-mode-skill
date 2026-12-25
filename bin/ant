@@ -17,6 +17,7 @@
 #   ant review usage <model> --codex-json <f>|--tokens <n>   one reviewer's usage line for review.md
 #   ant review plan ... --change <name> | decide <name> continue|stop|skip --by "<words>" | resume <name>
 #                                           where a review budget is set: check it before a round, the operator's answer
+#   ant review lint <name> [--tier N]       every record error ant evidence stops at, at once; runs no layer
 #   ant pending                             reviews parked over their budget, and what a stop added to the backlog
 #   ant stale <fix-string> [--deployed <sha>]   fixed? deployed?
 #   ant post-deploy [--expect <sha>]        the deployed commit is the one shipped, and post_deploy passes

@@ -47,12 +47,12 @@
 +         if (0) {
 
 # the usage is not cut at its parenthesis
-@@ libexec/ant-evidence.sh
+@@ libexec/ant-records.sh
 - grep -vE "$is_self_re" | head -1 | sed -nE 's/.*usage: *//p' | sed 's/ (.*//')"
 + grep -vE "$is_self_re" | head -1 | sed -nE 's/.*usage: *//p')"
 
 # a reviewer without usage is left out instead of unknown
-@@ libexec/ant-evidence.sh
+@@ libexec/ant-records.sh
 -         review_usage="${review_usage:+$review_usage; }$m ${u:-unknown}"
 +         [ -n "$u" ] && review_usage="${review_usage:+$review_usage; }$m $u"
 

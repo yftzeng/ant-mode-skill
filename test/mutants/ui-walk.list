@@ -34,7 +34,7 @@
 +   [ "$ran" = yes ] || { echo "ui-walk: NOT RUN ($why) -> $dir"; exit 1; }
 -   elif [ "$ran" = yes ]; then echo "- result: fail ($why)"
 +   elif [ "$ran" = no ]; then echo "- result: fail ($why)"
-@@ libexec/ant-evidence.sh
+@@ libexec/ant-records.sh
 -       if [ "$wv" = FAILED ]; then
 +       if false; then
 -     done | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n |
@@ -57,9 +57,10 @@
 +     elif false && [ -z "$(find "$ROOT/$cited"
 -         if [ "$ROOT/$uf" -nt "$wm" ]; then why=
 +         if false; then why=
+@@ libexec/ant-evidence.sh
 - if [ -z "$review_bad" ] && [ -n "$ui_files" ] && [ ! -f "$dir/walk" ]; then
 + if false; then
 # Review C+D round 1 (S-evidence-033): the cited walk is this journey's.
-@@ libexec/ant-evidence.sh
+@@ libexec/ant-records.sh
 - elif wjm="$(sed -n 's/^- journey: //p' "$wm" | head -1)"; [ "$wjm" != "$wj" ]; then
 + elif wjm="$(sed -n 's/^- journey: //p' "$wm" | head -1)"; false; then

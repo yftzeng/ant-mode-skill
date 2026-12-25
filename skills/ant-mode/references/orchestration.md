@@ -10,6 +10,16 @@ An agent pays for its whole context on every call. Cost therefore grows with the
 - **A lock or a queue wait ends the run.** A phase that must wait for a shared resource (the mainline, a test slot, a deploy) writes its status file and ends; the orchestrator starts a fresh lander when the resource is free. Never poll a lock from inside a large context.
 - Long jobs run in the background with a completion notification, or as one long blocking wait (`scripts/detach.sh wait <name> <secs>`, a loop that ends on the condition) -- never a check every few calls. The usage guard's poll rule names the same wait or check repeated on a large context.
 
+## Landing several changes in a row
+
+On one host, with several changes ready, the lander works a queue:
+
+1. **One heavy job at a time** -- evidence, mutants, ci, e2e, deploy. Two at once slow each other, and a timing layer goes red on load alone.
+2. **Per change, in order:** rebase onto the mainline only if the merge-base moved. If the change's EVIDENCE.md names this exact source tree with a PASS, reuse it (`ant verdict`); do not rerun. Else run `ant review lint <name> --tier N` until it is clean (it lists every record error at once, in under a second), then `ant evidence`.
+3. **Claim the mainline, land, release the claim.** Remove the worktree as a separate step, after the land has succeeded: a removal chained after a land that was refused deleted the worktree and its evidence with it.
+4. **Anything that edits a tracked file after evidence goes in before it** -- a registration stamp, a count in a shared file. Edited after, the land refuses the changed tree and the evidence runs again.
+5. **No hand-merged counts in a shared file.** A summary line that every change edits conflicts on every rebase; generate it, and let a check (`ant backlog check`) say when it is stale.
+
 ## The hand-over
 
 Past `usage_ctx_handoff` tokens of context per call (default 300000) the usage guard's handoff rule tells the agent to hand over; in `usage_mode=block` it denies every other call. Before it, past `usage_ctx_warn` (default 250000), the context rule warns: finish the current item, then hand over -- an agent told to stop only at the hand-over point is usually mid-item there and overshoots it. Handing over is:

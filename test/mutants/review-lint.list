@@ -1,0 +1,20 @@
+# S-review-setup-023: ant review lint and ant evidence run the same record
+# checks (libexec/ant-records.sh). Each must make test/review-lint.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/review-lint.list -- bash test/review-lint.test.sh
+# The first is the "same code" proof: one change to a shared check reddens
+# lint's and evidence's assertions both.
+@@ libexec/ant-records.sh
+- case "$l" in *"blocks: user-hit bug"*|*"blocks: failed gate"*|*"blocks: wrong shipped doc"*) ;; *)
++ case "$l" in *) ;; x)
+# all mode stops at the first error, as first mode does
+- if [ "$rec_mode" = all ]; then
++ if false; then
+# all mode reports a bad item once, not every bad item
+-       review_bad=""; rec_items "$text"
++       :
+# the line number of a header line is dropped
+-   n="$(grep -niE -m1 -- "$2" "$dir/$1" 2>/dev/null | cut -d: -f1)"
++   n=""
+@@ libexec/ant-evidence.sh
+-   echo "  run: ant review lint $name --tier $tier to see all record errors"
++   :
