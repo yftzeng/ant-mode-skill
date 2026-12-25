@@ -3,7 +3,7 @@
 # its verdict, and its exit status is the verdict's.
 #
 #   ant init [--force]                      vendor the kit into this repo's scripts/, install the hook
-#   ant doctor                              kit drift, hook, config, platform probe
+#   ant doctor [--gate-canary]              kit drift, hook, config, probe; --gate-canary (slow, runs the gate): a worktree's gate must go red on gate_canary=
 #   ant capabilities                        which layers work here (git, python3, claude, hooks); never fails
 #   ant spec find|new-feature|next-id|lint|index  feature specs: reuse first, ids, tests, decisions
 #   ant change new|outcome|approve|status <name>  one requirement or bug: its base, outcome and approval

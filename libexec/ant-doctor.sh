@@ -9,6 +9,13 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 cd "$ROOT" || exit 2
 
+canary_run=0
+if [ "${1:-}" = --gate-canary ]; then canary_run=1; shift; fi
+if [ "$#" -gt 0 ]; then
+  echo "ant doctor: unknown argument '$(strip_unsafe <<<"$1")' -- usage: ant doctor [--gate-canary]"
+  exit 2
+fi
+
 problems=0
 say_bad() { echo "  ✗ $*"; problems=$((problems + 1)); }
 
@@ -113,6 +120,91 @@ if [ -d .claude/rules ]; then
     grep -qv '^[[:space:]]*@' <<<"$body" || echo "  - $rf: its body is only @imports, which a path-scoped rule does not expand -- put the rules in the file itself" | strip_unsafe
   done < <(find .claude/rules -type f -name '*.md' 2>/dev/null | LC_ALL=C sort)
 fi
+
+# S-antchup-016/017: the gate canary. A gate that runs through a shared
+# container or a fixed path checks another tree from a linked worktree, and is
+# green on code it never saw. HEAD's gate_canary=<path>|<line> plants <line>
+# in <path>, the gate runs once as commit.sh runs it, and it must go red.
+# HEAD's, never the working copy's: commit.sh refuses a gate= that differs
+# from HEAD's, so HEAD's is the gate every commit runs.
+gate_canary() {
+  local hconf spec wspec p line d p_show gate log res
+  hconf="$(git show HEAD:.ant/config 2>/dev/null)" || hconf=""
+  spec="$(sed -n 's/^gate_canary=//p' <<<"$hconf" | head -1)"
+  wspec="$(conf gate_canary)"
+  [ "$wspec" = "$spec" ] || echo "  - gate_canary= in the working copy differs from HEAD's -- HEAD's is used; commit it to change the canary"
+  if [ -z "$spec" ]; then echo "  - gate canary: not configured (gate_canary= in .ant/config)"; return; fi
+  p="${spec%%|*}"; line=""
+  case "$spec" in *'|'*) line="${spec#*|}" ;; esac
+  p_show="$(strip_unsafe <<<"$p")"
+  if [ "$canary_run" -eq 0 ]; then
+    echo "  - gate canary: gate_canary= plants $p_show; not run here (it runs the whole gate): ant doctor --gate-canary, in a linked worktree"
+    return
+  fi
+  if [ "$(real_dir "$(git rev-parse --absolute-git-dir 2>/dev/null)")" = "$(git_common_real "$ROOT")" ]; then
+    echo "  - gate canary: skipped in the main checkout -- the false green it catches is a linked worktree's gate reading another tree"
+    return
+  fi
+  if ! repo_trusted; then
+    say_bad "gate canary: not run: this repository is not trusted, and doctor runs its gate only in one you trusted -- to trust it (your call, never the repo's): $(trust_hint)"
+    return
+  fi
+  local why=""
+  case "$p" in */*) d="${p%/*}" ;; *) d=. ;; esac
+  case "$spec" in *[[:cntrl:]]*) why="gate_canary= holds a control character" ;; esac
+  if [ -n "$why" ]; then :
+  elif [ "$p" = "$spec" ]; then why="gate_canary= needs <path>|<line>, the bad line after the |"
+  elif [ -z "${line//[[:space:]]/}" ]; then why="its line is empty -- put the bad content after the |"
+  elif [ -z "$p" ]; then why="no path before the |"
+  elif [ "${p#/}" != "$p" ]; then why="an absolute path -- give one relative to the worktree's top"
+  elif case "/$p/" in */../*) true ;; *) false ;; esac; then why="a .. part -- the canary stays inside this worktree"
+  elif git ls-files --error-unmatch -- ":(literal)$p" > /dev/null 2>&1; then why="git tracks it -- a canary is a new file, never one of yours"
+  elif [ -e "$p" ] || [ -L "$p" ]; then why="it exists already -- a canary is a new file, never one of yours"
+  elif ! d="$(real_dir "$d")"; then why="its directory is missing -- the canary makes no directory"
+  elif ! in_top "$d"; then why="its directory resolves outside this worktree"
+  fi
+  if [ -n "$why" ]; then say_bad "gate canary $p_show not planted: $why"; return; fi
+  gate="$(sed -n 's/^gate=//p' <<<"$hconf" | head -1)"; gate="${gate:-scripts/precommit.sh}"
+  log="$(mktemp)"
+  # The baseline: a red with the canary means something only after a green
+  # without it (a gate red on any tree would read ✓).
+  local brc=0
+  gate_env_run bash -c "$gate" < /dev/null >| "$log" 2>&1 || brc=$?
+  if [ "$brc" -ne 0 ]; then
+    rm -f -- "$log"
+    say_bad "gate canary: the gate is already red without the canary (rc $brc) -- fix it first; the canary proves nothing"
+    return
+  fi
+  # A signal to doctor waits for the canary's own cleanup (a handler, not an
+  # ignore: the subshell below could not trap a signal it inherits ignored).
+  local sig=""
+  trap 'sig=HUP' HUP; trap 'sig=INT' INT; trap 'sig=TERM' TERM
+  # The file goes on every exit path; noclobber creates it only if absent
+  # (O_EXCL: never through a link, a dangling one included).
+  res="$(
+    planted=0
+    trap '[ "$planted" = 1 ] && rm -f -- "$p"' EXIT
+    trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+    set -o noclobber
+    { printf '%s\n' "$line" > "$p"; } 2>/dev/null || { echo unwritten; exit 0; }
+    planted=1
+    grc=0; gate_env_run bash -c "$gate" < /dev/null >| "$log" 2>&1 || grc=$?
+    echo "rc $grc"
+  )"
+  trap - HUP INT TERM
+  rm -f -- "$log"
+  if [ -e "$p" ] || [ -L "$p" ]; then
+    [ "$res" = unwritten ] || say_bad "the canary $p_show is still in this worktree -- remove it by hand"
+  fi
+  case "$res" in
+    "rc 0") say_bad "the gate stayed green with a canary in $p_show: it may check another tree (a shared container or the main checkout)" ;;
+    "rc "*) echo "  ✓ the gate sees this worktree (canary $res)" ;;
+    unwritten) say_bad "gate canary $p_show not planted: it could not be created (it appeared meanwhile, or the directory is not writable)" ;;
+    *) say_bad "gate canary: the run was interrupted -- no verdict" ;;
+  esac
+  [ -z "$sig" ] || { echo "ant doctor: interrupted (SIG$sig), $problems problem(s)"; exit 1; }
+}
+gate_canary
 
 # S-review-setup-014: a suggestion, never a problem.
 security_skill_path >/dev/null || echo "  optional: $SECURITY_SKILL_INSTALL -- the security lens for tier 3-4 reviews (references/review.md)"

@@ -1,0 +1,42 @@
+# S-antchup-016/017 (gatecanary): ant doctor --gate-canary plants one file in a linked worktree, runs the gate,
+# requires red, and removes the file on every exit path. Each must make the suite red:
+#   kit/scripts/mutants.sh -f test/mutants/gate-canary.list -- bash test/gate-canary.test.sh
+# Not listed: set -o noclobber before the write. It closes the race between the
+# exists check and the write (a file or link made in between); the exists check
+# answers first in every serial run, so no test here can tell it is gone.
+@@ libexec/ant-doctor.sh
+-     trap '[ "$planted" = 1 ] && rm -f -- "$p"' EXIT
++     :
+@@ libexec/ant-doctor.sh
+-     "rc 0") say_bad "the gate stayed green with a canary in $p_show: it may check another tree (a shared container or the main checkout)" ;;
++     "rc 9") say_bad "the gate stayed green with a canary in $p_show: it may check another tree (a shared container or the main checkout)" ;;
+@@ libexec/ant-doctor.sh
+-   trap 'sig=HUP' HUP; trap 'sig=INT' INT; trap 'sig=TERM' TERM
++   :
+@@ libexec/ant-doctor.sh
+-   elif [ -e "$p" ] || [ -L "$p" ]; then why="it exists already -- a canary is a new file, never one of yours"
++   elif false; then why="it exists already -- a canary is a new file, never one of yours"
+@@ libexec/ant-doctor.sh
+-   elif git ls-files --error-unmatch -- ":(literal)$p" > /dev/null 2>&1; then why="git tracks it -- a canary is a new file, never one of yours"
++   elif false; then why="git tracks it -- a canary is a new file, never one of yours"
+@@ libexec/ant-doctor.sh
+-   elif ! in_top "$d"; then why="its directory resolves outside this worktree"
++   elif false; then why="its directory resolves outside this worktree"
+@@ libexec/ant-doctor.sh
+-   elif case "/$p/" in */../*) true ;; *) false ;; esac; then why="a .. part -- the canary stays inside this worktree"
++   elif false; then why="a .. part -- the canary stays inside this worktree"
+@@ libexec/ant-doctor.sh
+-   if ! repo_trusted; then
++   if false; then
+@@ libexec/ant-doctor.sh
+-   if [ "$(real_dir "$(git rev-parse --absolute-git-dir 2>/dev/null)")" = "$(git_common_real "$ROOT")" ]; then
++   if false; then
+@@ libexec/ant-doctor.sh
+-   if [ "$canary_run" -eq 0 ]; then
++   if false; then
+@@ libexec/ant-doctor.sh
+-   spec="$(sed -n 's/^gate_canary=//p' <<<"$hconf" | head -1)"
++   spec="$(conf gate_canary)"
+@@ libexec/ant-doctor.sh
+-   if [ "$brc" -ne 0 ]; then
++   if false; then

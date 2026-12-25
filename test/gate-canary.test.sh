@@ -34,20 +34,28 @@ echo .ant/work/ > .gitignore
 cat > gate-sees.sh <<EOF
 touch "$M/gate-ran"
 [ -f sub/_canary.py ] && cp sub/_canary.py "$M/seen"
-if grep -rqs --exclude-dir=.git --exclude-dir=.ant ANT_CANARY_BAD .; then echo "gate: RED"; exit 1; fi
+if grep -rqs --exclude-dir=.git --exclude-dir=.ant "ANT_CANARY_BA[D]" .; then echo "gate: RED"; exit 1; fi
 echo "gate: OK"
 EOF
 # Blind: greps the main checkout, wherever it runs.
 cat > gate-blind.sh <<EOF
 touch "$M/gate-ran"
-if grep -rqs --exclude-dir=.git --exclude-dir=.ant ANT_CANARY_BAD "$R"; then echo "gate: RED"; exit 1; fi
+if grep -rqs --exclude-dir=.git --exclude-dir=.ant "ANT_CANARY_BA[D]" "$R"; then echo "gate: RED"; exit 1; fi
 echo "gate: OK"
 EOF
 # Interrupted: the gate signals its whole process group (doctor's own, below).
+# Green without the canary (the baseline), killed while the canary is in.
 cat > gate-kill.sh <<EOF
 touch "$M/gate-ran"
+[ -f sub/_canary.py ] || exit 0
 kill -TERM 0
 sleep 5
+EOF
+# Red on any tree: the baseline run without the canary is already red.
+cat > gate-red.sh <<EOF
+touch "$M/gate-ran"
+[ -f sub/_canary.py ] && touch "$M/canary-seen"
+echo "gate: RED"; exit 3
 EOF
 setconf() {  # <key> <value>: replace or append, in the working copy
   local f=.ant/config
@@ -57,9 +65,10 @@ setconf() {  # <key> <value>: replace or append, in the working copy
   printf '%s=%s\n' "$1" "$2" >> "$f"
 }
 unconf() { grep -v "^$1=" .ant/config > .ant/config.new; mv .ant/config.new .ant/config; }
-commit_conf() { git add -A && git commit -q --no-verify -m "${1:-config}"; }
+# Only the config: a file a refusal case leaves in the worktree stays untracked.
+commit_conf() { git add .ant/config && git commit -q --no-verify -m "${1:-config}"; }
 setconf gate "bash gate-sees.sh"
-commit_conf "the gate, no canary yet"
+git add -A && git commit -q --no-verify -m "the gate, no canary yet"
 W="$T/wt"; git worktree add -q -b wtb "$W" 2>/dev/null
 trust "$R"
 
@@ -100,7 +109,7 @@ doctor "$W" --gate-canary
 check "a gate that sees the worktree: ✓ with its rc, doctor OK" \
   'grep -qxF "  ✓ the gate sees this worktree (canary rc 1)" <<<"$out" && [ "$rc" -eq 0 ]'
 check "the gate ran on a canary holding exactly the line and a newline" \
-  '[ "$(cat "$M/seen" 2>/dev/null)" = "x = 1  # ANT_CANARY_BAD" ] && [ "$(wc -c < "$M/seen")" -eq 25 ]'
+  '[ "$(cat "$M/seen" 2>/dev/null)" = "x = 1  # ANT_CANARY_BAD" ] && [ "$(wc -c < "$M/seen")" -eq 24 ]'
 check "after a red run the canary is gone and the worktree is as before" \
   '[ ! -e "$W/sub/_canary.py" ] && clean'
 
@@ -113,10 +122,21 @@ check "after a green run the canary is gone and the worktree is as before" \
   '[ ! -e "$W/sub/_canary.py" ] && clean'
 
 # @S-antchup-016
+# A gate red without the canary: the canary would prove nothing.
+setconf gate "bash gate-red.sh"; commit_conf "the always-red gate"
+rm -f "$M/canary-seen"
+doctor "$W" --gate-canary
+check "a gate already red without the canary: ✗ naming its rc, nothing planted, doctor exits 1" \
+  'grep -qxF "  ✗ gate canary: the gate is already red without the canary (rc 3) -- fix it first; the canary proves nothing" <<<"$out" && [ "$rc" -eq 1 ] && [ -e "$M/gate-ran" ] && [ ! -e "$M/canary-seen" ] && ! grep -qF "the gate sees this worktree" <<<"$out"'
+check "after a red baseline the worktree is as before" '[ ! -e "$W/sub/_canary.py" ] && clean'
+
+# @S-antchup-016
 # Interrupted: doctor runs in a process group of its own, which the gate signals.
 setconf gate "bash gate-kill.sh"; commit_conf "the killing gate"
 rm -f "$M/gate-ran"
-(cd "$W" && perl -e 'setpgrp(0, 0); exec @ARGV' "$ANT" doctor --gate-canary > "$T/killed" 2>&1)
+(cd "$W" && perl -e 'setpgrp(0, 0); exec @ARGV' "$ANT" doctor --gate-canary > "$T/killed" 2>&1); krc=$?
+check "an interrupted run says so and exits non-zero, after its cleanup" \
+  '[ "$krc" -ne 0 ] && grep -qF "ant doctor: interrupted (SIGTERM)" "$T/killed"'
 check "an interrupted run removes the canary all the same" \
   '[ -e "$M/gate-ran" ] && [ ! -e "$W/sub/_canary.py" ] && [ ! -L "$W/sub/_canary.py" ] && clean'
 
@@ -138,20 +158,28 @@ git checkout -q -- .ant/config
 
 # @S-antchup-017
 # Refused paths: nothing written, the gate not run, a problem naming the path.
-refused() {  # <label> <gate_canary value> <path it names>
+refused() {  # <label> <gate_canary value> <path it names> [<why>]
   setconf gate_canary "$2"; commit_conf "refused: $1"
   doctor "$W" --gate-canary
-  if grep -qF "✗ gate canary $3 not planted" <<<"$out" && [ ! -e "$M/gate-ran" ] && [ "$rc" -eq 1 ]; then ok "refused, $1: named, the gate not run"
+  if grep -qF "✗ gate canary $3 not planted: ${4:-}" <<<"$out" && [ ! -e "$M/gate-ran" ] && [ "$rc" -eq 1 ]; then ok "refused, $1: named, the gate not run"
   else bad "refused, $1: named, the gate not run"; printf '%s\n' "$out" | sed 's/^/    /'; fi
 }
 refused "absolute path" "/tmp/_ant_canary_abs.py|ANT_CANARY_BAD" "/tmp/_ant_canary_abs.py"
 check "an absolute path writes nothing there" '[ ! -e /tmp/_ant_canary_abs.py ]'
 refused "a .. part" "../escape.py|ANT_CANARY_BAD" "../escape.py"
 check "a .. path writes nothing outside the worktree" '[ ! -e "$T/escape.py" ]'
+# A .. that comes back inside is still refused: the path is judged as written.
+refused "a .. part that resolves inside" "sub/../sub/_c.py|ANT_CANARY_BAD" "sub/../sub/_c.py" "a .. part"
+check "a .. path that resolves inside writes nothing" '[ ! -e "$W/sub/_c.py" ]'
 refused "no |<line>" "sub/_canary.py" "sub/_canary.py"
 refused "an empty line" "sub/_canary.py|" "sub/_canary.py"
-refused "a tracked file" "sub/keep.py|ANT_CANARY_BAD" "sub/keep.py"
+refused "a tracked file" "sub/keep.py|ANT_CANARY_BAD" "sub/keep.py" "git tracks it"
 check "a tracked file is left as it was" '[ "$(cat "$W/sub/keep.py")" = ok ]'
+# Tracked and deleted in the worktree: absent, still never a canary.
+rm -f "$W/sub/keep.py"
+refused "a tracked file deleted in the worktree" "sub/keep.py|ANT_CANARY_BAD" "sub/keep.py" "git tracks it"
+check "a deleted tracked file is not recreated" '[ ! -e "$W/sub/keep.py" ]'
+git -C "$W" checkout -q -- sub/keep.py
 refused "a missing directory" "nodir/_c.py|ANT_CANARY_BAD" "nodir/_c.py"
 check "a missing directory is not made" '[ ! -e "$W/nodir" ]'
 mkdir -p "$T/outside"; ln -s "$T/outside" "$W/out"
@@ -159,7 +187,7 @@ refused "a directory that resolves outside" "out/_c.py|ANT_CANARY_BAD" "out/_c.p
 check "nothing is written through a linked directory" '[ ! -e "$T/outside/_c.py" ]'
 rm -f "$W/out"
 echo mine > "$W/sub/_untracked.py"
-refused "an existing untracked file" "sub/_untracked.py|ANT_CANARY_BAD" "sub/_untracked.py"
+refused "an existing untracked file" "sub/_untracked.py|ANT_CANARY_BAD" "sub/_untracked.py" "it exists already"
 check "an existing file is left as it was" '[ "$(cat "$W/sub/_untracked.py")" = mine ]'
 rm -f "$W/sub/_untracked.py"
 mkdir "$W/sub/_dir.py"
@@ -169,7 +197,8 @@ ln -s "$T/dangling-target" "$W/sub/_link.py"
 refused "a dangling link" "sub/_link.py|ANT_CANARY_BAD" "sub/_link.py"
 check "nothing is written through a dangling link" '[ ! -e "$T/dangling-target" ]'
 rm -f "$W/sub/_link.py"
-refused "a control character" "$(printf 'sub/_c\001.py')|ANT_CANARY_BAD" "sub/_c"
+# The path is printed with the control character taken out.
+refused "a control character" "$(printf 'sub/_c\001.py')|ANT_CANARY_BAD" "sub/_c.py"
 
 echo "gate-canary: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
