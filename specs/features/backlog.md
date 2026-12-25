@@ -125,6 +125,15 @@ Feature: backlog
     Given the plugin is installed
     When  the user types /backlog
     Then  the backlog skill loads and has the method followed from references/backlog.md, which stays the one copy of it: the skill names the commands it uses, each an existing ant subcommand, and restates none of the method's steps
+
+  @S-backlog-017
+  Scenario: every open entry belongs to a plan
+    Given a backlog that declares plans in lines "- plan `<name>` rank <n> -- <file>" (backlog_plan_decl_re=) and whose entry lines carry tags "`plan:<name>[,<name>]`" (backlog_plan_re=), some entries untagged
+    When  ant backlog show or ant backlog check runs
+    Then  each declared plan is listed in rank order with its open count per priority and its file, an entry tagged with two plans counts in both, and every untagged open entry counts in the plan "default", listed after the declared ones unless it is declared itself
+    And   a tag on an open entry naming no declared plan, a plan declared twice, two plans with one rank, and a plan file that is absolute or climbs out with ".." are each drift naming the line: show ends with the drift count and exits 1, check ends FAILED and exits 1; a tag on a closed entry is not judged and "default" never needs declaring
+    And   a backlog with no declaration and no tag reads as before, every open entry in "default", with no drift; the plan file is named, never opened
+    And   a backlog_plan_re= without a group, or a backlog_plan_decl_re= without the named groups name and rank, fails with exit 2 naming the key
 ```
 
 ## Must NOT
@@ -157,3 +166,4 @@ Feature: backlog
 - 2026-12-07 · ~S-backlog-010 +S-backlog-016 · decision: none -- operator 2026-12-07: the method says the timeline is the Optimal plan, but only Fastest was labelled and the first line read "this batch ~N days", so readers took Optimal for missing; Fastest was free text checked only for being non-empty (a doubled "Fastest:" prefix drew fine). Optimal is now a first line derived from the milestones, and Fastest a structured order the renderer checks against the rows; the string form is accepted, with a warning, for 0.13.6 only
 - 2026-12-07 · ~S-backlog-016 · decision: none -- review round 1 (sonnet, opus security lens): a newline in why drew a second, unchecked Fastest line with exit 0, and escape, zero-width and fullwidth forms passed the label check; why now refuses control and format characters and the label check folds NFKC; the width refusal quoted the whole line and deeply nested JSON gave a traceback
 - 2026-12-07 · ~S-backlog-016 · decision: none -- review round 2 (sonnet, opus security lens): the round-1 refusal covered only fastest, so a newline in a title, item or aside still drew an unchecked Fastest line and an escape in cost reached the terminal, and U+2028 / U+2029 (Zl, Zp) passed; every printed line of a backlog timeline is now checked once, where the fields converge; schedule timelines are out of this change's scope
+- 2026-12-25 · +S-backlog-017 · decision: none -- operator 2026-12-25 (docubank, plan-first progress): progress was read entry by entry, while the work runs as a few ranked plans; every entry now belongs to at least one plan (untagged = default, so old files stay valid), declared in the backlog file itself so no new file is read and an untrusted clone is counted the same way. Rejected: a plan list in .ant/config (not read in an untrusted repository, so every tag there would read undeclared, and it is policy, not progress) and a separate plans file (a second file read through the same guards: links, tracking, size, FIFO)

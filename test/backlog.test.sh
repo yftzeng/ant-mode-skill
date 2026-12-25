@@ -947,5 +947,57 @@ check "the citation check run by itself: a backlog that is not UTF-8 fails sayin
 echo '# local edit' >> scripts/_backlog_ranking.py
 check "doctor reports a drifted counter" '! "$ANT" doctor > "$T/v4" 2>&1 && grep -qF "drift: scripts/_backlog_ranking.py differs from the kit" "$T/v4"'
 
+# @S-backlog-017
+PL="$T/pl"; mkdir -p "$PL/docs"; cd "$PL" || exit 2
+git init -q . && git config user.email t@example.invalid && git config user.name t
+trust "$PL"
+cat > docs/backlog.md <<'PLANS'
+# Backlog
+
+## Plans
+
+- plan `onprem` rank 2 -- docs/plans/onprem.md
+- plan `billing` rank 1 -- docs/plans/billing.md
+
+## Items
+
+- `P1` **refund floor** `plan:billing` -- no floor
+- `P2` **two plans** `plan:billing,onprem` -- shared
+- `P2` **untagged** -- in default
+- `P3` (fixed) **closed one** `plan:ghost` -- history, not judged
+PLANS
+git add -A && git commit -q --no-verify -m pl
+"$ANT" backlog show > "$T/pl1" 2>&1; rc=$?
+lno() { grep -n "$1" "$2" | head -1 | cut -d: -f1; }
+check "plans: show lists each declared plan in rank order with its counts and file, default last" \
+  '[ $rc -eq 0 ] && grep -qE "^    #1 billing: 2 open \(P0 0 / P1 1 / P2 1 / P3 0 / P4 0\) -- docs/plans/billing.md" "$T/pl1" && grep -qE "^    #2 onprem: 1 open .* -- docs/plans/onprem.md" "$T/pl1" && grep -qE "^    default: 1 open \(P0 0 / P1 0 / P2 1 / P3 0 / P4 0\)" "$T/pl1" && [ "$(lno "#1 billing" "$T/pl1")" -lt "$(lno "#2 onprem" "$T/pl1")" ] && [ "$(lno "#2 onprem" "$T/pl1")" -lt "$(lno "    default:" "$T/pl1")" ] || { cat "$T/pl1"; false; }'
+"$ANT" backlog check > "$T/pl2" 2>&1; rc=$?
+check "plans: check passes a backlog whose tags all name declared plans" \
+  '[ $rc -eq 0 ] && grep -qE "plans: 2 declared" "$T/pl2" || { cat "$T/pl2"; false; }'
+cat >> docs/backlog.md <<'PLANS'
+- `P2` **stray tag** `plan:ghost` -- names no plan
+- plan `billing` rank 3 -- docs/plans/again.md
+- plan `infra` rank 2 -- /etc/passwd
+- plan `up` rank 4 -- ../outside.md
+PLANS
+git add -A && git commit -q --no-verify -m pl2
+"$ANT" backlog show > "$T/pl3" 2>&1; rc=$?
+check "plans: an undeclared tag, a plan declared twice, a shared rank and an absolute or climbing file are drift, naming the line" \
+  '[ $rc -eq 1 ] && grep -qF "DRIFT: L14: plan ghost is not declared" "$T/pl3" && grep -qF "DRIFT: L15: plan billing is declared twice (first on L6)" "$T/pl3" && grep -qF "DRIFT: L16: plans onprem and infra share rank 2" "$T/pl3" && grep -qF "DRIFT: L16: plan infra names the file /etc/passwd" "$T/pl3" && grep -qF "DRIFT: L17: plan up names the file ../outside.md" "$T/pl3" && ! grep -q "L13: plan ghost" "$T/pl3" && last "$T/pl3" | grep -q "drift(s) -- report them before ranking" || { cat "$T/pl3"; false; }'
+"$ANT" backlog check > "$T/pl4" 2>&1; rc=$?
+check "plans: check fails on the same drift" '[ $rc -eq 1 ] && grep -qF "plan ghost is not declared" "$T/pl4" && last "$T/pl4" | grep -q "FAILED" || { tail -3 "$T/pl4"; false; }'
+check "plans: the plan file is named, never opened" '! grep -q "root:" "$T/pl3" "$T/pl4"'
+cd "$R" || exit 2
+"$ANT" backlog show > "$T/pl5" 2>&1
+check "plans: a backlog with no declaration and no tag puts every open entry in default, no drift" \
+  'grep -qE "^  PLANS: none declared -- every open entry is in default" "$T/pl5" && ! grep -q "DRIFT: .*plan" "$T/pl5" || { cat "$T/pl5"; false; }'
+mkdir -p "$T/pk/.ant" "$T/pk/docs" && cp "$PL/docs/backlog.md" "$T/pk/docs/" && (cd "$T/pk" && git init -q . && git add -A) && trust "$T/pk"
+printf 'backlog_plan_re=`plan:[a-z]+`\n' > "$T/pk/.ant/config"
+(cd "$T/pk" && "$ANT" backlog show) > "$T/pl6" 2>&1; rc=$?
+check "plans: a backlog_plan_re= without a group fails with exit 2 naming the key" '[ $rc -eq 2 ] && grep -qF "backlog_plan_re=" "$T/pl6" || { cat "$T/pl6"; false; }'
+printf 'backlog_plan_decl_re=^- plan (\\S+)\n' > "$T/pk/.ant/config"
+(cd "$T/pk" && "$ANT" backlog show) > "$T/pl7" 2>&1; rc=$?
+check "plans: a backlog_plan_decl_re= without the groups name and rank fails with exit 2 naming the key" '[ $rc -eq 2 ] && grep -qF "backlog_plan_decl_re=" "$T/pl7" || { cat "$T/pl7"; false; }'
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
