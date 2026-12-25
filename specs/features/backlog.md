@@ -141,10 +141,27 @@ Feature: backlog
     When  ant backlog show --plans runs
     Then  it prints, in rank order and default last, one line per plan "PLAN " followed by one JSON object in ASCII (name, rank or null for an undeclared default, state "open" when it has open entries else "clear", open, done = its closed entries still in the file, next = its highest-priority open entry first in the file as line, pri and text, or null, file), and nothing else before the verdict line, so a session task list can be generated from it and never written by hand
     And   drift still ends it with exit 1, as show does
+
+  @S-backlog-019
+  Scenario: the session task list is generated from the plans, with a digest
+    Given the backlog of S-backlog-017
+    When  ant backlog tasks runs
+    Then  it prints one line per plan, "TASK " followed by one JSON object in ASCII {"plan", "subject", "status", "description"}, in the order of show --plans, an undeclared default with no entry (0 open, 0 done) left out; subject is "<rank>. <name>: <open> open / <done> done" ("<name>: ..." for an undeclared default); description is the next entry's text, or "nothing open"
+    And   status needs no judgement: "completed" for a clear plan, "in_progress" for the first plan in that order with open entries, "pending" for every later one with open entries
+    And   then "DIGEST <16 hex>", the first 16 hex of the SHA-256 of the TASK lines (each with its newline), and the verdict "ant backlog tasks: <n> task(s), <k> open, digest <16 hex>"; the same backlog gives the same digest, and an entry opened, closed, retagged or reworded as a plan's next entry gives another
+    And   drift still ends it with exit 1, as show does
+
+  @S-backlog-020
+  Scenario: the digest a session applied is recorded where ant status reads it
+    Given a session applied the TASK lines to its task list (created, updated and deleted until the list equals them)
+    When  ant backlog tasks --applied <digest> runs in a repository the user trusted
+    Then  when <digest> is the current digest it writes it, one line, to <logs_dir>/ant/tasks-mirror (an ignored local record, written through a temporary file and a rename, never through a link) and ends "ant backlog tasks: applied <digest>", exit 0
+    And   a digest that is not the current one is refused, exit 1, naming the current digest and writing nothing; a value that is not 16 lower-case hex is a usage error, exit 2
+    And   in a repository not trusted it writes nothing, exit 1, saying ant status would not read it there
 ```
 
 ## Must NOT
-- @N-backlog-001 no ant backlog subcommand writes the backlog or any other file in the repo, nor fetches anything (in a partial clone, a cited id the clone lacks is not fetched: GIT_NO_LAZY_FETCH, with a git that honours it); the one command any of them runs is deployed_sha_cmd=, by check, as ant stale runs it, and only in a repository the user has trusted (S-backlog-012)
+- @N-backlog-001 no ant backlog subcommand writes the backlog or any other file in the repo (but tasks --applied, which writes its one ignored local record, S-backlog-020), nor fetches anything (in a partial clone, a cited id the clone lacks is not fetched: GIT_NO_LAZY_FETCH, with a git that honours it); the one command any of them runs is deployed_sha_cmd=, by check, as ant stale runs it, and only in a repository the user has trusted (S-backlog-012)
 - @N-backlog-002 a scan that read nothing never prints the words of a clean result: a configured backlog that is missing, a ranking block that is gone, unreadable citations each fail, and so does a citation scan with a git call that failed, was cut short or ran past the scan's deadline
 
 ## Revisions
@@ -175,3 +192,4 @@ Feature: backlog
 - 2026-12-07 · ~S-backlog-016 · decision: none -- review round 2 (sonnet, opus security lens): the round-1 refusal covered only fastest, so a newline in a title, item or aside still drew an unchecked Fastest line and an escape in cost reached the terminal, and U+2028 / U+2029 (Zl, Zp) passed; every printed line of a backlog timeline is now checked once, where the fields converge; schedule timelines are out of this change's scope
 - 2026-12-25 · +S-backlog-017 · decision: none -- operator 2026-12-25 (docubank, plan-first progress): progress was read entry by entry, while the work runs as a few ranked plans; every entry now belongs to at least one plan (untagged = default, so old files stay valid), declared in the backlog file itself so no new file is read and an untrusted clone is counted the same way. Rejected: a plan list in .ant/config (not read in an untrusted repository, so every tag there would read undeclared, and it is policy, not progress) and a separate plans file (a second file read through the same guards: links, tracking, size, FIFO)
 - 2026-12-25 · +S-backlog-018 · decision: none -- coordinator 2026-12-25: the operator's plan mirrors per-plan progress into the session's checklist later (generated, never hand-kept), so show gains one JSON line per plan to generate it from; JSON in ASCII so an entry's text cannot add a line or a terminal escape
+- 2026-12-25 · +S-backlog-019 +S-backlog-020 ~N-backlog-001 · decision: none -- operator 2026-12-25 (docubank): the CLI checklist stays, but only as a mirror generated from the PLAN lines, so it cannot drift as the hand-kept one did (19 stale items); a digest of the generated set, recorded when applied, lets ant status say when the mirror is stale. The status rule is mechanical (clear = completed, first open by rank = in_progress, the rest pending) so two sessions build the same list. Rejected: a Claude Code hook on the task tools (a harness setting, one tool's, sees one call and not the list) and a stale mirror as backlog drift (a repo gate red over a session-local file CI never has)

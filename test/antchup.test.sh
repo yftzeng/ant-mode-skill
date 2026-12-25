@@ -30,9 +30,9 @@ st() { "$ANT" status "$@" > "$T/out" 2>&1; }
 # @S-antchup-005
 st; rc=$?
 check "nothing to read: one none line per source, exit 0, zero counts" \
-  '[ $rc -eq 0 ] && [ "$(grep -c "^none " "$T/out")" -eq 4 ] && last "$T/out" | grep -qxF "ant status: 0 claim(s), 0 running, 0 finished, 0 died, 0 queued"'
+  '[ $rc -eq 0 ] && [ "$(grep -c "^none " "$T/out")" -eq 5 ] && last "$T/out" | grep -qxF "ant status: 0 claim(s), 0 running, 0 finished, 0 died, 0 queued"'
 check "each none line names where it looked and the key that moves it" \
-  'grep -q "^none   claims -- .*status_claims=" "$T/out" && grep -q "^none   jobs -- .*DETACH_DIR" "$T/out" && ! grep -q "ant.detachDir" "$T/out" && grep -q "^none   queue -- .*\.ant/queue\.md.*status_queue=" "$T/out" && grep -q "^none   stage -- .*git config ant.stageCmd" "$T/out"'
+  'grep -q "^none   claims -- .*status_claims=" "$T/out" && grep -q "^none   jobs -- .*DETACH_DIR" "$T/out" && ! grep -q "ant.detachDir" "$T/out" && grep -q "^none   queue -- .*\.ant/queue\.md.*status_queue=" "$T/out" && grep -q "^none   stage -- .*git config ant.stageCmd" "$T/out" && grep -qxF "none   tasks -- no task list mirror recorded here (ant backlog tasks prints one; --applied <digest> records it)" "$T/out"'
 
 # @S-antchup-001
 D=.ant/work/logs/detach
@@ -349,11 +349,42 @@ CU="$HOME_DIR/skills/antchup/SKILL.md"; AM="$HOME_DIR/skills/ant-mode/SKILL.md";
 check "plans first: antchup gathers the plans from ant backlog show" 'grep -qF "ant backlog show" "$CU" && grep -qiF "plans" <(grep -F "ant backlog show" "$CU")'
 check "plans first: since your last message and the schedule start with one line per plan in rank order" \
   'grep -qF "one line per plan in rank order (its state and its next step), then the rest" "$CU" && grep -qF "the plans first" <(sed -n "/^## The schedule plan/,\$p" "$CU")'
-check "one source: the rule table has the progress row, enforced by judgment" \
-  'grep -qF "| Progress lives in the records the repo checks (plans, backlog, \`ant status\`); never keep a second progress list (a session task list, a todo tool) beside them | judgment |" <<<"$(sed -n "/<!-- rules:start -->/,/<!-- rules:end -->/p" "$AM")"'
+check "one source: the rule table has the progress row, the mirror only, enforced by ant status and judgment" \
+  'grep -qF "| Progress lives in the records the repo checks (plans, backlog, \`ant status\`); a session task list only as \`ant backlog tasks\`, verbatim | \`ant status\` (stale mirror); judgment |" <<<"$(sed -n "/<!-- rules:start -->/,/<!-- rules:end -->/p" "$AM")"'
 # @S-antchup-015
 check "a new plan: the rank question is in the rule table, antchup and the backlog reference" \
   'grep -qE "^\| A new plan: ask the user its rank against the open plans.*recommended.*\| judgment \|$" <<<"$(sed -n "/<!-- rules:start -->/,/<!-- rules:end -->/p" "$AM")" && grep -qF "ask its rank against the open plans" "$CU" && grep -qF "ask its rank against the open plans" "$BREF"'
+
+# @S-antchup-018
+TM="$T/tm"; mkdir -p "$TM/docs"; cd "$TM" || exit 2
+git init -q . && git config user.email t@example.invalid && git config user.name t
+printf -- '- plan `billing` rank 1\n\n- `P1` **refund floor** `plan:billing` -- no floor\n' > docs/backlog.md
+git add -A && git commit -qm tm
+git config --global --add ant.trustedRepo "$(cd -P "$TM" && pwd -P)"
+TREC="$TM/.ant/work/logs/ant/tasks-mirror"
+st; rc=$?
+check "mirror: never used is a none line, exit 0" \
+  '[ $rc -eq 0 ] && grep -qxF "none   tasks -- no task list mirror recorded here (ant backlog tasks prints one; --applied <digest> records it)" "$T/out" || { cat "$T/out"; false; }'
+TD="$("$ANT" backlog tasks | sed -n "s/^DIGEST //p")"
+"$ANT" backlog tasks --applied "$TD" > /dev/null 2>&1
+st
+check "mirror: the applied digest equal to the current one is fresh" 'grep -qxF "tasks  mirror fresh $TD" "$T/out" || { cat "$T/out"; false; }'
+sed -i 's/no floor/no floor yet/' docs/backlog.md && git commit -qam tm2
+TN="$("$ANT" backlog tasks | sed -n "s/^DIGEST //p")"
+st; rc=$?
+check "mirror: a changed plan makes it stale, naming both digests and what to run; the verdict line is unchanged" \
+  '[ $rc -eq 0 ] && [ "$TN" != "$TD" ] && grep -qxF "tasks  mirror stale -- applied $TD, the plans now give $TN: run ant backlog tasks, apply it, then --applied $TN" "$T/out" && last "$T/out" | grep -qE "^ant status: [0-9]+ claim\(s\), " || { cat "$T/out"; false; }'
+printf 'not-a-digest\n' > "$TREC"; st
+check "mirror: a record that is not 16 hex is not read" 'grep -qE "^none   tasks -- .*tasks-mirror not read" "$T/out" && ! grep -q "not-a-digest" "$T/out" || { cat "$T/out"; false; }'
+rm -f "$TREC" && printf '%s\n' "$TN" > "$T/elsewhere" && ln -s "$T/elsewhere" "$TREC"; st
+check "mirror: a record that is a link is not read" 'grep -qE "^none   tasks -- .*tasks-mirror not read" "$T/out" && ! grep -q "mirror fresh" "$T/out" || { cat "$T/out"; false; }'
+rm -f "$TREC" && printf '%s\n' "$TN" > "$TREC" && git rm -q docs/backlog.md && git commit -qm tm3; st
+check "mirror: a counter that cannot give a digest is unknown, with why" 'grep -qE "^tasks  mirror unknown -- .+" "$T/out" || { cat "$T/out"; false; }'
+cd "$R" || exit 2
+
+# @S-antchup-019
+check "the mirror: antchup and the backlog reference say how to apply it, verbatim, then --applied" \
+  '( for f in "$CU" "$BREF"; do grep -qF "ant backlog tasks --applied <digest>" "$f" && grep -qiF "never a hand-written task" "$f" && grep -qF "create, update and delete" "$f" || exit 1; done )'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

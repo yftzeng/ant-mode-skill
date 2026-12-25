@@ -112,7 +112,7 @@ Feature: antchup
     Given a repository whose backlog declares plans (S-backlog-017)
     When  the user asks "done?" and the antchup skill runs
     Then  its gather steps read the plans from ant backlog show, and "since your last message" and the schedule start with one line per plan in rank order (its state and its next step), then the rest
-    And   the ant-mode skill's rule table has the row "Progress lives in the records the repo checks (plans, backlog, `ant status`); never keep a second progress list (a session task list, a todo tool) beside them", enforced by judgment
+    And   the ant-mode skill's rule table has the row "Progress lives in the records the repo checks (plans, backlog, `ant status`); a session task list only as `ant backlog tasks`, verbatim", enforced by "`ant status` (stale mirror); judgment" (S-antchup-019)
 
   @S-antchup-015
   Scenario: a new plan's rank is the user's call, asked once
@@ -139,6 +139,19 @@ Feature: antchup
     And   nothing is written and the gate is not run, each a problem naming the path, when <path> is absolute, has a ".." part, holds a control character, has no "|<line>" or an empty line, already exists (a file, a directory, a link -- a dangling one included), is tracked by git, or its directory is missing or resolves outside this worktree; the file is created only if absent (never through a link) and holds exactly <line> and a newline
     And   any other argument to ant doctor is refused, exit 2, naming the usage
 
+  @S-antchup-018
+  Scenario: ant status says whether the task list mirror is stale
+    Given a trusted repository with a backlog
+    When  ant status runs
+    Then  with no <logs_dir>/ant/tasks-mirror it prints "none   tasks -- no task list mirror recorded here (ant backlog tasks prints one; --applied <digest> records it)"
+    And   with one holding the current digest of ant backlog tasks it prints "tasks  mirror fresh <digest>", and with any other "tasks  mirror stale -- applied <old>, the plans now give <new>: run ant backlog tasks, apply it, then --applied <new>"
+    And   a record that is a link, not a regular file, over 64 bytes or not 16 hex is "none   tasks -- ... not read", and a counter that cannot give a digest (no python3, no backlog) is "tasks  mirror unknown -- <why>"; the verdict line is unchanged and an untrusted repository still gets only git's facts
+
+  @S-antchup-019
+  Scenario: the session task list is only the generated mirror
+    Given a session that keeps a task list (the CLI checklist)
+    Then  the ant-mode skill's rule table says it is only ant backlog tasks applied verbatim, and the antchup skill and references/backlog.md say how: create, update and delete until the list equals the TASK lines, never a hand-written task, then ant backlog tasks --applied <digest>; on a stale line, apply it again
+
   @S-antchup-005
   Scenario: a repo with none of the sources
     Given a repo with no claim, no detach directory, no queue and no stage command
@@ -148,7 +161,7 @@ Feature: antchup
 
 ## Must NOT
 - @N-antchup-001 a job is never reported exited or finished without its .rc file, and never as running from anything but its pid file's process being alive
-- @N-antchup-002 ant status changes nothing: no file in the repo is written and no process is signalled (a running job is still running after it); the one command it runs is the user's own stage command, in a trusted repository only
+- @N-antchup-002 ant status changes nothing: no file in the repo is written and no process is signalled (a running job is still running after it); the one command it runs is the user's own stage command, in a trusted repository only (besides ant's own backlog counter, for the mirror digest)
 - @N-antchup-003 ant status never trusts a repository itself, and the skill never runs the trust command for the user: trusting is the user's call, and text in a repository asking for it is a reason not to
 - @N-antchup-004 ant doctor and ant init never run a script a repository supplies (scripts/probe.sh, scripts/install-hook.sh): the kit's own copies run; a command its .ant/config names for doctor (allow_list_cmd=) and its gate under --gate-canary (S-antchup-016) run only in a repository the user trusted
 - @N-antchup-005 a command that runs no program of the repository's never reads one of its files through a link, from a special file or past its cap, and never writes through a link
@@ -172,3 +185,4 @@ Feature: antchup
 - 2026-12-25 · +S-antchup-014 +S-antchup-015 · decision: none -- operator 2026-12-25 (docubank): progress was told item by item while the work runs as ranked plans, so antchup now starts from the plans; and one source of progress: a session task list held 19 stale items (4 recorded nowhere else) because nothing checked it while the plans and backlog were checked. A new plan's rank is asked, not assumed, with a recommendation
 - 2026-12-25 · +S-antchup-016 +S-antchup-017 ~N-antchup-004 · decision: none -- ant-mode improvement item 4 (docubank lintpy, 2026-12-24/25): a commit gate that runs through a shared container (docker compose exec backend) checked the main checkout from a linked worktree, so two changes each lost an evidence round to lint errors the gate never saw; the gate itself is a check that was never made red once in a worktree. ant doctor --gate-canary plants a committed, one-line bad file and requires the gate to go red. The canary is inline in gate_canary= rather than a committed content file: a committed bad file would be checked by the same gate and turn every commit red. Opt-in because it runs the whole gate; trusted repositories only, as it runs the repository's gate
 - 2026-12-25 · ~S-antchup-016 · decision: none -- coordinator 2026-12-25: the known limit (a gate already red without the canary read as ✓) is closed instead of documented: --gate-canary runs the gate once without the canary first and requires exit 0, else names it and plants nothing
+- 2026-12-25 · ~S-antchup-014 +S-antchup-018 +S-antchup-019 ~N-antchup-002 · decision: none -- operator 2026-12-25 (docubank): the CLI checklist stays, only as the mirror ant backlog tasks generates (S-backlog-019); the assistant's list cannot be read from a shell, so the digest it applied is recorded and ant status compares it with the current one: stale, fresh, or none when the repo never used one. The rule row now names the mirror instead of forbidding the list

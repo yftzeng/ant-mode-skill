@@ -1026,5 +1026,81 @@ printf 'backlog_plan_decl_re=^- plan (\\S+)\n' > "$T/pk/.ant/config"
 (cd "$T/pk" && "$ANT" backlog show) > "$T/pl7" 2>&1; rc=$?
 check "plans: a backlog_plan_decl_re= without the groups name and rank fails with exit 2 naming the key" '[ $rc -eq 2 ] && grep -qF "backlog_plan_decl_re=" "$T/pl7" || { cat "$T/pl7"; false; }'
 
+# @S-backlog-019
+TK="$T/tk"; mkdir -p "$TK/docs"; cd "$TK" || exit 2
+git init -q . && git config user.email t@example.invalid && git config user.name t
+trust "$TK"
+cat > docs/backlog.md <<'TASKS'
+# Backlog
+
+- plan `onprem` rank 2 -- docs/plans/onprem.md
+- plan `billing` rank 1 -- docs/plans/billing.md
+- plan `docs` rank 3
+
+- `P2` **two plans** `plan:billing,onprem` -- shared
+- `P1` **refund floor** `plan:billing` -- no floor (退款)
+- `P2` (fixed) **old** `plan:docs` -- landed
+TASKS
+git add -A && git commit -q --no-verify -m tk
+"$ANT" backlog tasks > "$T/tk1" 2>&1; rc=$?
+# The expected set, written out; its digest computed here, not by the counter.
+cat > "$T/tk-want" <<'WANT'
+TASK {"plan":"billing","subject":"1. billing: 2 open / 0 done","status":"in_progress","description":"**refund floor** -- no floor (退款)"}
+TASK {"plan":"onprem","subject":"2. onprem: 1 open / 0 done","status":"pending","description":"**two plans** -- shared"}
+TASK {"plan":"docs","subject":"3. docs: 0 open / 1 done","status":"completed","description":"nothing open"}
+WANT
+dg() { python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest()[:16])' "$1"; }
+D1="$(dg "$T/tk-want")"
+check "tasks: one TASK line per plan, exact subject, status and description, an empty default left out" \
+  '[ $rc -eq 0 ] && diff <(grep "^TASK " "$T/tk1") "$T/tk-want" || { cat "$T/tk1"; false; }'
+check "tasks: DIGEST of the TASK lines, then the verdict naming it, nothing else" \
+  '[ "$(grep -vc "^TASK " "$T/tk1")" -eq 2 ] && [ "$(sed -n 4p "$T/tk1")" = "DIGEST $D1" ] && [ "$(last "$T/tk1")" = "ant backlog tasks: 3 task(s), 2 open, digest $D1" ] || { cat "$T/tk1"; false; }'
+"$ANT" backlog tasks > "$T/tk2" 2>&1
+check "tasks: the same backlog gives the same digest" 'cmp -s "$T/tk1" "$T/tk2"'
+sed -i 's/^- `P1` \*\*refund floor\*\*/- `P1` (fixed) **refund floor**/' docs/backlog.md
+printf -- '- `P3` **untagged** -- in default\n' >> docs/backlog.md
+git add -A && git commit -q --no-verify -m tk2
+"$ANT" backlog tasks > "$T/tk3" 2>&1; rc=$?
+cat > "$T/tk-want3" <<'WANT'
+TASK {"plan":"billing","subject":"1. billing: 1 open / 1 done","status":"in_progress","description":"**two plans** -- shared"}
+TASK {"plan":"onprem","subject":"2. onprem: 1 open / 0 done","status":"pending","description":"**two plans** -- shared"}
+TASK {"plan":"docs","subject":"3. docs: 0 open / 1 done","status":"completed","description":"nothing open"}
+TASK {"plan":"default","subject":"default: 1 open / 0 done","status":"pending","description":"**untagged** -- in default"}
+WANT
+check "tasks: closing an entry changes the set and the digest; an undeclared default with entries is last" \
+  '[ $rc -eq 0 ] && diff <(grep "^TASK " "$T/tk3") "$T/tk-want3" && [ "$(sed -n 5p "$T/tk3")" = "DIGEST $(dg "$T/tk-want3")" ] && [ "$(dg "$T/tk-want3")" != "$D1" ] || { cat "$T/tk3"; false; }'
+sed -i 's/^- `P2` \*\*two plans\*\* `plan:billing,onprem`/- `P2` (fixed) **two plans** `plan:billing,onprem`/' docs/backlog.md
+git add -A && git commit -q --no-verify -m tk3
+"$ANT" backlog tasks > "$T/tk4" 2>&1
+check "tasks: no judgement in status -- clear plans completed, the first open one in_progress even when unranked" \
+  'grep -qxF "TASK {\"plan\":\"billing\",\"subject\":\"1. billing: 0 open / 2 done\",\"status\":\"completed\",\"description\":\"nothing open\"}" "$T/tk4" && grep -qxF "TASK {\"plan\":\"default\",\"subject\":\"default: 1 open / 0 done\",\"status\":\"in_progress\",\"description\":\"**untagged** -- in default\"}" "$T/tk4" && [ "$(grep -c "\"status\":\"in_progress\"" "$T/tk4")" -eq 1 ] || { cat "$T/tk4"; false; }'
+printf -- '- `P2` **stray** `plan:ghost` -- no plan\n' >> docs/backlog.md
+git add -A && git commit -q --no-verify -m tk4
+"$ANT" backlog tasks > "$T/tk5" 2>&1; rc=$?
+check "tasks: drift still ends it with exit 1" '[ $rc -eq 1 ] && grep -q "^DIGEST " "$T/tk5" || { cat "$T/tk5"; false; }'
+git reset -q --hard HEAD~1
+
+# @S-backlog-020
+REC="$TK/.ant/work/logs/ant/tasks-mirror"
+D4="$("$ANT" backlog tasks | sed -n "s/^DIGEST //p")"
+"$ANT" backlog tasks --applied "$D4" > "$T/ta1" 2>&1; rc=$?
+check "tasks --applied: the current digest is recorded, one line, in the ignored local record" \
+  '[ $rc -eq 0 ] && [ "$(cat "$REC")" = "$D4" ] && [ "$(wc -l < "$REC")" -eq 1 ] && [ "$(last "$T/ta1")" = "ant backlog tasks: applied $D4" ] && [ -z "$(git status --porcelain)" ] || { cat "$T/ta1"; false; }'
+"$ANT" backlog tasks --applied 0123456789abcdef > "$T/ta2" 2>&1; rc=$?
+check "tasks --applied: another digest is refused, naming the current one, nothing written" \
+  '[ $rc -eq 1 ] && grep -qF "$D4" "$T/ta2" && [ "$(cat "$REC")" = "$D4" ] || { cat "$T/ta2"; false; }'
+"$ANT" backlog tasks --applied XYZ > "$T/ta3" 2>&1; rc=$?
+check "tasks --applied: a value that is not 16 lower-case hex is a usage error" '[ $rc -eq 2 ] && [ "$(cat "$REC")" = "$D4" ] || { cat "$T/ta3"; false; }'
+rm -f "$REC" && echo keep > "$T/victim" && ln -s "$T/victim" "$REC"
+"$ANT" backlog tasks --applied "$D4" > "$T/ta4" 2>&1; rc=$?
+check "tasks --applied: never writes through a link" '[ $rc -eq 1 ] && [ "$(cat "$T/victim")" = keep ] && [ -L "$REC" ] || { cat "$T/ta4"; false; }'
+rm -f "$REC"
+UT="$T/tku"; mkdir -p "$UT/docs" && cp "$TK/docs/backlog.md" "$UT/docs/" && (cd "$UT" && git init -q . && git add -A && git -c user.email=t@example.invalid -c user.name=t commit -q --no-verify -m u)
+UD="$(cd "$UT" && "$ANT" backlog tasks | sed -n "s/^DIGEST //p")"
+(cd "$UT" && "$ANT" backlog tasks --applied "$UD") > "$T/ta5" 2>&1; rc=$?
+check "tasks --applied: in a repository not trusted nothing is written, saying ant status would not read it" \
+  '[ -n "$UD" ] && [ $rc -eq 1 ] && grep -qF "ant status" "$T/ta5" && [ ! -e "$UT/.ant/work/logs/ant/tasks-mirror" ] || { cat "$T/ta5"; false; }'
+cd "$R" || exit 2
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
