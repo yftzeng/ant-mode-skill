@@ -135,6 +135,13 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.17.0 的变更
+
+- `.ant/config` 设 `commit_msg_ascii=on` 时,`scripts/commit.sh` 拒绝含任何非 ASCII 字节的 commit message(默认 off)。固定版本的仓库要重新 vendor kit(commit.sh)。
+- 规则表:两个站得住的设计只在难以复原之处不同时才停下来给选项;否则采用惯常默认并说出来。
+- `ant backlog show` 与 `tasks` 把一段期间内(今天,或 `--since`)在 git 历史中删除的条目算作完成。
+- 重任务位置先按 plan 排名、再按到达顺序:change 在 `.ant/work/<name>/plan` 或用 `ant evidence --rank` 声明排名。
+
 ## 0.16.0 的变更
 
 - `ant evidence` 在第一个 layer 之前取得整台主机唯一的重任务位置;第二个运行会用一行字等待(`--no-wait` 退出码 75),失效的持有者会被接手。

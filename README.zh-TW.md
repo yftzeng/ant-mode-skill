@@ -135,6 +135,13 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.17.0 的變更
+
+- `.ant/config` 設 `commit_msg_ascii=on` 時,`scripts/commit.sh` 拒絕含任何非 ASCII 位元組的 commit message(預設 off)。固定版本的 repo 要重新 vendor kit(commit.sh)。
+- 規則表:兩個站得住的設計只在難以復原之處不同時才停下來給選項;否則採用慣常預設並說出來。
+- `ant backlog show` 與 `tasks` 把一段期間內(今天,或 `--since`)在 git 歷史中刪除的條目算成完成。
+- 重工作位置先依 plan 排名、再依到達順序:change 在 `.ant/work/<name>/plan` 或用 `ant evidence --rank` 宣告排名。
+
 ## 0.16.0 的變更
 
 - `ant evidence` 在第一個 layer 之前取得整台主機唯一的重工作位置;第二個執行會用一行字等待(`--no-wait` 結束碼 75),失效的持有者會被接手。

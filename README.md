@@ -171,6 +171,13 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.17.0
+
+- `commit_msg_ascii=on` in `.ant/config` makes `scripts/commit.sh` refuse a commit message with any non-ASCII byte (default off). Pinned repositories re-vendor the kit (commit.sh).
+- The rules table: stop and offer options only when two defensible designs differ in something hard to undo; otherwise take the usual default and say so.
+- `ant backlog show` and `tasks` count as done the entries deleted in git history within a window (today, or `--since`).
+- The heavy slot goes by plan rank, then arrival: a change declares its rank in `.ant/work/<name>/plan` or with `ant evidence --rank`.
+
 ## Changes in 0.16.0
 
 - `ant evidence` takes one host-wide heavy slot before its first layer; a second run waits with one line (`--no-wait` exits 75), and a stale holder is taken over.
