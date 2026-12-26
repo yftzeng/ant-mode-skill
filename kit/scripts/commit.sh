@@ -170,7 +170,7 @@ LOGS=""
 LOGS="${LOGS:-.ant/work/logs}"; [[ "$LOGS" == /* ]] || LOGS="$ROOT/$LOGS"
 
 red=0
-change="" covered="" etree="" gate_arg="" floor_because="" fb_set=0 change_fl=""
+change="" covered="" batch_top="" etree="" gate_arg="" floor_because="" fb_set=0 change_fl=""
 lens_because="" lb_set=0
 args=()
 paths=()
@@ -730,6 +730,15 @@ $br"
   reruns="$(sed -n '/^- reruns: /{s//Evidence-reruns: /p;q;}' <<<"$hdr")"
   [[ -z "$reruns" ]] || trailers="$trailers
 $reruns"
+  # S-commit-017: a batch's report says which tree its layers ran on.
+  # Only the shape ant evidence writes: no other text reaches the trailer.
+  batch="$(sed -n 's/^- batch: \(.*\)/Evidence-batch: \1/p' <<<"$hdr" | head -1)"
+  if [[ -n "$batch" ]] && ! LC_ALL=C grep -qE '^Evidence-batch: (top of [234] \(([a-z0-9][a-z0-9-]*, ){1,3}[a-z0-9][a-z0-9-]*\)|member [123] of [234] \(([a-z0-9][a-z0-9-]*, ){1,3}[a-z0-9][a-z0-9-]*\) -- layers ran on tree [0-9a-f]{40,64} in the run of [a-z0-9][a-z0-9-]* at [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$' <<<"$batch"; then
+    ch_fail "$change: its EVIDENCE's batch line is not one ant evidence writes -- rerun ant evidence"
+  fi
+  batch_top="$(sed -n 's/^Evidence-batch: member .* -- layers ran on tree \([0-9a-f]\{40,64\}\) in the run of .*/\1/p' <<<"$batch")"
+  [[ -z "$batch" ]] || trailers="$trailers
+$batch"
   # S-evidence-015: the variables the run passed through on the caller's word.
   envpass="$(sed -n 's/^- gate env passed: \([A-Za-z0-9_ ]*\) (ANT_GATE_ENV_PASS)$/Evidence-env-pass: \1/p' <<<"$hdr" | head -1)"
   [[ -z "$envpass" ]] || trailers="$trailers
@@ -906,6 +915,10 @@ if (( red )); then
   done 3< <(commit_files)
   red_tree="$tree"
   mode=red
+elif [[ -n "$covered" && -n "$batch_top" ]]; then
+  # A member's own tree ran no layer: the batch run on the stack did (S-commit-017).
+  echo "commit.sh: gate covered by the batch run on ${batch_top:0:12} (EVIDENCE layer $covered); this tree alone ran no layer -- land the whole stack"
+  mode=green
 elif [[ -n "$covered" ]]; then
   echo "commit.sh: gate covered by EVIDENCE layer $covered on this tree"
   mode=green

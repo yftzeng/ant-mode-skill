@@ -124,7 +124,8 @@ Feature: the commit carries the change
   @S-commit-017
   Scenario: a batch's commit says what its layers ran on
     Given scripts/commit.sh --change <name> and an EVIDENCE whose header says "- batch: <text>" (a member's or the top's, S-evidence-047/048)
-    Then  the commit carries "Evidence-batch: <text>", control characters dropped
+    Then  the commit carries "Evidence-batch: <text>" when the text has the shape ant evidence writes ("top of <n> (<names>)" or "member <k> of <n> (<names>) -- layers ran on tree <sha> in the run of <name> at <time>"); any other text refuses the commit
+    And   a member lands as a change lands from a worktree: its diff applied to a checkout of its base, its record copied beside it, committed by scripts/commit.sh --change
     And   the gate counts as covered as for any change (the commit's tree is the EVIDENCE's source tree), and for a member the line says "gate covered by the batch run on <top tree>": a member's own tree ran no layer, so the land carries the whole stack, which commit.sh, committing one change, cannot check
 ```
 
@@ -181,3 +182,4 @@ Feature: the commit carries the change
 - 2026-12-26 · ~S-commit-016 · decision: none -- review r1 (sonnet M1, opus security lens M1 L1-L5): an ASCII -m next to an abbreviated long option (--mess=), --trailer or -s committed non-ASCII text, so long options are an allow-list; a -F file was read again after the gate; a refused -F - message stayed in TMPDIR (the trap was set after the check); --floor-because and --lens-because went out unchecked; refusals now print through the C1 and bidi filter. The loser: a deny list of prefixes, which the next git option would outgrow
 - 2026-12-26 · ~S-commit-016 · decision: none -- 0.17.0 refused every --trailer, and a consuming repository lands every worktree through commit.sh --trailer "Worktree: <name>", so no land could pass with commit_msg_ascii=on; a full --trailer value is now read as message text. The loser: allow every --trailer unread, which reopens the review r1 M1 route (an ASCII -m next to a non-ASCII trailer)
 - 2026-12-26 · +S-commit-017 · decision: none -- operator (2026-12-26): batch evidence (S-evidence-046..049); a member's commit names the tree its layers ran on, so an intermediate commit is never read as evidenced on its own
+- 2026-12-26 · ~S-commit-017 · decision: none -- review r1 (opus security lens H1 disproved by the land path, now tested; L3): dropping C0 controls let C1 and bidi characters reach the trailer; only the shape ant evidence writes is accepted, anything else refuses (the loser: stripping more character classes, one round at a time)

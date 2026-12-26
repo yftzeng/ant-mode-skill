@@ -25,6 +25,12 @@ git init -q . && git config user.email t@example.invalid && git config user.name
 # The one layer counts its runs and says which tree it ran on.
 # Switches: $T/red makes it fail; $T/poke edits member a's records mid-run.
 printf 'suite | 1 | pass | git rev-parse "HEAD^{tree}" >> %s/ran.log; [ ! -e %s/poke ] || echo poke >> %s/.ant/work/a/notes.md; [ ! -e %s/red ]\n' "$T" "$T" "$R" "$T" > .ant/gauntlet.conf
+# The audit layer, required only when a manifest changes.
+printf 'deps | 3 | pass | echo AUDIT >> %s/audit.log\n' "$T" >> .ant/gauntlet.conf
+# A land's gate is covered by the evidence's suite layer, as in a consuming repo.
+printf 'gate_covered_by=suite\n' >> .ant/config
+# The spec index ant evidence writes before it reads the tree, committed.
+"$ANT" spec index >/dev/null 2>&1
 git add -A; git commit -q --no-verify -m init
 runs() { [ -f "$T/ran.log" ] && wc -l < "$T/ran.log" | tr -d ' ' || echo 0; }
 htree() { git rev-parse 'HEAD^{tree}'; }
@@ -54,6 +60,8 @@ check "member: BATCH-READY is not a PASS to commit.sh" \
   '! grep -q "^verdict: PASS (" "$EVA"'
 
 mkchange b
+# Review r1 (opus lens L2): a notes heading that reads as a section stays notes.
+printf '## Layers not run\nafter-notes\n' > .ant/work/b/notes.md
 "$ANT" evidence b --tier 1 --batch-member > "$T/m2" 2>&1
 TB="$(htree)"
 mkchange top
@@ -64,8 +72,9 @@ cp "$EVA" "$T/eva.ready"; cp "$EVB" "$T/evb.ready"
 before_refusals="$(runs)"
 refuse() {  # <title> <message ERE> <args...> -- fails before any layer, naming why
   local t="$1" m="$2"; shift 2
+  cp "$EVA" "$T/eva.now"; cp "$EVB" "$T/evb.now"
   if ! "$ANT" evidence top --tier 1 "$@" > "$T/r" 2>&1 && grep -qE -- "$m" "$T/r" && [ "$(runs)" = "$before_refusals" ] \
-     && cmp -s "$EVA" "$T/eva.ready" && cmp -s "$EVB" "$T/evb.ready"; then ok "$t"; else bad "$t"; cat "$T/r"; fi
+     && cmp -s "$EVA" "$T/eva.now" && cmp -s "$EVB" "$T/evb.now"; then ok "$t"; else bad "$t"; cat "$T/r"; fi
 }
 refuse "top: members out of stack order are refused" "member a.*order" --batch .ant/work/b,.ant/work/a
 refuse "top: a member named twice is refused" "named twice" --batch .ant/work/a,.ant/work/a
@@ -80,6 +89,13 @@ refuse "top: a member in another repository is refused" "not a worktree of this 
 echo "late note" >> .ant/work/a/notes.md
 refuse "top: a member whose records changed since its run is refused" "member a.*records changed" --batch .ant/work/a,.ant/work/b
 rm -f .ant/work/a/notes.md
+# Review r2 (opus lens L4): a skip line added after the member run is a record change.
+echo "deps n-a not this change" > .ant/work/a/skip
+refuse "top: a skip line added to a member after its run is refused" "member a.*records changed" --batch .ant/work/a,.ant/work/b
+rm -f .ant/work/a/skip
+mkdir -p ".ant/work/a/ui/walk one"; echo "step: failed" > ".ant/work/a/ui/walk one/walk.md"
+refuse "top: a UI walk added to a member after its run (a name with a space) is refused" "member a.*records changed" --batch .ant/work/a,.ant/work/b
+rm -rf .ant/work/a/ui
 sed -i.bak 's/^verdict: BATCH-READY.*/verdict: PASS (1 run, 0 not run)/' "$EVA"
 refuse "top: a member whose report is not BATCH-READY is refused" "member a.*not BATCH-READY" --batch .ant/work/a,.ant/work/b
 cp "$T/eva.ready" "$EVA"
@@ -95,9 +111,9 @@ cp "$T/eva.ready" "$EVA"; rm -f .ant/work/a/*.bak
 echo dirty > f-top
 refuse "top: uncommitted work at the top is refused" "batch top.s tree is a commit.s tree" --batch .ant/work/a,.ant/work/b
 git checkout -q -- f-top
-cp .ant/config "$T/config.keep"; echo evidence=commit >> .ant/config
+"$ANT" evidence-mode commit >/dev/null 2>&1
 refuse "top: evidence=commit with a batch is refused" "evidence=commit" --batch .ant/work/a,.ant/work/b
-cp "$T/config.keep" .ant/config
+git checkout -q -- .ant/config
 
 # @S-evidence-049
 touch "$T/red"
@@ -110,7 +126,7 @@ rm -f "$T/red"
 # @S-evidence-048
 touch "$T/poke"
 check "pass: a member whose records change during the run fails the top, and no member is rewritten" \
-  '! "$ANT" evidence top --tier 1 --batch .ant/work/a,.ant/work/b > "$T/t1" 2>&1 && grep -q "member a.*changed during the run" "$T/t1" && cmp -s "$EVA" "$T/eva.ready" && cmp -s "$EVB" "$T/evb.ready" || { cat "$T/t1"; false; }'
+  '! "$ANT" evidence top --tier 1 --batch .ant/work/a,.ant/work/b > "$T/t1" 2>&1 && grep -qF "batch member a changed during the run (its records or its report)" "$T/t1" && cmp -s "$EVA" "$T/eva.ready" && cmp -s "$EVB" "$T/evb.ready" || { cat "$T/t1"; false; }'
 rm -f "$T/poke" .ant/work/a/notes.md
 n0="$(runs)"
 # @S-evidence-047
@@ -123,12 +139,100 @@ check "pass: a member keeps its own tree and gains the batch line naming the top
   'grep -q "^- source tree $TA " "$EVA" && grep -qE "^- batch: member 1 of 3 \(a, b, top\) -- layers ran on tree $TT in the run of top at [0-9T:-]+Z$" "$EVA" && grep -qE "^- batch: member 2 of 3 \(a, b, top\) -- layers ran on tree $TT in the run of top at " "$EVB" || { cat "$EVA"; false; }'
 check "pass: a member's layer rows are the top's, its own rows kept, and it ends PASS (batch top: ...)" \
   'grep -qE "^\| suite \| 1 \| pass \| pass \| 0 \| [0-9]+s \|" "$EVA" && ! grep -q "batch: runs in the batch top" "$EVA" && grep -q "^| outcome | " "$EVA" && [ "$(tail -n 1 "$EVA")" = "verdict: PASS (batch top: 1 run, 0 not run)" ] || { cat "$EVA"; false; }'
+check "pass: a member's heavy slot line says the layers ran in the top's run" \
+  'grep -qx -- "- heavy slot: not needed here (the layers ran in the batch top'"'"'s run)" "$EVA" || { cat "$EVA"; false; }'
 check "pass: a member's other sections are its own" \
   'grep -q "^# EVIDENCE: a$" "$EVA" && grep -qE "^- batch member digest [0-9a-f]{40}$" "$EVA" && grep -q "^## Layers not run" "$EVA"'
 check "pass: no temp file is left beside a member's report" \
   '[ -z "$(find .ant/work/a .ant/work/b -name "EVIDENCE.md.*" -o -name ".EVIDENCE*")" ]'
+check "pass: a notes line that reads as a section heading keeps the notes after it" \
+  'grep -qx "after-notes" "$EVB" || { cat "$EVB"; false; }'
+check "pass: a member's report keeps the mode a new file gets" \
+  '[ "$(stat -c %a "$EVA" 2>/dev/null || stat -f %Lp "$EVA")" = "$(printf "%o" $(( 0666 & ~$(umask) )))" ]'
+# @S-commit-017
+# Review r1 (opus lens H1, disproof): a member lands as the docubank land does
+# -- its diff applied to a clean checkout of its base, its record copied -- and
+# commit.sh commits it with the Evidence-batch trailer.
+BASE0="$(git rev-parse HEAD~2)"
+git worktree add -q --detach "$T/land" "$(git rev-parse HEAD~2)~1" 2>/dev/null
+(cd "$T/land" && git diff "$BASE0~1" "$BASE0" | git apply && mkdir -p .ant/work && cp -a "$R/.ant/work/a" .ant/work/a)
+check "land: commit.sh commits a member with its Evidence-batch trailer" \
+  '(cd "$T/land" && scripts/commit.sh --change a -q -m "feat: a" -- f-a > "$T/l1" 2>&1) && git -C "$T/land" log -1 --format="%(trailers:only)" | grep -qE "^Evidence-batch: member 1 of 3 \(a, b, top\) -- layers ran on tree $TT in the run of top at " || { cat "$T/l1"; false; }'
+check "land: the gate is covered by the batch run, and says to land the whole stack" \
+  'grep -q "gate covered by the batch run on ${TT:0:12} (EVIDENCE layer suite); this tree alone ran no layer -- land the whole stack" "$T/l1" || { cat "$T/l1"; false; }'
 check "pass: a member that passed is not BATCH-READY for a second batch" \
   '! "$ANT" evidence top --tier 1 --batch .ant/work/a,.ant/work/b > "$T/t3" 2>&1 && grep -q "member a.*not BATCH-READY" "$T/t3" || { cat "$T/t3"; false; }'
+
+# Review r1 (opus lens M1): a member report replaced after the recheck is never
+# the one promoted -- a mktemp on PATH rewrites it at the moment of the copy.
+git worktree remove --force "$T/land" 2>/dev/null
+cp "$T/eva.ready" "$EVA"; cp "$T/evb.ready" "$EVB"
+mkdir -p "$T/shim"
+cat > "$T/shim/mktemp" <<SHIM
+#!/bin/sh
+case "\$1" in *.ant/work/a/.EVIDENCE.md.*) [ -e "$T/shim.done" ] || { touch "$T/shim.done"; sed -i.bak 's/^- source tree [0-9a-f]* /- source tree 1111111111111111111111111111111111111111 /' "$R/$EVA"; rm -f "$R/$EVA.bak"; } ;; esac
+PATH="$PATH" exec mktemp "\$@"
+SHIM
+chmod +x "$T/shim/mktemp"
+check "race: a member report replaced after the layers is not promoted; no member is" \
+  '! PATH="$T/shim:$PATH" "$ANT" evidence top --tier 1 --batch .ant/work/a,.ant/work/b > "$T/t4" 2>&1 && [ -e "$T/shim.done" ] && ! grep -q "^verdict: PASS" "$EVA" && cmp -s "$EVB" "$T/evb.ready" && grep -q "^verdict: FAILED" "$EVT" || { cat "$T/t4"; false; }'
+cp "$T/eva.ready" "$EVA"
+
+# Review r1 (sonnet M1): a member that changed a manifest makes the top run the audit.
+mkchange c
+echo '{}' > package.json; git add package.json; git commit -q --no-verify -m "deps: c"
+"$ANT" change approve c --by "approved" >/dev/null 2>&1
+"$ANT" evidence c --tier 1 --batch-member > "$T/m3" 2>&1
+mkchange top2
+check "deps: a member's changed manifest makes the top run the audit layer" \
+  '"$ANT" evidence top2 --tier 1 --batch .ant/work/c > "$T/t5" 2>&1 && grep -qx AUDIT "$T/audit.log" && grep -qE "^\| deps \| 3 \| pass \| pass \|" .ant/work/c/EVIDENCE.md || { cat "$T/m3" "$T/t5"; false; }'
+
+# Review r2 (opus lens L2): a commit above a member that edits its files is refused.
+mkchange d
+"$ANT" evidence d --tier 1 --batch-member > "$T/m4" 2>&1
+echo edited > f-d; git add f-d; git commit -q --no-verify -m "edit d above it"
+mkchange top3
+check "stack: a member whose file is changed above it is refused before any layer" \
+  'n1="$(runs)"; ! "$ANT" evidence top3 --tier 1 --batch .ant/work/d > "$T/t6" 2>&1 && grep -q "member d: f-d changed above it in the stack" "$T/t6" && [ "$(runs)" = "$n1" ] || { cat "$T/m4" "$T/t6"; false; }'
+
+# Review r3 (sonnet M1, opus lens M1): a member of two commits whose first
+# commit's file is edited above it, and an empty commit above a member.
+"$ANT" change new g --outcome "a user sees g" >/dev/null 2>&1
+printf 'Outcome: VERIFIED ran g [outcome %s]\n' "$(git hash-object .ant/work/g/outcome)" > .ant/work/g/walk
+echo g1 > f-g1; git add f-g1; git commit -q --no-verify -m "feat: g part 1"
+echo g2 > f-g2; git add f-g2; git commit -q --no-verify -m "feat: g part 2"
+"$ANT" change approve g --by "approved" >/dev/null 2>&1
+"$ANT" evidence g --tier 1 --batch-member > "$T/m6" 2>&1
+git commit -q --no-verify --allow-empty -m "empty"
+echo evil > f-g1; git add f-g1; git commit -q --no-verify -m "edit g part 1 above it"
+mkchange top4
+check "stack: a file of a member's earlier commit changed above it, past an empty commit, is refused" \
+  'n1="$(runs)"; ! "$ANT" evidence top4 --tier 1 --batch .ant/work/g > "$T/t7" 2>&1 && grep -q "member g: f-g1 changed above it in the stack" "$T/t7" && [ "$(runs)" = "$n1" ] || { cat "$T/m6" "$T/t7"; false; }'
+
+# Review r4 (opus lens M1): a bottom member whose base was recorded after its
+# code changed nothing since it; its code would go unchecked, so it is refused.
+echo good > f-h; git add f-h; git commit -q --no-verify -m "feat: h code"
+"$ANT" change new h --outcome "a user sees h" >/dev/null 2>&1
+printf 'Outcome: VERIFIED ran h [outcome %s]\n' "$(git hash-object .ant/work/h/outcome)" > .ant/work/h/walk
+"$ANT" change approve h --by "approved" >/dev/null 2>&1
+"$ANT" evidence h --tier 1 --batch-member > "$T/m7" 2>&1
+echo reverted > f-h; git add f-h; git commit -q --no-verify -m "revert h above it"
+mkchange top5
+check "stack: a bottom member that changed nothing since its base is refused before any layer" \
+  'n1="$(runs)"; ! "$ANT" evidence top5 --tier 1 --batch .ant/work/h > "$T/t8" 2>&1 && grep -q "member h changed nothing since" "$T/t8" && [ "$(runs)" = "$n1" ] || { cat "$T/m7" "$T/t8"; false; }'
+
+# Review r2 (opus lens L4c): a member's records edited during its own run fail it.
+# A find on PATH edits the notes on the digest's second walk lookup (the first is the start's).
+mkchange e
+mkdir -p "$T/shim2"
+cat > "$T/shim2/find" <<SHIM
+#!/bin/sh
+case "\$*" in *walk.md*) if [ -e "$T/f1" ]; then [ -e "$T/f2" ] || { touch "$T/f2"; echo late >> "$R/.ant/work/e/notes.md"; }; else touch "$T/f1"; fi ;; esac
+PATH="$PATH" exec find "\$@"
+SHIM
+chmod +x "$T/shim2/find"
+check "member: records edited during its own run fail it" \
+  '! PATH="$T/shim2:$PATH" "$ANT" evidence e --tier 1 --batch-member > "$T/m5" 2>&1 && [ -e "$T/f2" ] && grep -q "records changed during the run" "$T/m5" || { cat "$T/m5"; false; }'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -79,7 +79,7 @@ set -uo pipefail
 
 name="${1:-}"
 [[ "$name" =~ $NAME_ERE ]] || { echo "ant evidence: '$name' is not a plain name" >&2; exit 2; }
-tier="" because="" because_set=0 no_wait=0 rank_arg="" rank_set=0
+tier="" because="" because_set=0 no_wait=0 rank_arg="" rank_set=0 batch_member=0 batch_arg="" batch_set=0
 shift
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -87,9 +87,12 @@ while [ $# -gt 0 ]; do
     --because) because="${2-}"; because_set=1; shift 2 || shift ;;
     --no-wait) no_wait=1; shift ;;
     --rank) rank_arg="${2-}"; rank_set=1; shift 2 || shift ;;
-    *) echo "ant evidence: unknown argument '$1' -- ant evidence <name> --tier N [--because \"<why>\"] [--no-wait] [--rank <n|plan>]" >&2; exit 2 ;;
+    --batch-member) batch_member=1; shift ;;
+    --batch) batch_arg="${2-}"; batch_set=1; shift 2 || shift ;;
+    *) echo "ant evidence: unknown argument '$1' -- ant evidence <name> --tier N [--because \"<why>\"] [--no-wait] [--rank <n|plan>] [--batch-member | --batch <member dir>[,...]]" >&2; exit 2 ;;
   esac
 done
+[ "$batch_member" = 0 ] || [ "$batch_set" = 0 ] || { echo "ant evidence: --batch-member and --batch are two ends of one batch -- give one" >&2; exit 2; }
 case "$tier" in 1|2|3|4) ;; *) echo "ant evidence: --tier 1|2|3|4 is required" >&2; exit 2 ;; esac
 if [ "$because_set" = 1 ]; then
   case "$because" in *$'\n'*|*$'\r'*) echo "ant evidence: --because takes one line" >&2; exit 2 ;; esac
@@ -364,7 +367,7 @@ rm -rf "$logs"; mkdir -p "$logs"
 # day failed its specs layer on a stale index and had to start over.)
 bash "$ANT_HOME/libexec/ant-spec.sh" index >/dev/null 2>&1 || true
 before="$(source_tree)" || { echo "ant evidence: FAILED (cannot read the source state)"; exit 1; }
-rows="" ran=0 skipped=0 bad=0 recorded=0 na="" unavail="" subst="" prop_rows=""
+rows="" ran=0 skipped=0 bad=0 recorded=0 b_wait=0 na="" unavail="" subst="" prop_rows=""
 # S-evidence-024: one line per layer run, appended and never overwritten, so a
 # rerun on the same source tree (after a flaky red) is counted with its cost.
 runs_file="$dir/runs.tsv" run_id="$(date -u +%Y-%m-%dT%H:%M:%SZ)/$$" inflight="" start=$SECONDS
@@ -683,6 +686,22 @@ slot_line_state() {
   esac
 }
 
+# S-evidence-046: a hash of the change's records -- every file a run's checks
+# read from .ant/work/<name>, the UI walks found whole (no word splitting).
+batch_digest() {  # <change dir>
+  local f
+  { for f in base approval outcome walk review.md failure-model.md notes.md review-pending.md skip plan; do printf '%s\0' "$f"; done
+    (cd "$1" && find -L ui -mindepth 2 -maxdepth 2 -name walk.md -print0 2>/dev/null | LC_ALL=C sort -z)
+  } | while IFS= read -r -d '' f; do
+    [ -e "$1/$f" ] || [ -L "$1/$f" ] || continue
+    printf '%s\0' "$f"
+    # A FIFO or a device would hang the read: only a regular file is read.
+    if [ -f "$1/$f" ]; then cat "$1/$f" 2>/dev/null || printf 'unreadable'; else printf 'not a file'; fi
+    printf '\0'
+  done | git hash-object --stdin
+}
+# A member's records as its checks begin: an edit while it runs is not checked.
+b_dig0=""; [ "$batch_member" = 0 ] || b_dig0="$(batch_digest "$dir")"
 # S-evidence-022 / S-review-setup-023: the records are checked before any layer
 # runs, by the checks ant review lint runs too (libexec/ant-records.sh).
 record_checks first
@@ -693,6 +712,88 @@ if [ -n "$review_bad" ]; then
   for f in "$dir/EVIDENCE.md" ${today:+"$today"}; do [ ! -e "$f" ] || echo "  ✗ the earlier $f could not be removed -- remove it by hand"; done
   echo "  run: ant review lint $name --tier $tier to see all record errors"
   echo "ant evidence: FAILED ($review_bad; nothing ran)"; exit 1
+fi
+
+# S-evidence-046..049: a batch. A member runs every check but the layers and
+# ends BATCH-READY; the top names its members, checked here before any layer
+# runs, runs the layers once on its own tree (the stack), and only a pass
+# turns each member's report into a PASS that names both trees.
+batch_fail() {  # <reason> -- nothing ran
+  rm -f "$dir/EVIDENCE.md"
+  echo "  ✗ $1"
+  echo "ant evidence: FAILED (batch: $1; nothing ran)"; exit 1
+}
+b_dirs=() b_names=() b_trees=() b_digests=() b_evs=() b_tmps=() b_manifests=""
+if [ "$batch_member" = 1 ] || [ "$batch_set" = 1 ]; then
+  [ "$(evidence_mode)" != commit ] || batch_fail "evidence=commit and a batch do not go together: a member's committed report would be another worktree's file"
+  head_tree="$(git rev-parse -q --verify 'HEAD^{tree}' || echo none)"
+  if [ "$batch_member" = 1 ]; then
+    [ "$before" = "$head_tree" ] || batch_fail "a batch member's tree is a commit's tree -- commit everything of $name first"
+  else
+    [ "$before" = "$head_tree" ] || batch_fail "the batch top's tree is a commit's tree -- commit everything of $name first"
+  fi
+fi
+if [ "$batch_set" = 1 ]; then
+  case "$batch_arg" in *$'\n'*|*$'\r'*) batch_fail "a batch names 1 to 3 members, on one line" ;; esac
+  IFS=',' read -r -a b_list <<<"$batch_arg"
+  { [ "${#b_list[@]}" -ge 1 ] && [ "${#b_list[@]}" -le 3 ]; } || batch_fail "a batch names 1 to 3 members (--batch <member dir>[,<member dir>...], bottom of the stack first)"
+  my_common="$(cd "$(git rev-parse --git-common-dir)" && pwd -P)"
+  # Newest first: a member's place is the newest commit below HEAD with its tree.
+  hist_trees="$(git log --format=%T HEAD --)" hist_commits="$(git log --format=%H HEAD --)"
+  last_pos="" last_commit=""
+  for d in "${b_list[@]}"; do
+    [ -n "$d" ] || batch_fail "a batch names 1 to 3 members, and one of them is empty"
+    shown="$(cell "$d")"
+    while [ "$d" != "${d%/}" ]; do d="${d%/}"; done
+    [ ! -L "$d" ] || batch_fail "member $shown is a link -- name the change directory itself"
+    { [ -d "$d" ] && [ -f "$d/base" ]; } || batch_fail "member $shown is not a change directory (.ant/work/<name> with a base file)"
+    d="$(cd "$d" && pwd -P)"
+    m="${d##*/}"
+    { [[ "$m" =~ $NAME_ERE ]] && [ "${d%/.ant/work/*}/.ant/work/$m" = "$d" ]; } || batch_fail "member $shown is not a change directory (.ant/work/<name> with a base file)"
+    wt="${d%/.ant/work/*}"
+    their="$(cd "$wt" 2>/dev/null && t="$(git rev-parse --show-toplevel 2>/dev/null)" && [ "$(cd "$t" && pwd -P)" = "$wt" ] && cd "$(git rev-parse --git-common-dir)" && pwd -P)" || their=""
+    [ -n "$their" ] && [ "$their" = "$my_common" ] || batch_fail "member $m ($shown) is not a worktree of this repository"
+    [ "$m" != "$name" ] || batch_fail "member $m is the top: the top is not named twice"
+    for o in ${b_names[@]+"${b_names[@]}"}; do [ "$o" != "$m" ] || batch_fail "member $m is named twice"; done
+    ev="$d/EVIDENCE.md"
+    { [ -f "$ev" ] && [ ! -L "$ev" ]; } || batch_fail "member $m has no report (ant evidence $m --tier N --batch-member in its worktree)"
+    [[ "$(tail -n 1 "$ev")" == "verdict: BATCH-READY ("* ]] || batch_fail "member $m's report is not BATCH-READY (ant evidence $m --tier N --batch-member in its worktree)"
+    m_tier="$(sed -n 's/^- run: .*, tier \([1234]\),.*/\1/p' "$ev" | head -n 1)"
+    [ -n "$m_tier" ] && [ "$m_tier" -le "$tier" ] || batch_fail "member $m ran at tier ${m_tier:-?}, above the batch's tier $tier -- run the top at tier ${m_tier:-?}"
+    [ "$(sed -n 's/^- gauntlet \([0-9a-f]*\) .*/\1/p' "$ev" | head -n 1)" = "$(gauntlet_hash)" ] || batch_fail "member $m ran under another gauntlet than this run's -- run it again"
+    m_dig="$(sed -n 's/^- batch member digest \([0-9a-f]\{40,64\}\)$/\1/p' "$ev" | head -n 1)"
+    [ -n "$m_dig" ] && [ "$m_dig" = "$(batch_digest "$d")" ] || batch_fail "member $m: its records changed since its run (approval, outcome, walk, review, failure model or notes) -- run it again"
+    m_tree="$(sed -n 's/^- source tree \([0-9a-f]\{40,64\}\) .*/\1/p' "$ev" | head -n 1)"
+    pos="$(grep -nxF -- "$m_tree" <<<"$hist_trees" | head -n 1 | cut -d: -f1)"
+    [ -n "$m_tree" ] && [ -n "$pos" ] && [ "$pos" -gt 1 ] || batch_fail "member $m: its tree ${m_tree:0:12} is not the tree of a commit below HEAD -- stack it under $name, or run it again"
+    [ -z "$last_pos" ] || [ "$pos" -lt "$last_pos" ] || batch_fail "member $m is out of stack order: name the members bottom first, each above the one before"
+    # What the member changed -- from the member under it (the bottom one: from
+    # its recorded base) to its own tree, every commit of it -- is in the top's
+    # tree as the member left it: a later commit that undoes or edits it would
+    # leave the member's code unseen by any layer. A diff that fails refuses.
+    m_commit="$(sed -n "${pos}p" <<<"$hist_commits")"
+    if [ -n "${last_commit:-}" ]; then m_from="$last_commit"
+    else
+      m_from="$(head -c 128 "$d/base" | tr -d '\n')"
+      [[ "$m_from" =~ ^[0-9a-f]{7,64}$ ]] && git merge-base --is-ancestor "$m_from" "$m_commit" 2>/dev/null \
+        || batch_fail "member $m: its recorded base is not below its commit -- start it from the stack's base"
+    fi
+    m_list="$(mktemp)"
+    git diff --no-renames --ignore-submodules=none --name-only -z "$m_from" "$m_tree" -- > "$m_list" 2>/dev/null || { rm -f "$m_list"; batch_fail "member $m: what it changed cannot be read (git diff ${m_from:0:12} ${m_tree:0:12})"; }
+    m_moved=""
+    while IFS= read -r -d '' p; do
+      git diff --quiet --ignore-submodules=none "$m_tree" HEAD -- ":(literal)$p" 2>/dev/null || { m_moved="$p"; break; }
+    done < "$m_list"
+    # Nothing between its from-point and its tree: a base recorded after its
+    # code was committed, and its code would go unchecked here.
+    [ -s "$m_list" ] || { rm -f "$m_list"; batch_fail "member $m changed nothing since ${m_from:0:12} (its base, or the member under it) -- a base recorded after its code leaves the code unchecked: start it with ant change new $m --base <the commit before its code>"; }
+    rm -f "$m_list"
+    [ -z "$m_moved" ] || batch_fail "member $m: $(cell "$m_moved") changed above it in the stack -- the layers would not run its code as it is; fold the edit into $m, or batch them apart"
+    last_commit="$m_commit"
+    last_pos="$pos"
+    ! grep -q '^- dependency manifests changed since ' <<<"$(sed -n '1,/^## /p' "$ev")" || b_manifests="$b_manifests $m"
+    b_dirs+=("$d") b_names+=("$m") b_trees+=("$m_tree") b_digests+=("$m_dig") b_evs+=("$(git hash-object -- "$ev")")
+  done
 fi
 
 # The layers the conf names: the report must account for every one of them
@@ -709,6 +810,7 @@ while IFS='|' read -r l_name l_tier l_expect l_cmd || [ -n "$l_name" ]; do
   if [ "$l_name" = "$deps_layer" ]; then
     deps_seen=1
     [ -n "$changed_manifests" ] && required=" (required: dependency manifests changed)"
+    [ -z "$b_manifests" ] || required=" (required: dependency manifests changed in batch member(s)$b_manifests)"
   fi
   if [ "${l_tier%-*}" -gt "$tier" ] && [ -z "$required" ]; then
     rows="$rows| $l_name | $l_tier | $l_expect | not required (tier $l_tier) | | | |\n"; continue
@@ -730,6 +832,10 @@ while IFS='|' read -r l_name l_tier l_expect l_cmd || [ -n "$l_name" ]; do
       rows="$rows| $l_name | $l_tier | $l_expect | $s_kind: $s_reason | | | |\n"
     fi
     continue
+  fi
+  # S-evidence-046: a member's layers run in the batch top's run.
+  if [ "$batch_member" = 1 ]; then
+    rows="$rows| $l_name | $l_tier | $l_expect | batch: runs in the batch top's run | | | |\n"; b_wait=$((b_wait + 1)); continue
   fi
   # layer_pid is empty until the fork returns: a signal before that has no
   # group to stop, and must not stop a stale one.
@@ -784,6 +890,8 @@ while IFS='|' read -r l_name l_tier l_expect l_cmd || [ -n "$l_name" ]; do
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$before" "$run_id" "$l_name" "${result%%:*}" "$rc" "$secs" "${red_n:-0}" "$red" >> "$runs_file"
   inflight=""
 done < "$conf_file"
+# The conf's layers alone: what a passing batch gives its members (S-evidence-048).
+layer_rows="$rows"
 # shellcheck disable=SC2154  # set by record_checks / record_skip (ant-records.sh)
 rows="$rows$rrows"
 [ -z "$fm_row" ] || rows="$rows| failure model | $tier | failure-model.md | $fm_row | | | |\n"
@@ -807,18 +915,81 @@ if [ "$unmapped" -gt 0 ]; then
   echo "  ✗ $unmapped added or changed scenario(s) no test names -- tag the test with the id"
   reasons="${reasons:+$reasons; }$unmapped scenario(s) UNMAPPED"
 fi
-[ "$ran" -eq 0 ] && reasons="${reasons:+$reasons; }nothing ran at tier $tier"
+[ "$ran" -eq 0 ] && [ "$batch_member" = 0 ] && reasons="${reasons:+$reasons; }nothing ran at tier $tier"
 if [ "$before" != "$after" ]; then
   echo "  ✗ the source changed during the run ($before -> $after): its numbers describe no single state"
   reasons="${reasons:+$reasons; }source changed during the run"
 fi
 
+if [ "$batch_member" = 1 ] && [ "$(batch_digest "$dir")" != "$b_dig0" ]; then
+  echo "  ✗ the records of $name changed during the run"
+  reasons="${reasons:+$reasons; }records changed during the run"
+fi
+# S-evidence-048: a member edited while the layers ran is not what was checked.
+if [ -z "$reasons" ]; then
+  for i in "${!b_dirs[@]}"; do
+    if [ "$(batch_digest "${b_dirs[$i]}")" != "${b_digests[$i]}" ] || [ -L "${b_dirs[$i]}/EVIDENCE.md" ] \
+       || [ "$(git hash-object -- "${b_dirs[$i]}/EVIDENCE.md" 2>/dev/null)" != "${b_evs[$i]}" ]; then
+      echo "  ✗ batch member ${b_names[$i]} changed during the run (its records or its report)"
+      reasons="${reasons:+$reasons; }batch member ${b_names[$i]} changed during the run"
+    fi
+  done
+fi
+b_line="" b_all=""
+if [ "${#b_dirs[@]}" -gt 0 ]; then
+  b_all="$(printf '%s, ' "${b_names[@]}")$name"
+  b_line="top of $(( ${#b_dirs[@]} + 1 )) ($b_all)"
+fi
+notrun_text="$(printf '### N-A\n'; printf '%b' "${na:-none\n}"; printf '### UNAVAILABLE\n'; printf '%b' "${unavail:-none\n}"; printf '### SUBSTITUTED\n'; printf '%b' "${subst:-none\n}")"
+run_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+# S-evidence-048: a passing top writes each member's new report beside the old
+# one, from a copy whose hash is the one checked before the layers (a report
+# rewritten meanwhile is never the one promoted), before its own report; any
+# failure fails the top and leaves every member as it was.
+if [ -z "$reasons" ] && [ "${#b_dirs[@]}" -gt 0 ]; then
+  lr="$(mktemp)" nr="$(mktemp)"
+  printf '%b' "$layer_rows" > "$lr"; printf '%s\n' "$notrun_text" > "$nr"
+  for i in "${!b_dirs[@]}"; do
+    d="${b_dirs[$i]}" k=$((i + 1)) tmp="" cp_=""
+    if tmp="$(mktemp "$d/.EVIDENCE.md.XXXXXX")" && cp_="$(mktemp "$d/.EVIDENCE.md.XXXXXX")" \
+       && [ ! -L "$d/EVIDENCE.md" ] && cat "$d/EVIDENCE.md" > "$cp_" \
+       && [ "$(git hash-object -- "$cp_")" = "${b_evs[$i]}" ] && [ "$(batch_digest "$d")" = "${b_digests[$i]}" ] \
+       && awk -v bl="- batch: member $k of $(( ${#b_dirs[@]} + 1 )) ($b_all) -- layers ran on tree $before in the run of $name at $run_at" \
+        -v vl="verdict: PASS (batch $name: $ran run, $skipped not run)" -v lr="$lr" -v nr="$nr" '
+      BEGIN { while ((getline l < lr) > 0) L[++nl] = l; while ((getline l < nr) > 0) N[++nn] = l }
+      { line[NR] = $0 }
+      END {
+        for (j = 1; j <= NR; j++) {
+          l = line[j]
+          if (j == NR) { print vl; continue }
+          if (!tbl && l ~ /^\| layer \| tier \|/) { tbl = 1; print l; continue }
+          if (tbl == 1 && l ~ /^\|---/) { print l; tbl = 2; for (x = 1; x <= nl; x++) print L[x]; skip = nl; continue }
+          if (tbl == 2 && skip > 0 && l ~ /^\| /) { skip--; continue }
+          if (!nrd && l == "## Layers not run") { print l; print ""; for (x = 1; x <= nn; x++) print N[x]; drop = 1; nrd = 1; continue }
+          if (drop && l ~ /^## /) drop = 0
+          if (drop) { if (l == "" && line[j + 1] ~ /^## /) print ""; continue }
+          if (!hs && l == "- heavy slot: not needed (no layer ran)") { hs = 1; print "- heavy slot: not needed here (the layers ran in the batch top'"'"'s run)"; continue }
+          print l
+          if (!src && l ~ /^- source tree /) { print bl; src = 1 }
+        }
+      }' "$cp_" > "$tmp" && chmod "$(printf '%o' $(( 0666 & ~$(umask) )))" "$tmp"; then
+      rm -f "$cp_"; b_tmps+=("$tmp")
+    else
+      rm -f "$tmp" "$cp_"
+      echo "  ✗ batch member ${b_names[$i]} changed during the run, or its report could not be written"
+      reasons="${reasons:+$reasons; }batch member ${b_names[$i]} changed during the run, or its report could not be written"
+      break
+    fi
+  done
+  rm -f "$lr" "$nr"
+  if [ -n "$reasons" ]; then for t in ${b_tmps[@]+"${b_tmps[@]}"}; do rm -f "$t"; done; b_tmps=(); fi
+fi
 report="" 
 if [ "$(evidence_mode)" = commit ]; then report="$(evidence_dir)/$(date -u +%Y-%m-%d)-$name.md"; fi
 {
   echo "# EVIDENCE: $name"
   echo
-  echo "- run: $(date -u +%Y-%m-%dT%H:%M:%SZ), tier $tier, \`ant evidence $name --tier $tier\`"
+  echo "- run: $run_at, tier $tier, \`ant evidence $name --tier $tier\`"
   echo "- source tree $before (HEAD $(git rev-parse -q --verify HEAD || echo none))"
   echo "- gauntlet $(gauntlet_hash) (.ant/gauntlet.conf)"
   echo "- ant: $ant_id"
@@ -826,6 +997,9 @@ if [ "$(evidence_mode)" = commit ]; then report="$(evidence_dir)/$(date -u +%Y-%
   echo "- $approval"
   [ -z "$base" ] || echo "- base: $base ($base_how; $base_scope)"
   [ -z "$env_pass" ] || echo "- gate env passed: $env_pass (ANT_GATE_ENV_PASS)"
+  [ "$batch_member" = 0 ] || echo "- batch member digest $b_dig0"
+  [ -z "$b_line" ] || echo "- batch: $b_line"
+  for i in "${!b_dirs[@]}"; do echo "- batch member: ${b_names[$i]} tree ${b_trees[$i]}"; done
   echo "- scenarios: ${scen_lines:-none}"
   [ "$floor" -eq 0 ] || echo "- tier floor: $floor by $floor_file"
   [ -z "$tier_override" ] || echo "- tier override: $tier_override"
@@ -878,9 +1052,7 @@ if [ "$(evidence_mode)" = commit ]; then report="$(evidence_dir)/$(date -u +%Y-%
   fi
   echo "## Layers not run"
   echo
-  echo "### N-A"; printf '%b' "${na:-none\n}"
-  echo "### UNAVAILABLE"; printf '%b' "${unavail:-none\n}"
-  echo "### SUBSTITUTED"; printf '%b' "${subst:-none\n}"
+  printf '%s\n' "$notrun_text"
   echo
   # Quoted: no line of it can read as a heading, a row or the verdict.
   if [ -n "$review_text" ]; then
@@ -900,8 +1072,9 @@ if [ "$(evidence_mode)" = commit ]; then report="$(evidence_dir)/$(date -u +%Y-%
   echo
   if [ -s "$dir/notes.md" ]; then cat "$dir/notes.md"; else echo "none written (.ant/work/$name/notes.md)"; fi
   echo
-  if [ -z "$reasons" ]; then echo "verdict: PASS ($ran run, $skipped not run${tier_override:+, tier override $tier<$floor})"
-  else echo "verdict: FAILED ($reasons)"; fi
+  if [ -n "$reasons" ]; then echo "verdict: FAILED ($reasons)"
+  elif [ "$batch_member" = 1 ]; then echo "verdict: BATCH-READY ($b_wait layer(s) wait for the batch top)"
+  else echo "verdict: PASS ($ran run, $skipped not run${tier_override:+, tier override $tier<$floor})"; fi
 } > "$dir/EVIDENCE.md"
 # The committed copy leaves out the red lines (S-evidence-024): log text can
 # carry a secret, and that section is for this machine only.
@@ -915,5 +1088,19 @@ fi
 echo "  report: $dir/EVIDENCE.md${report:+ (and $report)}"
 # S-review-budget-007: what waits for the operator, before the verdict line.
 if review_pending_any && have python3; then review_budget_py reminder; fi
-if [ -z "$reasons" ]; then echo "ant evidence: PASS ($ran run, $skipped not run${tier_override:+, tier override $tier<$floor})"
-else echo "ant evidence: FAILED ($reasons)"; exit 1; fi
+# S-evidence-048: the members' new reports were written whole beside the old
+# ones; only now, the top's report written, are they renamed over them.
+for i in "${!b_tmps[@]}"; do
+  if [ -z "$reasons" ] && mv -f "${b_tmps[$i]}" "${b_dirs[$i]}/EVIDENCE.md"; then
+    echo "  ✓ batch member ${b_names[$i]}: PASS (layers ran on ${before:0:12})"
+  else
+    rm -f "${b_tmps[$i]}"; echo "  ✗ batch member ${b_names[$i]}: its report could not be renamed into place"
+    reasons="${reasons:+$reasons; }batch member ${b_names[$i]}'s report not written"
+  fi
+done
+if [ "${#b_tmps[@]}" -gt 0 ] && [ -n "$reasons" ]; then
+  { sed '$d' "$dir/EVIDENCE.md"; echo "verdict: FAILED ($reasons)"; } > "$dir/.EVIDENCE.md.v" && mv -f "$dir/.EVIDENCE.md.v" "$dir/EVIDENCE.md"
+fi
+if [ -n "$reasons" ]; then echo "ant evidence: FAILED ($reasons)"; exit 1
+elif [ "$batch_member" = 1 ]; then echo "ant evidence: BATCH-READY ($b_wait layer(s) wait for the batch top)"
+else echo "ant evidence: PASS ($ran run, $skipped not run${tier_override:+, tier override $tier<$floor})"; fi

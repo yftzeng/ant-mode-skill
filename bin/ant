@@ -9,8 +9,10 @@
 #   ant change new|outcome|approve|status <name>  one requirement or bug: its base, outcome and approval
 #   ant approval [auto|human]               is spec approval a human step (default auto)
 #   ant evidence-mode [trailer|commit]      where EVIDENCE goes (default trailer)
-#   ant evidence <name> --tier 1|2|3|4 [--because "<why>"] [--no-wait]
-#                                           lint and run .ant/gauntlet.conf, write EVIDENCE.md
+#   ant evidence <name> --tier 1|2|3|4 [--because "<why>"] [--no-wait] [--rank <n|plan>]
+#                [--batch-member | --batch <member dir>[,...]]
+#                                           lint and run .ant/gauntlet.conf, write EVIDENCE.md;
+#                                           a batch: members check all but the layers, the top runs them once
 #   ant gauntlet lint|suggest               layers that cannot fail | candidate layers for this repo
 #   ant setup --author <model> | --show | --set <key>=<value>   the settings a person decides, one question each
 #   ant review setup|plan --author <model>  which models review each tier | who to spawn for one change
