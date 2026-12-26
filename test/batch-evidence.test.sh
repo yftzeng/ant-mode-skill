@@ -157,7 +157,7 @@ BASE0="$(git rev-parse HEAD~2)"
 git worktree add -q --detach "$T/land" "$(git rev-parse HEAD~2)~1" 2>/dev/null
 (cd "$T/land" && git diff "$BASE0~1" "$BASE0" | git apply && mkdir -p .ant/work && cp -a "$R/.ant/work/a" .ant/work/a)
 check "land: commit.sh commits a member with its Evidence-batch trailer" \
-  '(cd "$T/land" && scripts/commit.sh --change a -q -m "feat: a" -- f-a > "$T/l1" 2>&1) && git -C "$T/land" log -1 --format="%(trailers:only)" | grep -qE "^Evidence-batch: member 1 of 3 \(a, b, top\) -- layers ran on tree $TT in the run of top at " || { cat "$T/l1"; false; }'
+  '(cd "$T/land" && scripts/commit.sh --change a -q -m "feat: a" -- f-a > "$T/l1" 2>&1) && grep -qE "^Evidence-batch: member 1 of 3 \(a, b, top\) -- layers ran on tree $TT in the run of top at " <<<"$(git -C "$T/land" log -1 --format="%(trailers:only)")" || { cat "$T/l1"; false; }'
 check "land: the gate is covered by the batch run, and says to land the whole stack" \
   'grep -q "gate covered by the batch run on ${TT:0:12} (EVIDENCE layer suite); this tree alone ran no layer -- land the whole stack" "$T/l1" || { cat "$T/l1"; false; }'
 check "pass: a member that passed is not BATCH-READY for a second batch" \

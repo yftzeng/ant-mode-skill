@@ -474,7 +474,7 @@ cp .ant/work/eightb/EVIDENCE.md "$T/ev8b"
 refused "--change: a batch line not in the shape ant evidence writes commits nothing" eightb "batch line is not one ant evidence writes" s8b
 { sed -n '1,/^- source tree /p' "$T/ev8b"; printf '%s\n' "$BL"; sed '1,/^- source tree /d' "$T/ev8b"; } > .ant/work/eightb/EVIDENCE.md
 check "--change: a batch member's commit carries Evidence-batch" \
-  'scripts/commit.sh --change eightb -q -m "feat: s8b" -- s8b >"$T/o8b" 2>&1 && git log -1 --format="%(trailers:only)" | grep -qxF "Evidence-batch: ${BL#- batch: }" || { cat "$T/o8b"; body; false; }'
+  'scripts/commit.sh --change eightb -q -m "feat: s8b" -- s8b >"$T/o8b" 2>&1 && grep -qxF "Evidence-batch: ${BL#- batch: }" <<<"$(git log -1 --format="%(trailers:only)")" || { cat "$T/o8b"; body; false; }'
 check "--change: a batch member's gate cover names the batch run's tree" \
   'grep -q "gate covered by the batch run on ${TOPT:0:12} (EVIDENCE layer suite)" "$T/o8b" || { cat "$T/o8b"; false; }'
 start nine; echo s9 > s9; echo theirs9 > other9; approve nine auto; evidence nine PASS "none"
