@@ -135,6 +135,11 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.18.0 的变更
+
+- 批次 evidence:最多 4 个叠起来的变更跑一次 evidence 就能落地。每个成员跑 `ant evidence <member> --tier N --batch-member`:除 layer 外的所有检查,结尾是 `verdict: BATCH-READY`,它不能提交。接着由最上面的变更跑一次 `ant evidence <top> --tier N --batch <a>,<b>,<c>`(成员的变更目录,由下而上);通过时每个成员的报告改为 PASS,加上一行 `- batch: member k of n (...) -- layers ran on tree <top tree> ...`,批次红灯时没有成员通过。`scripts/commit.sh --change` 依这一行加上 `Evidence-batch:` trailer。成员自己的 tree 没跑过任何 layer,所以落地必须带上整叠。固定版本的仓库要重新 vendor kit(commit.sh)。
+- ant 自己的测试:review-lint 速度检查改量 lint 的 CPU 时间而不是墙钟时间,主机忙碌时不再变红。
+
 ## 0.17.1 的变更
 
 - `commit_msg_ascii=on` 时,`scripts/commit.sh` 把每个 `--trailer <value>`(或 `--trailer=<value>`)当作 commit message 文字检查,全是 ASCII 就提交,不再拒绝所有 `--trailer`;含非 ASCII 的值仍不提交。固定版本的仓库要重新 vendor kit(commit.sh)。

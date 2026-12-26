@@ -171,6 +171,11 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.18.0
+
+- Batch evidence: up to 4 stacked changes land after one evidence run. Each member runs `ant evidence <member> --tier N --batch-member`: every check but the layers, ending `verdict: BATCH-READY`, which commits nothing. The top of the stack then runs `ant evidence <top> --tier N --batch <a>,<b>,<c>` (member change directories, bottom first) once; on a pass each member's report becomes PASS with a `- batch: member k of n (...) -- layers ran on tree <top tree> ...` line, and a red batch passes no member. `scripts/commit.sh --change` adds an `Evidence-batch:` trailer from that line. A member's own tree ran no layer, so the land must carry the whole stack. Pinned repositories re-vendor the kit (commit.sh).
+- ant's own suite: the review-lint speed check measures the lint's CPU time instead of the wall clock, so a busy host no longer turns it red.
+
 ## Changes in 0.17.1
 
 - With `commit_msg_ascii=on`, `scripts/commit.sh` reads each `--trailer <value>` (or `--trailer=<value>`) as message text and commits when it is ASCII, instead of refusing every `--trailer`; a non-ASCII value still commits nothing. Pinned repositories re-vendor the kit (commit.sh).
