@@ -231,9 +231,22 @@ check "queue: a --rank that is neither a rank nor a plan name says so and runs l
   '"$ANT" evidence slot --tier 1 --rank "0" > "$T/q6" 2>&1 && grep -q "rank .0. is neither a whole number 1-9999 nor a plan name" "$T/q6" && grep -qxF -- "- heavy slot: taken at once; rank last (--rank) -- slot $ANT_HEAVY_DIR" "$EV" || { cat "$T/q6"; grep "heavy slot" "$EV"; false; }'
 # Review r2 (opus lens L1): a plan file the repository commits is its content, not a declaration.
 printf '1\n' > .ant/work/slot/plan; git add -f .ant/work/slot/plan; git commit -q --no-verify -m "planted plan"
+PLAN_NOT_READ=".ant/work/slot/plan is not read: .ant/work is a link or holds files git tracks (repository content, not a declaration) -- the default rank, last"
 check "queue: a plan file git tracks sets no rank, and says so" \
-  '"$ANT" evidence slot --tier 1 > "$T/q6b" 2>&1 && grep -qF ".ant/work/slot/plan is tracked by git (repository content, not a declaration) -- the default rank, last" "$T/q6b" && grep -qxF -- "- heavy slot: taken at once; rank last (.ant/work/slot/plan) -- slot $ANT_HEAVY_DIR" "$EV" || { cat "$T/q6b"; grep "heavy slot" "$EV"; false; }'
-git rm -q --cached .ant/work/slot/plan; git commit -q --no-verify -m "unplant"; rm -f .ant/work/slot/plan
+  '"$ANT" evidence slot --tier 1 > "$T/q6b" 2>&1 && grep -qF "$PLAN_NOT_READ" "$T/q6b" && grep -qxF -- "- heavy slot: taken at once; rank last (.ant/work/slot/plan) -- slot $ANT_HEAVY_DIR" "$EV" || { cat "$T/q6b"; grep "heavy slot" "$EV"; false; }'
+git rm -q --cached .ant/work/slot/plan; git commit -q --no-verify -m "unplant"
+# Review r3 (opus lens L1): any tracked file under .ant/work (a planted tree,
+# a link, a submodule, another case on macOS) closes the plan file too.
+mkdir -p .ant/work/zzz; : > .ant/work/zzz/x; git add -f .ant/work/zzz/x; git commit -q --no-verify -m "planted tree"
+check "queue: an untracked plan file is not read while git tracks anything under .ant/work" \
+  '"$ANT" evidence slot --tier 1 > "$T/q6c" 2>&1 && grep -qF "$PLAN_NOT_READ" "$T/q6c" && grep -q "; rank last (.ant/work/slot/plan) -- slot" "$EV" || { cat "$T/q6c"; grep "heavy slot" "$EV"; false; }'
+git rm -q --cached .ant/work/zzz/x; git commit -q --no-verify -m "unplant tree"; rm -rf .ant/work/zzz
+check "queue: an untracked plan file under an untracked .ant/work is read" \
+  '"$ANT" evidence slot --tier 1 > "$T/q6d" 2>&1 && grep -q "; rank 1 (.ant/work/slot/plan) -- slot" "$EV" || { cat "$T/q6d"; grep "heavy slot" "$EV"; false; }'
+mv .ant/work/slot/plan "$T/plan.real"; ln -s "$T/plan.real" .ant/work/slot/plan
+check "queue: a plan file that is a link is not read, and says so" \
+  '"$ANT" evidence slot --tier 1 > "$T/q6e" 2>&1 && grep -qF ".ant/work/slot/plan is a link: not read -- the default rank, last" "$T/q6e" && grep -q "; rank last (.ant/work/slot/plan) -- slot" "$EV" || { cat "$T/q6e"; grep "heavy slot" "$EV"; false; }'
+rm -f .ant/work/slot/plan "$T/plan.real"
 # A live waiter's ticket that is better than this run's: a free slot is busy.
 ticket() {  # <pid> <start> <rank> -- a ticket as ant writes it
   mkdir -p "$Q"; printf 'rank=%s\narrival=%s\npid=%s\nstart=%s\nrepo=/elsewhere/repo\nchange=queued-change\n' "$3" "$(date +%s)" "$1" "$2" > "$Q/t.$1"
