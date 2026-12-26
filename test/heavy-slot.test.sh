@@ -91,7 +91,7 @@ check "slot: a run inside a layer of the holder (ANT_HEAVY_HELD names the lock's
 printf 'nest | 1 | pass | cd %s/repo2 && %s evidence slot --tier 1 --no-wait > %s/nested.out 2>&1\n' "$T" "$ANT" "$T" | setconf
 mkdir -p "$T/xdg"; chmod 700 "$T/xdg"
 check "slot: a run started from a layer of the holder, default directory, is seen as nested" \
-  'env -u ANT_HEAVY_DIR XDG_RUNTIME_DIR="$T/xdg" "$ANT" evidence slot --tier 1 > "$T/n1" 2>&1 && grep -q "^- heavy slot: held by the run this one is a layer of (ANT_HEAVY_HELD) -- slot $T/xdg/ant-heavy-$(id -u)$" "$T/repo2/.ant/work/slot/EVIDENCE.md" && grep -qxF -- "- heavy slot: taken at once -- slot $T/xdg/ant-heavy-$(id -u)" "$EV" || { cat "$T/n1" "$T/nested.out"; grep "heavy slot" "$T/repo2/.ant/work/slot/EVIDENCE.md"; false; }'
+  'env -u ANT_HEAVY_DIR XDG_RUNTIME_DIR="$T/xdg" "$ANT" evidence slot --tier 1 > "$T/n1" 2>&1 && grep -q "^- heavy slot: held by the run this one is a layer of (ANT_HEAVY_HELD) -- slot $T/xdg/ant-heavy-$(id -u)$" "$T/repo2/.ant/work/slot/EVIDENCE.md" && grep -qxF -- "- heavy slot: taken at once; rank last (none declared) -- slot $T/xdg/ant-heavy-$(id -u)" "$EV" || { cat "$T/n1" "$T/nested.out"; grep "heavy slot" "$T/repo2/.ant/work/slot/EVIDENCE.md"; false; }'
 printf 'mark | 1 | pass | touch %s/mark.ran\n' "$T" | setconf
 rm -f "$T/mark.ran"
 check "slot: an ANT_HEAVY_HELD that names another owner is no pass" \
@@ -106,9 +106,9 @@ check "slot: a busy slot is waited for with one line, and taken when given back"
   '"$ANT" evidence slot --tier 1 > "$T/w2" 2>&1 && [ "$(grep -c "waiting for the heavy slot" "$T/w2")" = 1 ] && grep -qxF "ant evidence: waiting for the heavy slot held by other-change in /elsewhere/repo since 2026-12-25T01:02:03Z (pid $hp)" "$T/w2" && [ -e "$T/mark.ran" ] && [ "$(last "$T/w2" | cut -c1-18)" = "ant evidence: PASS" ] || { cat "$T/w2"; false; }'
 # @S-evidence-042
 check "slot: the wait is in the report, and in no layer's time" \
-  'grep -qE "^- heavy slot: waited ([2-9]|[1-9][0-9]+)s for other-change in /elsewhere/repo \(pid $hp\) -- slot $ANT_HEAVY_DIR$" "$EV" && grep -qE "^\| mark \| 1 \| pass \| pass \| 0 \| [01]s \|" "$EV" && [ "$(tail -n 1 .ant/work/slot/runs.tsv | cut -f6)" -le 1 ] || { grep -E "heavy|mark" "$EV"; tail -n 1 .ant/work/slot/runs.tsv; false; }'
+  'grep -qE "^- heavy slot: waited ([2-9]|[1-9][0-9]+)s for other-change in /elsewhere/repo \(pid $hp\); rank last \(none declared\) -- slot $ANT_HEAVY_DIR$" "$EV" && grep -qE "^\| mark \| 1 \| pass \| pass \| 0 \| [01]s \|" "$EV" && [ "$(tail -n 1 .ant/work/slot/runs.tsv | cut -f6)" -le 1 ] || { grep -E "heavy|mark" "$EV"; tail -n 1 .ant/work/slot/runs.tsv; false; }'
 check "slot: free at once, the report says so" \
-  '"$ANT" evidence slot --tier 1 > "$T/w3" 2>&1 && grep -qxF -- "- heavy slot: taken at once -- slot $ANT_HEAVY_DIR" "$EV" && ! grep -q waiting "$T/w3" || { cat "$T/w3"; false; }'
+  '"$ANT" evidence slot --tier 1 > "$T/w3" 2>&1 && grep -qxF -- "- heavy slot: taken at once; rank last (none declared) -- slot $ANT_HEAVY_DIR" "$EV" && ! grep -q waiting "$T/w3" || { cat "$T/w3"; false; }'
 
 # @S-evidence-041
 sleep 0 & dp=$!; wait "$dp"
@@ -177,6 +177,73 @@ if [ "$(id -u)" != 0 ] && [ -d /var/tmp ] && [ ! -O /var/tmp ]; then
 fi
 check "slot: a relative ANT_HEAVY_DIR is refused" \
   '! ANT_HEAVY_DIR="rel/dir" "$ANT" evidence slot --tier 1 > "$T/d2" 2>&1 && grep -q "ANT_HEAVY_DIR must be an absolute path" "$T/d2" || { cat "$T/d2"; false; }'
+
+# @S-evidence-044
+# Two waiters behind a live holder; the holder gives the slot back once both
+# wait. Each layer logs its tag, so order.log is the order they held it in.
+Q="$ANT_HEAVY_DIR/queue"
+setconf2() { ( cd "$T/repo2" && cat > .ant/gauntlet.conf && "$ANT" change approve slot --by "approved again" >/dev/null 2>&1 ); }
+printf 'order | 1 | pass | echo A >> %s/order.log; sleep 1\n' "$T" | setconf2
+printf 'order | 1 | pass | echo B >> %s/order.log; sleep 1\n' "$T" | setconf
+mkdir -p docs; printf '# Backlog\n\n- plan `alpha` rank 1\n- plan `beta` rank 7\n' > docs/backlog.md
+git add docs/backlog.md; git commit -q --no-verify -m backlog
+printf '[ant]\n\ttrustedRepo = %s\n' "$R" > "$T/gitconfig"
+rm -f "$T/order.log"; fake_holder
+( cd "$T/repo2" && exec "$ANT" evidence slot --tier 1 --rank 3 ) > "$T/q1" 2>&1 & qa=$!
+wait_for 'grep -q "waiting for the heavy slot" "$T/q1"'; sleep 1.2
+printf 'alpha\n' > .ant/work/slot/plan
+GIT_CONFIG_GLOBAL="$T/gitconfig" "$ANT" evidence slot --tier 1 > "$T/q2" 2>&1 & qb=$!
+wait_for 'grep -q "waiting for the heavy slot" "$T/q2"'
+check "queue: each waiter has a ticket in the slot's queue directory" '[ "$(find "$Q" -maxdepth 1 -name "t.*" | wc -l)" -eq 2 ] || ls -la "$Q"'
+rm -rf "$L"; wait "$qa"; ra=$?; wait "$qb"; rb=$?
+check "queue: a later arrival with a better plan rank takes the slot first" \
+  '[ $ra = 0 ] && [ $rb = 0 ] && [ "$(tr "\n" " " < "$T/order.log")" = "B A " ] || { cat "$T/order.log" "$T/q1" "$T/q2"; false; }'
+check "queue: the report names the rank a plan name gave" \
+  'grep -qE "^- heavy slot: waited [0-9]+s for other-change in /elsewhere/repo \(pid $hp\); rank 1 \(plan alpha\) -- slot $ANT_HEAVY_DIR$" "$EV" || { grep "heavy slot" "$EV"; false; }'
+check "queue: --rank names its source on the report" \
+  'grep -qE "^- heavy slot: waited [0-9]+s for .*; rank 3 \(--rank\) -- slot $ANT_HEAVY_DIR$" "$T/repo2/.ant/work/slot/EVIDENCE.md" || { grep "heavy slot" "$T/repo2/.ant/work/slot/EVIDENCE.md"; false; }'
+check "queue: no ticket is left once both ran" '[ -z "$(ls -A "$Q" 2>/dev/null)" ] || ls -la "$Q"'
+rm -f "$T/order.log"; fake_holder
+( cd "$T/repo2" && exec "$ANT" evidence slot --tier 1 --rank 2 ) > "$T/q3" 2>&1 & qa=$!
+wait_for 'grep -q "waiting for the heavy slot" "$T/q3"'; sleep 1.2
+printf '2\n' > .ant/work/slot/plan
+"$ANT" evidence slot --tier 1 > "$T/q4" 2>&1 & qb=$!
+wait_for 'grep -q "waiting for the heavy slot" "$T/q4"'
+rm -rf "$L"; wait "$qa"; ra=$?; wait "$qb"; rb=$?
+check "queue: equal ranks go by arrival" \
+  '[ $ra = 0 ] && [ $rb = 0 ] && [ "$(tr "\n" " " < "$T/order.log")" = "A B " ] && grep -q "; rank 2 (.ant/work/slot/plan) -- slot" "$EV" || { cat "$T/order.log" "$T/q3" "$T/q4"; grep "heavy slot" "$EV"; false; }'
+printf 'gamma\n' > .ant/work/slot/plan
+check "queue: a plan name not in ant backlog show --plans is the default rank, last" \
+  'GIT_CONFIG_GLOBAL="$T/gitconfig" "$ANT" evidence slot --tier 1 > "$T/q5" 2>&1 && grep -qxF -- "- heavy slot: taken at once; rank last (plan gamma) -- slot $ANT_HEAVY_DIR" "$EV" || { cat "$T/q5"; grep "heavy slot" "$EV"; false; }'
+rm -f .ant/work/slot/plan
+check "queue: a --rank that is neither a rank nor a plan name says so and runs last" \
+  '"$ANT" evidence slot --tier 1 --rank "0" > "$T/q6" 2>&1 && grep -q "rank .0. is neither a whole number 1-9999 nor a plan name" "$T/q6" && grep -qxF -- "- heavy slot: taken at once; rank last (--rank) -- slot $ANT_HEAVY_DIR" "$EV" || { cat "$T/q6"; grep "heavy slot" "$EV"; false; }'
+# A live waiter's ticket that is better than this run's: a free slot is busy.
+ticket() {  # <pid> <start> <rank> -- a ticket as ant writes it
+  mkdir -p "$Q"; printf 'rank=%s\narrival=%s\npid=%s\nstart=%s\nrepo=/elsewhere/repo\nchange=queued-change\n' "$3" "$(date +%s)" "$1" "$2" > "$Q/t.$1"
+}
+sleep 120 & wp=$!; holders+=("$wp"); ticket "$wp" "$(starttime "$wp")" 1
+check "queue: a free slot with a better live ticket queued is busy (--no-wait)" \
+  '"$ANT" evidence slot --tier 1 --no-wait > "$T/q7" 2>&1; [ $? = 75 ] && [ "$(last "$T/q7")" = "ant evidence: BUSY (the heavy slot is next for queued-change in /elsewhere/repo (rank 1, pid $wp); --no-wait)" ] && [ -e "$Q/t.$wp" ] || { cat "$T/q7"; false; }'
+ticket "$wp" "$(starttime "$wp")" 5
+check "queue: a run with a better rank than a live ticket goes ahead of it, and leaves the ticket alone" \
+  '"$ANT" evidence slot --tier 1 --no-wait --rank 2 > "$T/q8" 2>&1 && [ -e "$Q/t.$wp" ] || { cat "$T/q8"; false; }'
+# @S-evidence-045
+touch -t "$(date -d '-2 minutes' +%Y%m%d%H%M.%S 2>/dev/null || date -v-2M +%Y%m%d%H%M.%S)" "$Q/t.$wp"
+check "queue: a live waiter's ticket not refreshed for over a minute is skipped and removed" \
+  '"$ANT" evidence slot --tier 1 --no-wait > "$T/q9" 2>&1 && [ ! -e "$Q/t.$wp" ] || { cat "$T/q9"; false; }'
+ticket "$dp" 1 1
+check "queue: a dead waiter's ticket is skipped and removed" \
+  '"$ANT" evidence slot --tier 1 --no-wait > "$T/q10" 2>&1 && [ ! -e "$Q/t.$dp" ] && grep -q "^- heavy slot: taken at once" "$EV" || { cat "$T/q10"; false; }'
+if [ -r /proc/self/stat ]; then
+  ticket "$wp" 1 1
+  check "queue: a live pid with another start time (a reused pid) holds no one up" \
+    '"$ANT" evidence slot --tier 1 --no-wait > "$T/q11" 2>&1 && [ ! -e "$Q/t.$wp" ] || { cat "$T/q11"; false; }'
+fi
+ticket "$wp" "$(starttime "$wp")" 1x; mv "$Q/t.$wp" "$Q/t.99999999"
+check "queue: a ticket that does not parse holds no one up" \
+  '"$ANT" evidence slot --tier 1 --no-wait > "$T/q12" 2>&1 || { cat "$T/q12"; false; }'
+rm -rf "$Q"
 
 # @S-evidence-043
 fake_holder

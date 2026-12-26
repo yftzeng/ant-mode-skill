@@ -217,8 +217,9 @@ Feature: evidence per old-coder's report
   @S-evidence-040
   Scenario: a busy slot is waited for in silence, or refused with --no-wait
     Given another live run holds the slot
-    Then  ant evidence prints one line, "ant evidence: waiting for the heavy slot held by <change> in <repo> since <time> (pid <n>)", and nothing while it polls; it takes the slot when that run gives it back
+    Then  ant evidence prints one line, "ant evidence: waiting for the heavy slot held by <change> in <repo> since <time> (pid <n>)", and nothing while it polls; it takes the slot when that run gives it back and no better waiter is queued (S-evidence-044)
     And   with --no-wait it runs no layer and its last line is "ant evidence: BUSY (the heavy slot is held by <change> in <repo> since <time> (pid <n>); --no-wait)", exit 75
+    And   a free slot with a better waiter queued is busy too: the wait line is "ant evidence: waiting for the heavy slot: next is <change> in <repo> (rank <r>, pid <n>)", and with --no-wait the last line is "ant evidence: BUSY (the heavy slot is next for <change> in <repo> (rank <r>, pid <n>); --no-wait)", exit 75
   @S-evidence-041
   Scenario: a dead holder's slot is taken over, saying so
     Given the owner file names a pid that is gone, or a live pid whose process start time is not the one recorded (a reused pid), or the lock has had no owner file for over a minute
@@ -227,11 +228,25 @@ Feature: evidence per old-coder's report
   @S-evidence-042
   Scenario: time spent waiting for the slot is no layer's time
     Then  no layer's time in runs.tsv or the layer table includes the wait, and EVIDENCE.md says "- heavy slot: waited <n>s" with whom it waited for, or that it was taken at once, taken over, off, not needed or held by the run this one is a layer of; the slot directory it used is named on that line ("-- slot <dir>"): the slot keeps runs from overlapping by accident, it is not a gate, and a directory of one's own is a queue of one
+    And   a run that took the slot (at once, after waiting, or by takeover) names its rank on that line before the directory: "; rank <r> (<source>)", <r> a number or "last", <source> one of --rank, plan <name>, .ant/work/<name>/plan, or "none declared"
   @S-evidence-043
   Scenario: heavy_slot=off is read from the commit only
     Given heavy_slot=off in HEAD's .ant/config
     Then  the run takes no slot and the report says "- heavy slot: off (heavy_slot=off at HEAD)"
     And   heavy_slot=off in the working .ant/config alone does not turn it off: the run says the committed value counts and takes the slot, as mainline= and the tier floor read the committed policy
+  @S-evidence-044
+  Scenario: the heavy slot goes by plan rank, then by arrival
+    Given runs wait for the heavy slot
+    When  a run reaches the slot (S-evidence-039)
+    Then  it first writes a ticket in <slot dir>/queue (written whole, by a rename) naming its rank, its arrival time, pid, process start time, repository and change, refreshes it on every poll, and removes it when it takes the slot or leaves
+    And   it tries the lock only while no live ticket is better than its own: a lower rank, or an equal rank and an earlier arrival (equal arrival second: the lower pid), so when the holder gives the slot back a later arrival with a better rank goes before an earlier one, and equal ranks go by arrival
+    And   its rank is, first found: ant evidence --rank <n|plan>, else the first line of .ant/work/<name>/plan (a number, or a plan name); a plan name is looked up in this repository's ant backlog show --plans; a rank is a whole number 1-9999; none declared, a plan not found there or a value that is neither is the default rank, last (after every number), and a value that is neither says so in one line
+    And   rank and arrival order the runs only: the lock still admits one holder, and two runs that write their tickets in the same instant may go in either order
+  @S-evidence-045
+  Scenario: a dead waiter's ticket holds no one up
+    Given a ticket whose pid is gone, whose live pid has another process start time (a reused pid), that is not refreshed for over a minute, or that does not parse (a pid or rank that is not a number, a link, not named after its pid)
+    Then  it is skipped when the best ticket is chosen, and a well-named dead or unrefreshed one is removed; a live waiter whose own ticket was removed writes it again with its first arrival time
+    And   the liveness check is the lock's (S-evidence-041), and the minute without a refresh bounds a waiter that looks alive (kill -0 alone where there is no /proc, a stopped process) to a minute's hold-up
 ```
 
 ## Revisions
@@ -287,3 +302,4 @@ Feature: evidence per old-coder's report
 - 2026-12-25 · +S-evidence-039 +S-evidence-040 +S-evidence-041 +S-evidence-042 +S-evidence-043 · decision: none -- operator (2026-12-24/25, ant-mode 改進 item 1): two ant evidence runs of about 15 minutes each started at once on one host from two worktrees, both crawled and one was killed by hand; a hand-written queue script enforced "one heavy run per host" from pid and rc files. ant evidence now takes a host-wide slot (the mkdir lock of ant nightly, plus a takeover lock and a start-time check against pid reuse) before its first layer. The losers: flock(1), which macOS lacks; a queue with an order, which no one asked for (the first to retry after a release wins); waiting before the review checks, which would make a run that fails in seconds wait for 15 minutes first
 - 2026-12-25 · ~S-evidence-015 ~S-evidence-039 ~S-evidence-041 ~S-evidence-042 · decision: none -- review r1 (sonnet M1, L2, L4; opus security lens L1-L4): the suites that run ant evidence waited on the real host slot when run alone (each now has a slot directory of its own); a slot directory others can write in, or one named with a trailing "/" past the link test, is refused; the owner file's pid and start are numbers or nothing; a no-owner lock is judged by its age again under the takeover lock; ANT_HEAVY_DIR reaches the layers and a non-default one is named in the report, since it is a load lock against accidents, not a gate (a private directory skips the queue); the test seam touches only the slot directory
 - 2026-12-25 · ~S-evidence-039 ~S-evidence-042 · decision: none -- review r2 (opus security lens L1-L3, sonnet L1): with the default directory a run started from a layer (no XDG_RUNTIME_DIR there) took a second slot under /tmp, so it now looks in the directory ANT_HEAVY_HELD names; the report names the slot directory always, since XDG_RUNTIME_DIR chooses it as well as ANT_HEAVY_DIR; the link check is on the directory itself (a link in a parent is not checked; resolving the path was the loser, because /tmp is a link on macOS); the directory is made with mode 700 at once
+- 2026-12-26 · ~S-evidence-040 ~S-evidence-042 +S-evidence-044 +S-evidence-045 · decision: none -- operator (2026-12-26): the run of the rank-1 plan had waited 70 minutes for the heavy slot while later arrivals took it first, since the first to retry after a release won; the operator reverses the 12-25 loser "a queue with an order, which no one asked for" and asks for plan rank first, then arrival. Waiters write tickets beside the lock and only the best live one tries it. The losers: a queue file edited under its own lock (a second lock, and a holder killed mid-edit loses the queue), and faster polling for better ranks (no order, only odds)
