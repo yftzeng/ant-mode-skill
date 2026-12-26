@@ -171,6 +171,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.17.1
+
+- With `commit_msg_ascii=on`, `scripts/commit.sh` reads each `--trailer <value>` (or `--trailer=<value>`) as message text and commits when it is ASCII, instead of refusing every `--trailer`; a non-ASCII value still commits nothing. Pinned repositories re-vendor the kit (commit.sh).
+
 ## Changes in 0.17.0
 
 - `commit_msg_ascii=on` in `.ant/config` makes `scripts/commit.sh` refuse a commit message with any non-ASCII byte (default off). Pinned repositories re-vendor the kit (commit.sh).

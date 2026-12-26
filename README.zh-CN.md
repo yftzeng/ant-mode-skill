@@ -135,6 +135,10 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.17.1 的变更
+
+- `commit_msg_ascii=on` 时,`scripts/commit.sh` 把每个 `--trailer <value>`(或 `--trailer=<value>`)当作 commit message 文字检查,全是 ASCII 就提交,不再拒绝所有 `--trailer`;含非 ASCII 的值仍不提交。固定版本的仓库要重新 vendor kit(commit.sh)。
+
 ## 0.17.0 的变更
 
 - `.ant/config` 设 `commit_msg_ascii=on` 时,`scripts/commit.sh` 拒绝含任何非 ASCII 字节的 commit message(默认 off)。固定版本的仓库要重新 vendor kit(commit.sh)。

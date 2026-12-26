@@ -135,6 +135,10 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.17.1 的變更
+
+- `commit_msg_ascii=on` 時,`scripts/commit.sh` 把每個 `--trailer <value>`(或 `--trailer=<value>`)當作 commit message 文字檢查,全是 ASCII 就提交,不再拒絕所有 `--trailer`;含非 ASCII 的值仍不提交。固定版本的 repo 要重新 vendor kit(commit.sh)。
+
 ## 0.17.0 的變更
 
 - `.ant/config` 設 `commit_msg_ascii=on` 時,`scripts/commit.sh` 拒絕含任何非 ASCII 位元組的 commit message(預設 off)。固定版本的 repo 要重新 vendor kit(commit.sh)。
