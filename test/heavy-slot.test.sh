@@ -229,6 +229,11 @@ rm -f json.py
 rm -f .ant/work/slot/plan
 check "queue: a --rank that is neither a rank nor a plan name says so and runs last" \
   '"$ANT" evidence slot --tier 1 --rank "0" > "$T/q6" 2>&1 && grep -q "rank .0. is neither a whole number 1-9999 nor a plan name" "$T/q6" && grep -qxF -- "- heavy slot: taken at once; rank last (--rank) -- slot $ANT_HEAVY_DIR" "$EV" || { cat "$T/q6"; grep "heavy slot" "$EV"; false; }'
+# Review r2 (opus lens L1): a plan file the repository commits is its content, not a declaration.
+printf '1\n' > .ant/work/slot/plan; git add -f .ant/work/slot/plan; git commit -q --no-verify -m "planted plan"
+check "queue: a plan file git tracks sets no rank, and says so" \
+  '"$ANT" evidence slot --tier 1 > "$T/q6b" 2>&1 && grep -qF ".ant/work/slot/plan is tracked by git (repository content, not a declaration) -- the default rank, last" "$T/q6b" && grep -qxF -- "- heavy slot: taken at once; rank last (.ant/work/slot/plan) -- slot $ANT_HEAVY_DIR" "$EV" || { cat "$T/q6b"; grep "heavy slot" "$EV"; false; }'
+git rm -q --cached .ant/work/slot/plan; git commit -q --no-verify -m "unplant"; rm -f .ant/work/slot/plan
 # A live waiter's ticket that is better than this run's: a free slot is busy.
 ticket() {  # <pid> <start> <rank> -- a ticket as ant writes it
   mkdir -p "$Q"; printf 'rank=%s\narrival=%s\npid=%s\nstart=%s\nrepo=/elsewhere/repo\nchange=queued-change\n' "$3" "$(date +%s)" "$1" "$2" > "$Q/t.$1"
@@ -255,6 +260,9 @@ fi
 ticket "$wp" "$(starttime "$wp")" 1x
 check "queue: a ticket whose rank is not a number holds no one up" \
   '"$ANT" evidence slot --tier 1 --no-wait > "$T/q12" 2>&1 || { cat "$T/q12"; false; }'
+rm -f "$Q/t.$wp"; ticket "$wp" "$(starttime "$wp")" 0
+check "queue: a ticket whose rank is out of range (0) holds no one up" \
+  '"$ANT" evidence slot --tier 1 --no-wait > "$T/q12b" 2>&1 || { cat "$T/q12b"; false; }'
 rm -f "$Q/t.$wp"; ticket "$wp" "$(starttime "$wp")" 1; mv "$Q/t.$wp" "$Q/t.99999999"
 check "queue: a ticket not named after its pid holds no one up" \
   '"$ANT" evidence slot --tier 1 --no-wait > "$T/q13" 2>&1 || { cat "$T/q13"; false; }'
