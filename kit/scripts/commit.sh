@@ -175,6 +175,11 @@ lens_because="" lb_set=0
 args=()
 paths=()
 tmp=""
+fcopies=()
+# Set before anything is read into a temp file: a refusal before the commit
+# leaves no copy of the message behind (S-commit-016).
+idx="" MARK="" msgf="" amf=""
+trap '[[ -n "$tmp" ]] && rm -f "$tmp"; (( ${#fcopies[@]} )) && rm -f "${fcopies[@]}"; [[ -n "$msgf" ]] && rm -f "$msgf"; [[ -n "$amf" ]] && rm -f "$amf"; [[ -n "$idx" ]] && rm -f "$idx"; [[ -n "$MARK" ]] && rm -f "$MARK"' EXIT
 while (( $# )); do
   case "$1" in
     --) shift; paths=("$@"); break ;;
@@ -187,7 +192,10 @@ while (( $# )); do
       if [[ "${2:-}" == "-" ]]; then
         tmp="$(mktemp)"; cat > "$tmp"; args+=(-F "$tmp")
       else
-        args+=(-F "${2:?-F needs a file}")
+        # S-commit-016: a copy, so the message checked is the one committed
+        # (git reads -F again after a gate that takes minutes).
+        [[ -r "${2:?-F needs a file}" && ! -d "$2" ]] || { echo "commit.sh: -F $2: not a readable file" >&2; exit 1; }
+        fcopy="$(mktemp)"; fcopies+=("$fcopy"); cat -- "$2" > "$fcopy"; args+=(-F "$fcopy")
       fi
       shift 2 ;;
     *) args+=("$1"); shift ;;
@@ -198,14 +206,14 @@ GATE="${gate_arg:-${conf_gate:-scripts/precommit.sh}}"
 # an uncommitted gate=true would decide every later commit, unseen in the
 # command (S-commit-011). Once HEAD has an .ant/config they must match it:
 # gate= and gate_covered_by= unless --gate names the gate; gate_env=,
-# secret_scan= and secret_scan_found_rc= unless .ant/config is one of the
-# named paths, so the commit carries the change that decides it.
+# secret_scan=, secret_scan_found_rc= and commit_msg_ascii= unless .ant/config
+# is one of the named paths, so the commit carries the change that decides it.
 if git cat-file -e HEAD:.ant/config 2>/dev/null; then
   hconf="$(git show HEAD:.ant/config)"
   wconf="$(cat "$ROOT/.ant/config" 2>/dev/null || true)"
   conf_named=0
   grep -qxF .ant/config <<<"$(git ls-files --full-name -- "${paths[@]}" 2>/dev/null)" && conf_named=1
-  for k in gate gate_covered_by gate_env secret_scan secret_scan_found_rc; do
+  for k in gate gate_covered_by gate_env secret_scan secret_scan_found_rc commit_msg_ascii; do
     wv="$(sed -n "s/^$k=//p" <<<"$wconf" | head -1)"
     hv="$(sed -n "s/^$k=//p" <<<"$hconf" | head -1)"
     [[ "$wv" == "$hv" ]] && continue
@@ -217,6 +225,53 @@ if git cat-file -e HEAD:.ant/config 2>/dev/null; then
     exit 1
   done
 fi
+
+# S-commit-016: commit_msg_ascii=on refuses a message with any byte but TAB,
+# LF and printable ASCII, before the gate. Only -m and -F are read (each -F
+# file was copied above); a message given any other way, or an option that is
+# not known to carry no text, is refused. The trailers added below are this
+# script's own and are not checked.
+ascii_msg="$( [[ -f "$ROOT/.ant/config" ]] && sed -n 's/^commit_msg_ascii=//p' "$ROOT/.ant/config" | head -1 | sed 's/[[:space:]]*$//' || true)"
+case "$ascii_msg" in
+  ""|off) ;;
+  on)
+    am=0 i=0
+    while (( i < ${#args[@]} )); do
+      a="${args[$i]}"
+      case "$a" in
+        -m|-F) am=1; i=$((i + 2)); continue ;;
+        # Only options that carry no message text pass; git takes any
+        # unambiguous abbreviation (--mess=), so a list of what to refuse
+        # would always be short of one. --trailer and -s/--signoff add text.
+        --amend|--no-edit|--no-verify|--verify|--quiet|--verbose|--allow-empty|--allow-empty-message|--no-gpg-sign|--gpg-sign|--gpg-sign=*|--cleanup=*|--author=*|--date=*|--reset-author|--status|--no-status|--no-post-rewrite|--only|--include|--all|--no-signoff) ;;
+        -[mFcCtes]*|-[!-]*[mFcCtes]*|--*)
+          echo "commit.sh: commit_msg_ascii=on: '$a' gives the message in a way it cannot read first -- give it as -m <text> or -F <file>" | remind_clean >&2; echo >&2
+          exit 1 ;;
+      esac
+      i=$((i + 1))
+    done
+    (( am )) || { echo "commit.sh: commit_msg_ascii=on: no message given -- give it as -m <text> or -F <file>" >&2; exit 1; }
+    amf="$(mktemp)"
+    i=0
+    while (( i < ${#args[@]} )); do
+      case "${args[$i]}" in
+        -m) printf '%s\n\n' "${args[$((i + 1))]:-}" >> "$amf"; i=$((i + 2)) ;;
+        -F) cat -- "${args[$((i + 1))]}" >> "$amf"; printf '\n' >> "$amf"; i=$((i + 2)) ;;
+        *) i=$((i + 1)) ;;
+      esac
+    done
+    # The caller's own words that leave as trailers are message text too.
+    (( fb_set )) && printf 'Floor-override: %s\n' "$floor_because" >> "$amf"
+    (( lb_set )) && printf 'Lens-override: %s\n' "$lens_because" >> "$amf"
+    bad="$(LC_ALL=C grep -an $'[^\t -~]' "$amf" | sed -n 1,5p | LC_ALL=C cat -v || true)"
+    rm -f "$amf"; amf=""
+    if [[ -n "$bad" ]]; then
+      echo "commit.sh: commit_msg_ascii=on: the message has non-ASCII bytes (an em-dash, arrow or curly quote is the usual cause); nothing is committed:" >&2
+      sed 's/^\([0-9]*\):/  line \1: /' <<<"$bad" >&2
+      exit 1
+    fi ;;
+  *) echo "commit.sh: commit_msg_ascii= takes on or off, not '$ascii_msg'" | remind_clean >&2; echo >&2; exit 1 ;;
+esac
 
 subject(){
   local i
@@ -243,9 +298,6 @@ for p in "${paths[@]}"; do [[ -e "$p" ]] && present+=("$p"); done
 # git commit --only builds the same index for the hook, so the pass below is
 # bound to it and to nothing that is merely staged.
 idx="$(mktemp)"
-MARK=""
-msgf=""
-trap '[[ -n "$tmp" ]] && rm -f "$tmp"; [[ -n "$msgf" ]] && rm -f "$msgf"; rm -f "$idx"; [[ -n "$MARK" ]] && rm -f "$MARK"' EXIT
 tree_now(){
   if git rev-parse -q --verify HEAD >/dev/null; then
     GIT_INDEX_FILE="$idx" git read-tree HEAD

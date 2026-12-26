@@ -37,7 +37,11 @@ ROUTING_MAX=2048
 # new plan's rank asked) measured 290 bytes with 50 left; a rule an agent
 # breaks mid-session has to be in the table it rereads. Their detail is in
 # references/backlog.md (Plans) and the antchup skill.
-SKILL_MAX=13696
+# 13.375 KB until 2026-12-26: the stop-for-options rule gained its
+# reversibility qualifier (83 bytes, 10 left), so a reversible choice with a
+# usual default is taken, not asked; the rule is read mid-session, so it stays
+# in the table.
+SKILL_MAX=13824
 
 # ---------------------------------------------------------------- manifests
 check "plugin.json names the plugin" 'grep -q "\"name\": *\"ant-mode\"" "$P/.claude-plugin/plugin.json"'
@@ -151,6 +155,8 @@ check "SKILL.md: frontmatter names the skill" '[ "$(sed -n 2p "$S")" = "name: an
 check "SKILL.md: the description limits its use to a repository with .ant/config, and names the words that ask for it" \
   'sed -n 3p "$S" | grep -q "\.ant/config" && sed -n 3p "$S" | grep -qF "/ant-mode"'
 check "SKILL.md: has a description" 'sed -n "1,/^---$/p" "$S" | grep -q "^description:"'
+check "SKILL.md: stopping for options is only for designs that differ in something hard to undo" \
+  'grep -qF "2+ defensible designs that differ in something hard to undo means stop and offer options (else take the usual default, say so, go on)" <<<"$(sed -n "/<!-- rules:start -->/,/<!-- rules:end -->/p" "$S")"'
 check "SKILL.md: stays within ${SKILL_MAX} bytes" '[ "$(wc -c < "$S")" -le "$SKILL_MAX" ]'
 # Every rule names what enforces it: a script that exists, or "judgment".
 # Rows are `| <rule> | <enforcer> |` between the two markers.
