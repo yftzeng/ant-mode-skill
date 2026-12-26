@@ -22,7 +22,7 @@ struck through (`- ~~`P1`...`), and no closed marker (backlog_closed_re=)
 follows the priority. Headings (`#` to `######`) group entries.
 
 Library (used by `ant backlog` and by a repo's own lint): open_items, counts,
-declared, check, plans, plan_progress, tasks, task_lines, section_pairs, time_blocked, deployed_shas,
+declared, check, plans, plan_progress, history_done, tasks, task_lines, section_pairs, time_blocked, deployed_shas,
 stale_deploy_markers, unjudgeable_deploy_claims, load_config, active. They
 take text, not files, and what needs git or a clock (is_ancestor, today) is
 passed in, so their tests need neither. Each takes cfg=; without it the
@@ -30,7 +30,7 @@ active config is read once from the repo's .ant/config.
 
 Command (`ant backlog` runs it; a repo's gate may run its vendored copy
 without the plugin). The last line is the verdict, the exit status matches:
-    python3 scripts/_backlog_ranking.py [--root DIR] facts [--pri P0,P1] [--today YYYY-MM-DD] [--plans|--tasks]
+    python3 scripts/_backlog_ranking.py [--root DIR] facts [--pri P0,P1] [--today YYYY-MM-DD] [--since D] [--plans|--tasks]
     python3 scripts/_backlog_ranking.py [--root DIR] check [--deployed SHA]
     python3 scripts/_backlog_ranking.py [--root DIR] config
 --no-config (before the subcommand) reads the defaults only, never
@@ -46,7 +46,7 @@ import os
 import re
 import subprocess
 import sys
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -463,9 +463,10 @@ def _progress(text: str, c: Config, known: set[str], bad: list[str]) -> dict[str
     return per
 
 
-def plan_progress(text: str, cfg: Config | None = None) -> list[dict]:
+def plan_progress(text: str, cfg: Config | None = None, extra: dict[str, int] | None = None) -> list[dict]:
     """One record per plan, rank order, default last unless declared: name,
-    rank (None for an undeclared default), state, open, done, next, file."""
+    rank (None for an undeclared default), state, open, done, next, file.
+    extra: per plan, entries done outside the file (history_done), added to done."""
     c = cfg or active()
     decl, _, _ = plans(text, c)
     prog = _progress(text, c, {d["name"] for d in decl} | {DEFAULT_PLAN}, [])
@@ -477,8 +478,132 @@ def plan_progress(text: str, cfg: Config | None = None) -> list[dict]:
         v = prog[name]
         n = sum(v["cnt"].values())
         out.append({"name": name, "rank": rank, "state": "open" if n else "clear", "open": n,
-                    "done": v["done"], "next": v["next"], "file": f})
+                    "done": v["done"] + (extra or {}).get(name, 0), "next": v["next"], "file": f})
     return out
+
+
+# ── done from git history (S-backlog-022) ────────────────────────────────────
+
+#: git log runs at most this long and returns at most this much; past either
+#: the count falls back to the in-place one (a clone's history is in scope).
+_HIST_SECONDS = 10
+_HIST_MAX = 64 << 20
+_BOLD = re.compile(r"\*\*(.+?)\*\*")
+
+
+def _title(c: Config, rest: str) -> str:
+    """An entry's identity across a rewrite: its first bold title, else its
+    text without plan tags, whitespace folded."""
+    m = _BOLD.search(rest)
+    return m.group(1).strip() if m else re.sub(r"\s+", " ", c.plan.sub("", rest)).strip()
+
+
+def window(since: str | None, now: datetime | None = None) -> datetime:
+    """The window's start, aware, in the process's local timezone (TZ, else
+    the system's): today 00:00, a YYYY-MM-DD[THH:MM] as local time, or <n>h
+    before now. ValueError for anything else."""
+    now = now or datetime.now().astimezone()
+    if not since:
+        return now.replace(hour=0, minute=0, second=0, microsecond=0)
+    m = re.fullmatch(r"([1-9]\d{0,5})h", since)
+    if m:
+        return now - timedelta(hours=int(m.group(1)))
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?", since):
+        raise ValueError(since)
+    return datetime.fromisoformat(since).astimezone()
+
+
+def _git_bounded(args: list[str], cwd: Path) -> tuple[int | None, bytes]:
+    """(rc, stdout); rc None when it ran past _HIST_SECONDS or _HIST_MAX."""
+    import selectors
+    import time
+    p = subprocess.Popen(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    out, end = bytearray(), time.monotonic() + _HIST_SECONDS
+    with selectors.DefaultSelector() as sel:
+        sel.register(p.stdout, selectors.EVENT_READ)
+        while True:
+            left = end - time.monotonic()
+            if left <= 0 or len(out) > _HIST_MAX:
+                p.kill()
+                p.wait()
+                return None, b""
+            if not sel.select(left):
+                continue
+            chunk = os.read(p.stdout.fileno(), 1 << 16)
+            if not chunk:
+                break
+            out += chunk
+    p.stdout.close()
+    try:
+        return p.wait(max(0.1, end - time.monotonic())), bytes(out)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+        return None, b""
+
+
+def history_done(text: str, start: datetime, cfg: Config | None = None) -> tuple[dict[str, int] | None, str]:
+    """Per plan, the entries deleted from the backlog file by a commit since
+    start whose title no entry line in text has: (counts, "") or (None, why).
+    A rewrite, a move between plans or a mark in place keeps the title in the
+    file and is not counted here; a title counts once, for the plans its most
+    recent deleted line tagged (default when untagged; an undeclared plan is
+    ignored). One git log, newest first, bounded in time and size."""
+    c = cfg or active()
+    if c.root is None:
+        return None, "no repository root"
+    root = Path(c.root).resolve()
+    top = next((d for d in (root, *root.parents) if (d / ".git").exists()), None)
+    if top is None:
+        return None, "no git history"
+    try:
+        rel = c.backlog_file().resolve().relative_to(top).as_posix()
+    except ValueError:
+        return None, "the backlog is outside the checkout"
+    git = ["git", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off"]
+    try:
+        sh = subprocess.run(git + ["rev-parse", "--is-shallow-repository"], cwd=top,
+                            capture_output=True, text=True, timeout=_HIST_SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
+        return None, "git could not be asked"
+    if sh.returncode != 0:
+        return None, f"git rev-parse failed (rc {sh.returncode})"
+    if sh.stdout.strip() == "true":
+        return None, "shallow clone"
+    try:
+        rc, out = _git_bounded(git + ["--literal-pathspecs", "log", "-p", "-U0", "--no-color", "--no-textconv",
+                                      "--no-ext-diff", "--no-renames", "--no-mailmap", "--no-show-signature",
+                                      f"--since-as-filter={start.isoformat()}", "--format=%x00C", "--", rel], top)
+    except OSError:
+        return None, "git could not be run"
+    if rc is None:
+        return None, f"git log ran past {_HIST_SECONDS} s or {_HIST_MAX >> 20} MiB"
+    if rc != 0:
+        return None, f"git log failed (rc {rc})"
+    present = {_title(c, m.group(2)) for m in map(c.item.match, text.split("\n")) if m}
+    gone: dict[str, list[str]] = {}
+    hunk = False
+    for raw in out.decode("utf-8", "replace").split("\n"):
+        if raw.startswith("\0C") or raw.startswith("diff --git "):
+            hunk = False
+        elif raw.startswith("@@"):
+            hunk = True
+        elif hunk and raw.startswith("-"):
+            m = c.item.match(raw[1:])
+            if m:
+                t = _title(c, m.group(2))
+                if t not in present and t not in gone:
+                    gone[t] = _tags(c, raw[1:])
+    known = {d["name"] for d in plans(text, c)[0]} | {DEFAULT_PLAN}
+    counts_: dict[str, int] = {}
+    for names in gone.values():
+        for n in [n for n in names if n in known] or ([] if names else [DEFAULT_PLAN]):
+            counts_[n] = counts_.get(n, 0) + 1
+    return counts_, ""
+
+
+def _done_note(start: datetime, why: str) -> str:
+    return f"done in place only -- {why}" if why else f"done since {start.strftime('%Y-%m-%d %H:%M %z')}"
 
 
 def _plan_lines(c: Config, text: str) -> list[str]:
@@ -896,29 +1021,31 @@ def _missing(c: Config, name: str, verb: str) -> int:
     return 2
 
 
-def cmd_plans(c: Config, name: str, text: str) -> int:
+def cmd_plans(c: Config, name: str, text: str, extra: dict[str, int] | None = None, note: str = "") -> int:
     """S-backlog-018: one "PLAN <json>" line per plan, then the verdict. JSON
     in ASCII: an entry's text can add no line and no terminal escape."""
     import json
-    for p in plan_progress(text, c):
+    for p in plan_progress(text, c, extra):
         print("PLAN " + json.dumps(p, ensure_ascii=True, separators=(",", ":")))
     drift = check(text, c)
     cnt = counts(text, c)
     tail = f"{sum(cnt.values())} open ({_tally(c, cnt)})"
+    note = f"; {note}" if note else ""
     if drift:
-        print(f"{name}: {tail}; {len(drift)} drift(s) -- run ant backlog show to read them")
+        print(f"{name}: {tail}; {len(drift)} drift(s) -- run ant backlog show to read them{note}")
         return 1
-    print(f"{name}: {tail}")
+    print(f"{name}: {tail}{note}")
     return 0
 
 
-def tasks(text: str, cfg: Config | None = None) -> list[dict]:
+def tasks(text: str, cfg: Config | None = None, extra: dict[str, int] | None = None) -> list[dict]:
     """S-backlog-019: the session task list, one item per plan, generated so
     it cannot drift. Status by rule, no judgement: a clear plan is completed,
     the first open one in plan_progress order is in_progress, later open ones
-    pending. An undeclared default with no entry is left out."""
+    pending. An undeclared default with no entry is left out. extra: done
+    outside the file, per plan (history_done)."""
     out, first = [], True
-    for p in plan_progress(text, cfg):
+    for p in plan_progress(text, cfg, extra):
         if p["rank"] is None and not p["open"] and not p["done"]:
             continue
         head = f"{p['rank']}. {p['name']}" if p["rank"] is not None else p["name"]
@@ -933,23 +1060,30 @@ def tasks(text: str, cfg: Config | None = None) -> list[dict]:
     return out
 
 
-def task_lines(text: str, cfg: Config | None = None) -> tuple[list[str], str]:
+def task_lines(text: str, cfg: Config | None = None,
+               extra: dict[str, int] | None = None) -> tuple[list[str], str]:
     """The TASK lines and their digest: the first 16 hex of the SHA-256 of
-    the lines, each with its newline. JSON in ASCII, keys in a fixed order."""
+    the lines as they read without extra (done counted in place only), each
+    with its newline, so the window never moves it: the file does
+    (S-backlog-022). JSON in ASCII, keys in a fixed order."""
     import hashlib
     import json
-    lines = ["TASK " + json.dumps(t, ensure_ascii=True, separators=(",", ":")) for t in tasks(text, cfg)]
-    return lines, hashlib.sha256("".join(ln + "\n" for ln in lines).encode()).hexdigest()[:16]
+
+    def render(x: dict[str, int] | None) -> list[str]:
+        return ["TASK " + json.dumps(t, ensure_ascii=True, separators=(",", ":")) for t in tasks(text, cfg, x)]
+    base = render(None)
+    lines = render(extra) if extra else base
+    return lines, hashlib.sha256("".join(ln + "\n" for ln in base).encode()).hexdigest()[:16]
 
 
-def cmd_tasks(c: Config, name: str, text: str) -> int:
-    lines, dg = task_lines(text, c)
+def cmd_tasks(c: Config, name: str, text: str, extra: dict[str, int] | None = None, note: str = "") -> int:
+    lines, dg = task_lines(text, c, extra)
     for ln in lines:
         print(ln)
     print(f"DIGEST {dg}")
     n_open = sum(1 for ln in lines if '"status":"completed"' not in ln)
     drift = check(text, c)
-    tail = f"{len(lines)} task(s), {n_open} open, digest {dg}"
+    tail = f"{len(lines)} task(s), {n_open} open, digest {dg}" + (f"; {note}" if note else "")
     if drift:
         print(f"{name} tasks: {tail}; {len(drift)} drift(s) -- run ant backlog show to read them")
         return 1
@@ -958,14 +1092,17 @@ def cmd_tasks(c: Config, name: str, text: str) -> int:
 
 
 def cmd_facts(c: Config, name: str, pri: list[str], today: date, as_plans: bool = False,
-              as_tasks: bool = False) -> int:
+              as_tasks: bool = False, start: datetime | None = None) -> int:
     text, where = _read(c)
     if text is None:
         return _missing(c, name, "show")
+    start = start or window(None)
+    extra, why = history_done(text, start, c)
+    note = _done_note(start, why)
     if as_plans:
-        return cmd_plans(c, name, text)
+        return cmd_plans(c, name, text, extra, note)
     if as_tasks:
-        return cmd_tasks(c, name, text)
+        return cmd_tasks(c, name, text, extra, note)
     lines = text.split("\n")
     cnt = counts(text, c)
     total = sum(cnt.values())
@@ -978,6 +1115,12 @@ def cmd_facts(c: Config, name: str, pri: list[str], today: date, as_plans: bool 
         print("  - no summary line and no ranking table found: nothing to cross-check the counts against")
     for ln_ in _plan_lines(c, text):
         print(ln_)
+    if why:
+        print(f"  DONE: closed in place only -- {why}")
+    else:
+        got = [(p["name"], p["done"]) for p in plan_progress(text, c, extra) if p["done"]]
+        print(f"  DONE since {start.strftime('%Y-%m-%d %H:%M %z')}: "
+              + (", ".join(f"{n} {k}" for n, k in got) or "none"))
     blocked = time_blocked(text, today, c)
     print(f"  TIME-GATED: {len(blocked)} -- leave them off the table until their date, and name them under it")
     for ln, until, src in blocked:
@@ -1190,12 +1333,19 @@ def _main(argv: list[str] | None) -> int:
         pri: list[str] = []
         today = date.today()
         as_plans = as_tasks = False
+        start: datetime | None = None
         while args:
             a = args.pop(0)
             if a == "--plans":
                 as_plans = True
             elif a == "--tasks":
                 as_tasks = True
+            elif a == "--since" and args:
+                try:
+                    start = window(args.pop(0))
+                except ValueError:
+                    print(f"{name}: --since needs YYYY-MM-DD, YYYY-MM-DDTHH:MM or <n>h")
+                    return 2
             elif a == "--pri" and args:
                 pri = [p for p in args.pop(0).split(",") if p]
             elif a == "--today" and args:
@@ -1207,7 +1357,7 @@ def _main(argv: list[str] | None) -> int:
             else:
                 print(f"{name}: unknown argument '{a}'")
                 return 2
-        return cmd_facts(c, name, pri, today, as_plans, as_tasks)
+        return cmd_facts(c, name, pri, today, as_plans, as_tasks, start)
     if cmd == "check":
         deployed = ""
         while args:

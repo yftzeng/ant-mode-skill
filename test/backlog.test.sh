@@ -1168,9 +1168,14 @@ check "done: a shallow clone counts in place only and says why, exit 0" \
 check "done: show on a shallow clone prints the in-place line" \
   '[ $rc -eq 0 ] && grep -qF "  DONE: closed in place only -- shallow clone" "$T/dc10" || { cat "$T/dc10"; false; }'
 mkdir -p "$T/dcn/docs" && cp "$DC/docs/backlog.md" "$T/dcn/docs/"
-(cd "$T/dcn" && GIT_CEILING_DIRECTORIES="$T" "$ANT" backlog tasks) > "$T/dc11" 2>&1; rc=$?
+# No git at all: only the kit's counter runs there (ant needs a repository).
+(cd "$T/dcn" && GIT_CEILING_DIRECTORIES="$T" python3 "$KIT/_backlog_ranking.py" --root "$T/dcn" facts --tasks) > "$T/dc11" 2>&1; rc=$?
 check "done: no git history at all counts in place only, never a traceback" \
-  '! grep -q Traceback "$T/dc11" && grep -qF "\"subject\":\"1. a: 0 open / 1 done\"" "$T/dc11" && last "$T/dc11" | grep -qF "; done in place only -- " || { cat "$T/dc11"; false; }'
+  '[ $rc -eq 0 ] && ! grep -q Traceback "$T/dc11" && grep -qF "\"subject\":\"1. a: 0 open / 1 done\"" "$T/dc11" && last "$T/dc11" | grep -qF "; done in place only -- no git history" || { cat "$T/dc11"; false; }'
+# A repository with no commit yet: git log fails, the count degrades.
+(cd "$T/dcn" && git init -q . && trust "$T/dcn" && "$ANT" backlog tasks) > "$T/dc12" 2>&1; rc=$?
+check "done: a repository with no commit counts in place only and says git failed" \
+  '[ $rc -eq 0 ] && grep -qF "\"subject\":\"1. a: 0 open / 1 done\"" "$T/dc12" && last "$T/dc12" | grep -qF "; done in place only -- git log failed" || { cat "$T/dc12"; false; }'
 cd "$R" || exit 2
 
 echo "$pass passed, $fail failed"

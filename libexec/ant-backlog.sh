@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# ant backlog [show] [--pri P0,P1] [--today YYYY-MM-DD]   the counts, drift, time-gated entries, candidates, plans
+# ant backlog [show] [--pri P0,P1] [--today YYYY-MM-DD] [--since D]   counts, drift, time-gated, candidates, plans
 # ant backlog show --plans                               one "PLAN <json>" line per plan, then the verdict
-# ant backlog tasks [--applied <digest>]                 the session task list, generated; record the digest applied
+# ant backlog tasks [--since D | --applied <digest>]      the session task list, generated; record the digest applied
 # ant backlog table [--lang L] [<rows.json>|-]           the ranked table, drawn (4-6 rows, plain cells)
 # ant backlog timeline [--lang L] <rows.json> <plan.json>   the Optimal plan as a timeline
 # ant backlog check [--deployed <sha>]                    drift, dangling commit citations, stale "not deployed"
@@ -32,7 +32,10 @@
 #          plan tag naming no declared plan is drift. --plans prints only
 #          one line per plan, "PLAN " + ASCII JSON {name, rank (null: the
 #          undeclared default), state open|clear, open, done (closed entries
-#          still in the file), next {line, pri, text} or null, file}, rank
+#          still in the file, plus S-backlog-022's entries deleted in git
+#          history in the window: --since YYYY-MM-DD[THH:MM]|<n>h, default
+#          today 00:00 local time; a shallow clone or no git counts in place
+#          only and the verdict says why), next {line, pri, text} or null, file}, rank
 #          order, default last; then the verdict (an untrusted repository's
 #          notice line comes first: read the PLAN lines by their prefix).
 # tasks    S-backlog-019: the session task list (the CLI checklist) as one
@@ -41,7 +44,8 @@
 #          subject "<rank>. <name>: <open> open / <done> done"; status by rule:
 #          completed when clear, in_progress for the first open plan, pending
 #          for later open ones; description the next entry's text or "nothing
-#          open". Then "DIGEST <16 hex>" (SHA-256 of the TASK lines) and the
+#          open". Then "DIGEST <16 hex>" (SHA-256 of the TASK lines,
+#          done counted in place only: the window never moves it) and the
 #          verdict. A session applies the lines verbatim -- creates, updates
 #          and deletes until its list equals them -- then runs
 #          --applied <digest>: the current digest only, written to
@@ -130,7 +134,7 @@ cmd="${1:-show}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   show) untrusted_line; rank "" facts "$@" ;;
   tasks)
-    if [ $# -eq 0 ]; then untrusted_line; rank "" facts --tasks; exit $?; fi
+    if [ $# -eq 0 ] || { [ "$1" = "--since" ] && [ $# -eq 2 ]; }; then untrusted_line; rank "" facts --tasks "$@"; exit $?; fi
     [ "$1" = "--applied" ] && [ $# -eq 2 ] || usage
     want="$2"
     [[ "$want" =~ ^[0-9a-f]{16}$ ]] || { echo "ant backlog tasks: --applied takes the 16 hex of a DIGEST line, not '$(printf '%s' "${want:0:20}" | LC_ALL=C tr -cd '[:alnum:]')'" >&2; exit 2; }
