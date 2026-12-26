@@ -247,6 +247,31 @@ Feature: evidence per old-coder's report
     Given a ticket whose pid is gone, whose live pid has another process start time (a reused pid), that is not refreshed for over a minute, or that does not parse (a pid or rank that is not a number, a link, not named after its pid)
     Then  it is skipped when the best ticket is chosen, and a well-named dead or unrefreshed one is removed; a live waiter whose own ticket was removed writes it again with its first arrival time
     And   the liveness check is the lock's (S-evidence-041), and the minute without a refresh bounds a waiter that looks alive (kill -0 alone where there is no /proc, a stopped process) to a minute's hold-up
+  @S-evidence-046
+  Scenario: a batch member's run checks everything but the layers
+    Given a change stacked under others, every file of it committed
+    When  ant evidence <member> --tier N --batch-member
+    Then  its records, scenario map, approval, tier floor and outcome walk are checked as in any run; no layer runs and the heavy slot is not taken; each layer that would run reads "batch: runs in the batch top's run" in its row
+    And   the report names the member's source tree, which must be its HEAD's tree (uncommitted work fails: "a batch member's tree is a commit's tree"), and "- batch member digest <sha>": a hash of its change records (base, approval, outcome, walk, review.md, failure-model.md, notes.md)
+    And   it ends "verdict: BATCH-READY (<n> layer(s) wait for the batch top)", which is not PASS: scripts/commit.sh refuses it as it refuses any report without a PASS
+  @S-evidence-047
+  Scenario: the batch top runs the layers once for the members under it
+    Given the top change of a stack, every file of it committed
+    When  ant evidence <top> --tier N --batch <member dir>[,<member dir>...] names 1 to 3 member change directories (.ant/work/<name>, in any worktree of this repository), bottom of the stack first
+    Then  before any layer runs, each member is checked: its directory is not a link and belongs to a worktree of this repository, its name is not the top's nor another member's, its EVIDENCE.md is BATCH-READY at a tier no higher than N with this run's gauntlet hash, its records still hash to its digest, and its source tree is the tree of a commit in HEAD's history, the members in the given order and each below HEAD; the first failure names the member, fails the run and runs nothing
+    And   evidence=commit and a batch together are refused (the committed copy of a member's report would be another worktree's file)
+    And   the layers run once, on the top's tree, which must be HEAD's tree; the top's report names each member and its tree in "- batch member: <name> tree <sha>" lines and "- batch: top of <n> (<names, bottom first>)"
+  @S-evidence-048
+  Scenario: a passing batch gives each member a PASS bound to its own tree and the top's
+    When  the batch top's run passes
+    Then  each member's records and EVIDENCE.md are checked again, unchanged since the start of the run (else the run fails, naming the member, and no member is rewritten)
+    And   each member's EVIDENCE.md keeps its own source tree, scenarios, records and non-layer rows; its layer rows and its Layers not run section become the top's; it gains "- batch: member <k> of <n> (<names, bottom first>) -- layers ran on tree <top tree> in the run of <top> at <time>" and ends "verdict: PASS (batch <top>: <ran> run, <skipped> not run)"; each is written whole, by a rename
+    And   the tree a member names is its own, not the top's: what the layers ran on is the top's tree, and a member landed without the members above it is a tree no layer ran on -- the land of a batch carries the whole stack (scripts/commit.sh says so in its trailer, S-commit-017)
+  @S-evidence-049
+  Scenario: a red batch passes no member
+    When  the batch top's run fails, for any reason
+    Then  no member's EVIDENCE.md changes: each stays BATCH-READY, which commits nothing
+    And   finding the culprit is the caller's: drop the member stacked last (the lowest plan rank goes on top) and run the top again, or run members on their own; nothing is bisected automatically, since each probe is a full run
 ```
 
 ## Revisions
@@ -306,3 +331,4 @@ Feature: evidence per old-coder's report
 - 2026-12-26 · ~S-evidence-044 · decision: none -- review r1 (opus security lens M1, L2, L3; sonnet L4): the plan lookup's python3 -c imported a json.py from the repository root (now python3 -I, stdin closed); a queue directory others can write in let another user reorder the queue (refused, as the slot directory is); an untrusted repository's backlog set its own rank (plan names are looked up only in a trusted one); a plan not found or not looked up went last in silence (one line now). The loser for trust: reading the rank from the untrusted backlog with a warning, which still lets repository content jump the queue
 - 2026-12-26 · ~S-evidence-044 · decision: none -- review r2 (opus security lens L1): a numeric .ant/work/<name>/plan committed in a cloned repository still set its rank, which the r1 line said no repository content could; a plan file git tracks is now not read. The loser: honouring the plan file only in a trusted repository, which would ignore the local declaration in the repositories that are not trusted (ant-mode-skill itself), where --rank would then be the only way
 - 2026-12-26 · ~S-evidence-044 · decision: none -- review r3 (opus security lens L1, N2): the one-path git check was bypassed by a tracked .ant/work link, a submodule or another letter case on macOS, since a git error read as untracked; the plan file is now read only when no part of its path is a link and git tracks nothing under .ant/work (case-insensitive), failing closed, and a linked plan file says so. No repository the operator runs tracks anything under .ant/work
+- 2026-12-26 · +S-evidence-046 +S-evidence-047 +S-evidence-048 +S-evidence-049 · decision: none -- operator (2026-12-26, plan antmode rank 1): batches of up to 4 changes land after one evidence run, only once ant supports batch evidence. Members run every check but the layers (BATCH-READY, a digest of their records, their own commit tree); the top runs the layers once on the stacked tree and, on a pass, rewrites each member's report to PASS naming both trees. The losers: one squashed commit for the whole batch (one tree, no unevidenced intermediate commit, but a member can no longer be reverted or traced alone, and every per-change trailer would need a member label), and running the per-member checks from the top on git objects alone (ant evidence reads the working tree throughout; a rewrite of every check for ranges). Intermediate member commits carry a tree no layer ran on; the land must carry the whole stack (docubank wt.sh, next step)

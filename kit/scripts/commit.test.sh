@@ -465,6 +465,15 @@ printf 'gate=false\ngate_covered_by=suite\n' > .ant/config; git add -A . && git 
 start eight; echo s8 > s8; approve eight auto; evidence eight PASS "none"
 check "--change: a gate the EVIDENCE ran on this tree is not run again" \
   'scripts/commit.sh --change eight -q -m "feat: s8" -- s8 >"$T/o8" 2>&1 && git cat-file -e HEAD:s8 && grep -q "gate covered by EVIDENCE layer suite on this tree" "$T/o8" || { cat "$T/o8"; false; }'
+# @S-commit-017
+start eightb; echo s8b > s8b; approve eightb auto; evidence eightb PASS "none"
+TOPT="$(git hash-object -t tree /dev/null)"
+sed -i.bak "/^- source tree /a\\
+- batch: member 1 of 2 (eightb, top8) -- layers ran on tree $TOPT in the run of top8 at 2026-12-26T00:00:00Z$(printf '\033')[31m" .ant/work/eightb/EVIDENCE.md; rm -f .ant/work/eightb/EVIDENCE.md.bak
+check "--change: a batch member's commit carries Evidence-batch, control characters dropped" \
+  'scripts/commit.sh --change eightb -q -m "feat: s8b" -- s8b >"$T/o8b" 2>&1 && git log -1 --format="%(trailers:only)" | grep -qx "Evidence-batch: member 1 of 2 (eightb, top8) -- layers ran on tree $TOPT in the run of top8 at 2026-12-26T00:00:00Z\[31m" || { cat "$T/o8b"; body; false; }'
+check "--change: a batch member's gate cover names the batch run's tree" \
+  'grep -q "gate covered by the batch run on ${TOPT:0:12} (EVIDENCE layer suite)" "$T/o8b" || { cat "$T/o8b"; false; }'
 start nine; echo s9 > s9; echo theirs9 > other9; approve nine auto; evidence nine PASS "none"
 check "--change: a committed tree other than the EVIDENCE's runs the gate" \
   '! scripts/commit.sh --change nine -q -m "feat: s9" -- s9 >/dev/null 2>"$T/o9" && grep -q "gate RED" "$T/o9" && ! git cat-file -e HEAD:s9 2>/dev/null'
