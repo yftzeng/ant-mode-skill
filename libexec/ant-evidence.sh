@@ -64,6 +64,9 @@
 # waiting in silence for a live holder (--no-wait: BUSY, exit 75) and taking
 # over a dead one; it gives it back on every way out. heavy_slot=off in HEAD's
 # .ant/config turns it off. The wait is reported, and is no layer's time.
+# Waiters queue by plan rank, then arrival (S-evidence-044/045): a ticket each
+# in <slot dir>/queue, and only the best live one tries the lock. The rank:
+# --rank <n|plan>, else .ant/work/<name>/plan, else last.
 #
 # Dependency manifests are diffed against the same base. When one changed, the
 # layer named by `deps_layer=` in .ant/config (default deps) runs whatever its
@@ -76,14 +79,15 @@ set -uo pipefail
 
 name="${1:-}"
 [[ "$name" =~ $NAME_ERE ]] || { echo "ant evidence: '$name' is not a plain name" >&2; exit 2; }
-tier="" because="" because_set=0 no_wait=0
+tier="" because="" because_set=0 no_wait=0 rank_arg="" rank_set=0
 shift
 while [ $# -gt 0 ]; do
   case "$1" in
     --tier) tier="${2:-}"; shift 2 || shift ;;
     --because) because="${2-}"; because_set=1; shift 2 || shift ;;
     --no-wait) no_wait=1; shift ;;
-    *) echo "ant evidence: unknown argument '$1' -- ant evidence <name> --tier N [--because \"<why>\"] [--no-wait]" >&2; exit 2 ;;
+    --rank) rank_arg="${2-}"; rank_set=1; shift 2 || shift ;;
+    *) echo "ant evidence: unknown argument '$1' -- ant evidence <name> --tier N [--because \"<why>\"] [--no-wait] [--rank <n|plan>]" >&2; exit 2 ;;
   esac
 done
 case "$tier" in 1|2|3|4) ;; *) echo "ant evidence: --tier 1|2|3|4 is required" >&2; exit 2 ;; esac
@@ -403,6 +407,7 @@ trap 'on_signal 143' TERM
 slot_state=pending slot_mine=0 slot_guard=0 slot_wait=0 slot_for="" slot_over=""
 slot_dir="" slot_lock="" slot_self_start="" slot_desc="" slot_who="" stale_from=""
 o_pid="" o_start="" o_since="" o_repo="" o_change="" o_raw=""
+q_dir="" q_mine="" q_next="" my_arrival="" my_rank=last my_rank_src="none declared"
 heavy_committed="$(git show HEAD:.ant/config 2>/dev/null | sed -n 's/^heavy_slot=//p' | head -1 | sed 's/[[:space:]]*$//')"
 if [ "$heavy_committed" = off ]; then slot_state=off
 else
@@ -498,7 +503,97 @@ slot_try() {
   slot_over="$stale_from"
   echo "ant evidence: took over the heavy slot from $stale_from"
 }
+# S-evidence-044: the rank, first found: --rank, else the first line of
+# .ant/work/<name>/plan; a number 1-9999, or a plan name looked up in this
+# repository's ant backlog show --plans. Anything else is last.
+rank_resolve() {
+  local v="" src="" r=""
+  if [ "$rank_set" = 1 ]; then v="$rank_arg" src="--rank"
+  elif [ -L "$dir/plan" ]; then
+    my_rank_src=".ant/work/$name/plan"
+    echo "  ! .ant/work/$name/plan is a link: not read -- the default rank, last"; return 0
+  elif [ -f "$dir/plan" ]; then
+    # A plan file the repository brings is its content, not this run's
+    # declaration (review r2/r3 opus lens): read only when no part of the
+    # path is a link and git tracks nothing under .ant/work in any case.
+    # Closed on any doubt: a git error reads as tracked.
+    local tracked
+    if [ -L "$ROOT/.ant" ] || [ -L "$ROOT/.ant/work" ] || [ -L "$dir" ] ||
+       ! tracked="$(git ls-files -- ':(icase).ant/work' 2>/dev/null)" || [ -n "$tracked" ]; then
+      my_rank_src=".ant/work/$name/plan"
+      echo "  ! .ant/work/$name/plan is not read: .ant/work is a link or holds files git tracks (repository content, not a declaration) -- the default rank, last"; return 0
+    fi
+    v="$(head -c 200 "$dir/plan" 2>/dev/null | head -n 1)"; v="${v//[[:space:]]/}"; src=".ant/work/$name/plan"
+  else return 0; fi
+  my_rank_src="$src"
+  if [[ "$v" =~ ^[1-9][0-9]{0,3}$ ]]; then my_rank="$v"; return 0; fi
+  # All digits is a number out of range, never a plan name.
+  if [[ "$v" =~ $NAME_ERE ]] && [[ ! "$v" =~ ^[0-9]+$ ]] && [ "${#v}" -le 80 ]; then
+    my_rank_src="plan $v"
+    # Only a trusted repository's backlog ranks a run (review r1 opus lens L3);
+    # -I: no json.py from the repository's directory is imported (lens M1).
+    if ! repo_trusted; then echo "  ! plan '$v' is not looked up: this repository is not trusted -- the default rank, last"; return 0; fi
+    r="$("$ANT_HOME/bin/ant" backlog show --plans 2>/dev/null </dev/null | sed -n 's/^PLAN //p' | python3 -I -c '
+import json, sys
+for l in sys.stdin:
+    try: d = json.loads(l)
+    except ValueError: continue
+    if isinstance(d, dict) and d.get("name") == sys.argv[1] and type(d.get("rank")) is int:
+        print(d["rank"]); break' "$v" 2>/dev/null)"
+    if [[ "$r" =~ ^[1-9][0-9]{0,3}$ ]]; then my_rank="$r"
+    else echo "  ! plan '$v' is not in ant backlog show --plans here -- the default rank, last"; fi
+    return 0
+  fi
+  echo "  ! $src: rank '$(cell "${v:0:40}")' is neither a whole number 1-9999 nor a plan name -- the default rank, last"
+}
+rank_key() { if [ "$1" = last ]; then echo 10000; else echo "$1"; fi; }
+# A ticket, read whole and bounded: 1 when it does not parse (S-evidence-045).
+t_rank="" t_arrival="" t_pid="" t_start="" t_repo="" t_change=""
+q_read() {  # <file>
+  local k v raw base="${1##*/t.}"
+  t_rank="" t_arrival="" t_pid="" t_start="" t_repo="" t_change=""
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  raw="$(head -c 4096 "$1" 2>/dev/null)" || return 1
+  while IFS='=' read -r k v; do
+    case "$k" in
+      rank) [[ "$v" =~ ^([1-9][0-9]{0,3}|last)$ ]] && t_rank="$v" ;; arrival) [[ "$v" =~ ^[0-9]{1,12}$ ]] && t_arrival="$v" ;;
+      pid) [[ "$v" =~ ^[0-9]{1,10}$ ]] && t_pid="$v" ;; start) [[ "$v" =~ ^([0-9]{1,20}|-)$ ]] && t_start="$v" ;;
+      repo) t_repo="$(cell "${v:0:300}")" ;; change) t_change="$(cell "${v:0:80}")" ;;
+    esac
+  done <<<"$raw"
+  [ -n "$t_rank" ] && [ -n "$t_arrival" ] && [ -n "$t_start" ] && [ -n "$t_pid" ] && [ "$t_pid" = "$base" ]
+}
+q_write() {
+  local t="$q_dir/.t.$$"
+  printf 'rank=%s\narrival=%s\npid=%s\nstart=%s\nrepo=%s\nchange=%s\n' "$my_rank" "$my_arrival" "$$" "$slot_self_start" "${ROOT//$'\n'/ }" "$name" > "$t" &&
+    mv -f "$t" "$q_mine"
+}
+# Every poll: the ticket is refreshed, or written again (with its first
+# arrival) when another run removed it as stale.
+q_touch() {
+  if q_read "$q_mine" && [ "$t_start" = "$slot_self_start" ] && [ "$t_arrival" = "$my_arrival" ]; then touch "$q_mine" 2>/dev/null || q_write
+  else q_write; fi
+}
+# 0 when a live ticket is better than this run's (q_next says whose).
+# Dead and unrefreshed tickets go; ones that do not parse are skipped.
+q_best() {
+  local f mk bk="" ba="" bp="" k
+  q_next=""; mk="$(rank_key "$my_rank")"
+  for f in "$q_dir"/t.*; do
+    [ "$f" != "$q_mine" ] && [ -e "$f" ] || continue
+    q_read "$f" || continue
+    if [ -n "$(find "$f" -maxdepth 0 -mmin +1 2>/dev/null)" ] || ! slot_alive "$t_pid" "$t_start"; then rm -f "$f"; continue; fi
+    k="$(rank_key "$t_rank")"
+    # Better than this run: a lower rank, then an earlier arrival, then a lower pid.
+    { [ "$k" -lt "$mk" ] || { [ "$k" -eq "$mk" ] && { [ "$t_arrival" -lt "$my_arrival" ] || { [ "$t_arrival" -eq "$my_arrival" ] && [ "$t_pid" -lt "$$" ]; }; }; }; } || continue
+    if [ -z "$bk" ] || [ "$k" -lt "$bk" ] || { [ "$k" -eq "$bk" ] && { [ "$t_arrival" -lt "$ba" ] || { [ "$t_arrival" -eq "$ba" ] && [ "$t_pid" -lt "$bp" ]; }; }; }; then
+      bk="$k" ba="$t_arrival" bp="$t_pid" q_next="$t_change in $t_repo (rank $t_rank, pid $t_pid)"
+    fi
+  done
+  [ -n "$bk" ]
+}
 heavy_release() {
+  [ -z "$q_mine" ] || rm -f "$q_mine" "$q_dir/.t.$$" 2>/dev/null
   [ "$slot_guard" != 1 ] || rmdir "$slot_dir/takeover" 2>/dev/null
   [ "$slot_mine" = 1 ] || return 0
   # Only our own: the owner file names this process, or none was written yet.
@@ -532,16 +627,36 @@ heavy_take() {
   if [ -n "${ANT_HEAVY_HELD:-}" ] && slot_read && [ "$ANT_HEAVY_HELD" = "$slot_lock $o_pid $o_start" ] && slot_alive "$o_pid" "$o_start"; then
     slot_state=nested; return 0
   fi
+  q_dir="$slot_dir/queue"
+  [ -L "$q_dir" ] || [ -e "$q_dir" ] || mkdir -m 700 "$q_dir" 2>/dev/null
+  if [ -L "$q_dir" ] || [ ! -d "$q_dir" ] || [ ! -O "$q_dir" ] || [ -n "$(find "$q_dir" -maxdepth 0 \( -perm -020 -o -perm -002 \) 2>/dev/null)" ]; then
+    echo "  ✗ $(cell "${q_dir:0:200}") is a link or not a directory of this user's (or others can write in it) -- chmod go-w it, or remove it"
+    echo "ant evidence: FAILED (the heavy slot's queue is not usable; nothing ran)"; exit 1
+  fi
+  rank_resolve
   trap heavy_release EXIT
+  q_mine="$q_dir/t.$$" my_arrival="$(date +%s)"; q_write
   while :; do
-    slot_try; r=$?
+    q_touch
+    # Behind a better live ticket: no try at the lock (r 2).
+    if q_best; then r=2; else slot_try; r=$?; fi
     [ "$r" -ne 0 ] || break
     if [ "$r" -eq 3 ]; then sleep 0.2; continue; fi
-    if [ "$no_wait" = 1 ]; then echo "ant evidence: BUSY (the heavy slot is held by $slot_desc; --no-wait)"; exit 75; fi
+    if [ "$r" -eq 2 ]; then
+      # Named by the holder while there is one, else by the waiter next in line.
+      if [ -d "$slot_lock" ] && slot_read && [ -n "$o_pid" ]; then
+        slot_who="$o_change in $o_repo (pid $o_pid)" slot_desc="held by $o_change in $o_repo since $o_since (pid $o_pid)"
+      else slot_who="$q_next" slot_desc="next for $q_next"; fi
+    else slot_desc="held by $slot_desc"; fi
+    if [ "$no_wait" = 1 ]; then echo "ant evidence: BUSY (the heavy slot is $slot_desc; --no-wait)"; exit 75; fi
     # One line when the wait starts, none per poll.
-    if [ "$waited" = 0 ]; then echo "ant evidence: waiting for the heavy slot held by $slot_desc"; waited=1 slot_for="$slot_who"; fi
+    if [ "$waited" = 0 ]; then
+      case "$slot_desc" in "next for "*) echo "ant evidence: waiting for the heavy slot: next is $q_next" ;; *) echo "ant evidence: waiting for the heavy slot $slot_desc" ;; esac
+      waited=1 slot_for="$slot_who"
+    fi
     sleep 1
   done
+  rm -f "$q_mine"; q_mine=""
   slot_wait=$((SECONDS - t0))
   if [ -n "$slot_over" ]; then slot_state=over
   elif [ "$waited" = 1 ]; then slot_state=waited
@@ -553,7 +668,9 @@ slot_line() {
   local where=""
   # Always named: a directory of one's own is a queue of one (review r2 opus L2).
   case "$slot_state" in off|pending) ;; *) where=" -- slot $(cell "${slot_dir:0:200}")" ;; esac
-  printf '%s%s\n' "$(slot_line_state)" "$where"
+  local rk=""
+  case "$slot_state" in at-once|waited|over) rk="; rank $my_rank ($my_rank_src)" ;; esac
+  printf '%s%s%s\n' "$(slot_line_state)" "$rk" "$where"
 }
 slot_line_state() {
   case "$slot_state" in
