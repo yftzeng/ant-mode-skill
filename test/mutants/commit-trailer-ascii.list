@@ -1,0 +1,21 @@
+# commit_msg_ascii=on reads a full --trailer value as message text (2026-12-26, ant0171).
+# Each must make kit/scripts/commit.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/commit-trailer-ascii.list -- bash kit/scripts/commit.test.sh
+@@ kit/scripts/commit.sh
+- --trailer=*) tv+=("${a#--trailer=}") ;;
++ --trailer=*) ;;
+@@ kit/scripts/commit.sh
+-           tv+=("${args[$((i + 1))]}"); i=$((i + 2)); continue ;;
++           i=$((i + 2)); continue ;;
+@@ kit/scripts/commit.sh
+-     (( ${#tv[@]} )) && printf '%s\n' "${tv[@]}" >> "$amf"
++     (( ${#tv[@]} )) && printf '%s\n' "${tv[0]}" >> "$amf"
+@@ kit/scripts/commit.sh
+- --trailer) (( i + 1 < ${#args[@]} )) || {
++ --trailer) (( 1 )) || {
+@@ kit/scripts/commit.sh
+-         --trailer) (( i + 1 < ${#args[@]} ))
++         --trailer*) (( i + 1 < ${#args[@]} ))
+@@ kit/scripts/commit.sh
+- (( ${#tv[@]} )) && printf '%s\n' "${tv[@]}" >> "$amf"
++ (( ${#tv[@]} )) && printf '%s\n' "${tv[@]}" >> /dev/null

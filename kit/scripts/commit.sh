@@ -228,21 +228,26 @@ fi
 
 # S-commit-016: commit_msg_ascii=on refuses a message with any byte but TAB,
 # LF and printable ASCII, before the gate. Only -m and -F are read (each -F
-# file was copied above); a message given any other way, or an option that is
-# not known to carry no text, is refused. The trailers added below are this
-# script's own and are not checked.
+# file was copied above) and so is each --trailer value spelled in full; a
+# message given any other way, or an option that is not known to carry no
+# text, is refused. The trailers added below are this script's own and are not
+# checked.
 ascii_msg="$( [[ -f "$ROOT/.ant/config" ]] && sed -n 's/^commit_msg_ascii=//p' "$ROOT/.ant/config" | head -1 | sed 's/[[:space:]]*$//' || true)"
 case "$ascii_msg" in
   ""|off) ;;
   on)
-    am=0 i=0
+    am=0 i=0 tv=()
     while (( i < ${#args[@]} )); do
       a="${args[$i]}"
       case "$a" in
         -m|-F) am=1; i=$((i + 2)); continue ;;
+        # Spelled in full only: an abbreviation (--trai) falls to the refusal.
+        --trailer) (( i + 1 < ${#args[@]} )) || { echo "commit.sh: commit_msg_ascii=on: '--trailer' has no value -- give it as --trailer <key: value>" >&2; exit 1; }
+          tv+=("${args[$((i + 1))]}"); i=$((i + 2)); continue ;;
+        --trailer=*) tv+=("${a#--trailer=}") ;;
         # Only options that carry no message text pass; git takes any
         # unambiguous abbreviation (--mess=), so a list of what to refuse
-        # would always be short of one. --trailer and -s/--signoff add text.
+        # would always be short of one. -s/--signoff adds text.
         --amend|--no-edit|--no-verify|--verify|--quiet|--verbose|--allow-empty|--allow-empty-message|--no-gpg-sign|--gpg-sign|--gpg-sign=*|--cleanup=*|--author=*|--date=*|--reset-author|--status|--no-status|--no-post-rewrite|--only|--include|--all|--no-signoff) ;;
         -[mFcCtes]*|-[!-]*[mFcCtes]*|--*)
           echo "commit.sh: commit_msg_ascii=on: '$a' gives the message in a way it cannot read first -- give it as -m <text> or -F <file>" | remind_clean >&2; echo >&2
@@ -260,6 +265,7 @@ case "$ascii_msg" in
         *) i=$((i + 1)) ;;
       esac
     done
+    (( ${#tv[@]} )) && printf '%s\n' "${tv[@]}" >> "$amf"
     # The caller's own words that leave as trailers are message text too.
     (( fb_set )) && printf 'Floor-override: %s\n' "$floor_because" >> "$amf"
     (( lb_set )) && printf 'Lens-override: %s\n' "$lens_because" >> "$amf"

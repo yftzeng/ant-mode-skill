@@ -757,6 +757,11 @@ idx="$(mktemp)"; GIT_INDEX_FILE="$idx" git read-tree HEAD && GIT_INDEX_FILE="$id
 { printf '# EVIDENCE: tra\n\n- run: 2026-12-26T00:00:00Z, tier 2, `ant evidence tra --tier 2`\n- source tree %s (HEAD x)\n' "$ttree"
   printf -- '- scenarios: +S-tra-001\n\n| layer | tier | expect | result | rc | time | log |\n|---|---|---|---|---|---|---|\n'
   printf '| suite | 1 | pass | pass | 0 | 0s | logs/ant/x/suite.log |\n\nverdict: PASS (1 run, 0 not run)\n'; } > .ant/work/tra/EVIDENCE.md
+printf 'feat: \303\251 smuggled\n' > "$T/trbad"
+# shellcheck disable=SC2034  # trh is read inside the check's quoted command
+trh="$(git rev-parse HEAD)"
+check "commit_msg_ascii=on: --change with a --trailer whose value is -F never reads the next word as a message file" \
+  '! scripts/commit.sh --gate true --change tra -F - --trailer -F "$T/trbad" --no-verify -- t specs/features/tra.md .ant/config <<<"feat: tra" >/dev/null 2>"$T/tr0"; [ "$(git rev-parse HEAD)" = "$trh" ] || { cat "$T/tr0"; git log -1 --format=%B; false; }'
 check "commit_msg_ascii=on: --change with an ASCII --trailer commits, the trailer in the trailer block" \
   'scripts/commit.sh --gate true --change tra -F - --trailer "Worktree: tra" -- t specs/features/tra.md .ant/config <<<"feat: tra" >/dev/null 2>"$T/tr1" && t="$(git log -1 --format="%(trailers:only)")" && grep -qx "Worktree: tra" <<<"$t" && grep -qx "Change: tra" <<<"$t" || { cat "$T/tr1"; git log -1 --format=%B; false; }'
 cd "$R" || exit 2
