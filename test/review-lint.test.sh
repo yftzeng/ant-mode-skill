@@ -6,6 +6,9 @@ HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANT="$HOME_DIR/bin/ant"
 T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
+# A slot of its own: run alone, ant evidence below would wait on the host's.
+export ANT_HEAVY_DIR="$T/heavy"
+unset ANT_HEAVY_HELD
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; [ -z "${MUTANTS_FAIL_FAST:-}" ] || exit 1; }
@@ -69,9 +72,16 @@ broken() {
 # @S-review-setup-023
 broken
 sleep 0.01; touch "$T/mark"; sleep 0.01
+# Its own CPU time (user + sys, its children included), not the wall clock:
+# on a busy host the wall clock counts the run queue too (1089 and 1313 ms
+# at load ~9 on 8 cores, 7411 ms on a shared core), the CPU time only the
+# lint's own work. The wall clock is shown beside it.
 t0="$(date +%s%N)"
-"$ANT" review lint burst --tier 4 > "$T/l1" 2>&1; lrc=$?
-lms=$(( ($(date +%s%N) - t0) / 1000000 ))
+perl -e 'my $o = shift; system(@ARGV); my $rc = $? >> 8; my @t = times;
+  open(my $f, ">", $o) or die "$o: $!"; printf $f "%d %d\n", $rc, ($t[2] + $t[3]) * 1000' \
+  "$T/lint.cpu" "$ANT" review lint burst --tier 4 > "$T/l1" 2>&1
+wms=$(( ($(date +%s%N) - t0) / 1000000 ))
+read -r lrc lms < "$T/lint.cpu" || lrc=x lms=x
 check "review lint: exit 1 and a FAILED verdict counting the errors" \
   '[ "$lrc" = 1 ] && last "$T/l1" | grep -qx "ant review lint: FAILED (5 record error(s))" || { cat "$T/l1"; false; }'
 check "review lint: the Act on item with no blocks:, at its line in review.md, with evidence's hint" \
@@ -86,7 +96,7 @@ check "review lint: the malformed Outcome line, at its line in walk" \
   'grep -qF "$W/walk:1: walk: the Outcome line says how it was walked and names the outcome it walked" "$T/l1"'
 check "review lint: one line per error, no layer run" \
   '[ "$(grep -c "^\.ant/work/burst/" "$T/l1")" = 5 ] && [ ! -e "$T/layer-ran" ]'
-check "review lint: well under a second ($lms ms)" '[ "$lms" -lt 1000 ]'
+check "review lint: well under a second of CPU ($lms ms CPU, $wms ms wall)" '[ "$lms" -lt 1000 ] 2>/dev/null'
 check "review lint: writes nothing" '[ -z "$(find . -newer "$T/mark" ! -path "./.git/*")" ]'
 
 "$ANT" evidence burst --tier 4 > "$T/e1" 2>&1
