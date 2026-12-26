@@ -749,6 +749,37 @@ check "--change: the outcome, its Not and its walk leave as trailers; an unverif
   'scripts/commit.sh --gate true --change aim -q -m "feat: aim" -- a specs/features/aim.md >/dev/null 2>"$T/o1" && t="$(git log -1 --format="%(trailers:only)")" && grep -qx "Outcome: an admin sees the export finish" <<<"$t" && grep -qx "Outcome-not: no new format" <<<"$t" && grep -qx "Outcome-walk: INCONCLUSIVE needs: an admin account on dev" <<<"$t" && grep -qx "Evidence-walk-debt: outcome -- needs: an admin account on dev (INCONCLUSIVE)" <<<"$t" || { cat "$T/o1"; git log -1 --format=%B; false; }'
 cd "$R" || exit 2
 
+# @S-commit-016 -- commit_msg_ascii=on: a message with a non-ASCII byte, or one
+# commit.sh cannot read before the commit, commits nothing and runs no gate.
+A=$(mkrepo ascii)
+cd "$A" || exit 2
+mkdir -p .ant; printf 'gate=touch gate-ran\n' > .ant/config
+echo x > x; gitc add -A; gitc commit -q --no-verify -m "init"
+an() { git rev-list --count HEAD; }
+check "commit_msg_ascii unset: a non-ASCII message commits as before" \
+  'echo 1 > x && scripts/commit.sh -q -m "feat: café" -- x >/dev/null 2>&1 && [ "$(an)" = 2 ]'
+printf 'gate=touch gate-ran\ncommit_msg_ascii=on\n' > .ant/config; gitc add .ant/config; gitc commit -q --no-verify -m "ascii on"
+rm -f gate-ran; echo 2 > x
+check "commit_msg_ascii=on: an em-dash in -m commits nothing, runs no gate, names the line" \
+  '! scripts/commit.sh -q -m "feat: one" -m "body — dash" -- x >/dev/null 2>"$T/as1" && [ "$(an)" = 3 ] && [ ! -e gate-ran ] && grep -q "commit_msg_ascii=on: the message has non-ASCII bytes" "$T/as1" && grep -q "line 3: body M-bM-^@M-^T dash" "$T/as1" || { cat "$T/as1"; false; }'
+check "commit_msg_ascii=on: a non-ASCII -F - message commits nothing" \
+  '! printf "feat: two\n\n\xe2\x86\x92 arrow\n" | scripts/commit.sh -q -F - -- x >/dev/null 2>"$T/as2" && [ "$(an)" = 3 ] && grep -q "line 3:" "$T/as2" || { cat "$T/as2"; false; }'
+check "commit_msg_ascii=on: a CR byte is not ASCII text either" \
+  '! scripts/commit.sh -q -m "$(printf "feat: cr\r")" -- x >/dev/null 2>&1 && [ "$(an)" = 3 ]'
+check "commit_msg_ascii=on: --red is checked too" \
+  '! scripts/commit.sh --red -q -m "test: é (red)" -- x >/dev/null 2>&1 && [ "$(an)" = 3 ] && [ ! -e gate-ran ]'
+check "commit_msg_ascii=on: a message not given as -m or -F commits nothing, naming them" \
+  '! scripts/commit.sh -q --message=feat:x -- x >/dev/null 2>"$T/as3" && ! scripts/commit.sh -q -mfeat:x -- x >/dev/null 2>&1 && ! scripts/commit.sh -q -C HEAD -- x >/dev/null 2>&1 && ! GIT_EDITOR=true scripts/commit.sh -q -- x >/dev/null 2>&1 && [ "$(an)" = 3 ] && grep -q "as -m <text> or -F <file>" "$T/as3" || { cat "$T/as3"; false; }'
+check "commit_msg_ascii=on: an ASCII message commits, a dash value after -m is a message, not an option" \
+  'scripts/commit.sh -q -m "feat: plain - ascii" -m "-C body" -- x >/dev/null 2>"$T/as4" && [ "$(an)" = 4 ] && [ -e gate-ran ] || { cat "$T/as4"; false; }'
+printf 'gate=true\ncommit_msg_ascii=yes\n' > .ant/config; echo 3 > x
+check "commit_msg_ascii=yes (not on or off) commits nothing, naming the key" \
+  '! scripts/commit.sh -q -m "feat: y" -- x .ant/config >/dev/null 2>"$T/as5" && [ "$(an)" = 4 ] && grep -q "commit_msg_ascii= takes on or off" "$T/as5" || { cat "$T/as5"; false; }'
+printf 'gate=true\ncommit_msg_ascii=off\n' > .ant/config
+check "an uncommitted commit_msg_ascii= commits nothing unless .ant/config is named" \
+  '! scripts/commit.sh -q -m "feat: é" -- x >/dev/null 2>"$T/as6" && [ "$(an)" = 4 ] && grep -q "uncommitted commit_msg_ascii=" "$T/as6" && scripts/commit.sh -q -m "feat: off é" -- x .ant/config >/dev/null 2>&1 && [ "$(an)" = 5 ] || { cat "$T/as6"; false; }'
+cd "$R" || exit 2
+
 # A skip must never read as a pass: it is on the last line, with its reason.
 if [ "$nskip" -gt 0 ]; then echo "$pass passed, $fail failed, $nskip SKIPPED ($skipped)"; else echo "$pass passed, $fail failed"; fi
 [ "$fail" -eq 0 ]

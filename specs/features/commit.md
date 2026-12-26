@@ -111,6 +111,14 @@ Feature: the commit carries the change
     And   push-scope reads the lens names from every Evidence-security line of the message, body lines included, and from every Evidence-security trailer value, unfolded, since every reader of the security review accepts a body line; it reads Lens-override from the trailers only, never from a body line above them, and a blank Lens-override counts as none
     And   each FAILED commit's line says how to clear it: a commit that changes the line is made again with scripts/commit.sh --lens-because "<why>"; a merge, or a commit that only names a lens, gets a Lens-override trailer in the message's own last paragraph, by amending (git commit --amend --trailer 'Lens-override: <why>', git 2.32 or later) or rebasing (git rebase -i --rebase-merges, reword, since a plain rebase -i flattens a merge), then re-runs the gate, since the new commit is past the last green gate; a merge's lens line says no parent's .ant/config lists the lens
     And   this flags a deliberate route as well as an accident; it does not close every route (a detached HEAD, a soft reset, an edited .ant/work/<name>/base reach ant evidence unflagged): commit and push are where the line change is seen
+  @S-commit-016
+  Scenario: a repository can require ASCII commit messages
+    Given .ant/config sets commit_msg_ascii=on (default off; any value but on or off refuses, naming the key)
+    When  scripts/commit.sh (plain, --red or --change) is given a message with a byte other than TAB, LF or printable ASCII, in any -m or -F
+    Then  nothing is committed and no gate runs: "commit.sh: commit_msg_ascii=on: the message has non-ASCII bytes" with the line number and the line as cat -v shows it, for each of the first 5 such lines
+    And   a message given any other way (an editor, -C, -c, --amend with no -m or -F, --message=, --file=, -t, --fixup, --squash, a joined -mtext) is refused, naming -m or -F, since it cannot be read before the commit
+    And   the trailers commit.sh writes itself are not checked (an approval quoted in another language is the approver's words)
+    And   commit_msg_ascii= is read like secret_scan= (S-commit-011): one other than HEAD's commits only with .ant/config among the named paths
 ```
 
 ## Must NOT
@@ -162,3 +170,4 @@ Feature: the commit carries the change
 - 2026-12-20 · ~S-commit-015 · decision: none -- review r3 (sonnet M1 L1 L2, opus security lens M1 L1): a merge was flagged against its first parent only, with a remedy it could not follow; body lines could hide the real Evidence-security or forge a Lens-override; the line match was looser than ant evidence's reader. The loser: skipping merges outright, which would let a merge that changes the line itself leave unlisted
 - 2026-12-20 · ~S-commit-015 · decision: none -- review r4 M1 (opus security lens): reading Evidence-security from the trailers only let a body line, which still clears the security review, escape the lens check; with r4 L1 (fold), and the sonnet r4 LOWs (merge wording, remedy names the last paragraph)
 - 2026-12-20 · ~S-commit-015 · decision: none -- review r5 (opus L2, sonnet L2): the remedy said plain git rebase -i, which flattens a merge and drops the commit to reword, and did not say that an amended or rebased commit is past the last green gate, so the gate runs again
+- 2026-12-26 · +S-commit-016 · decision: none -- a consuming repository enforced English commit messages with a pre-commit framework commit-msg hook that only a separate installer wired, and that installer also rewrote the pre-commit hook the kit owns; the rule is general with one parameter, so it is a key here, default off. The loser: a commit_msg_check=<command> call point, which leaves every repository to write the same byte check
