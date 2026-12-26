@@ -747,6 +747,18 @@ check "--change: an outcome edited after approval commits nothing" \
 \cp -f "$T/aim.outcome" .ant/work/aim/outcome
 check "--change: the outcome, its Not and its walk leave as trailers; an unverified walk is debt" \
   'scripts/commit.sh --gate true --change aim -q -m "feat: aim" -- a specs/features/aim.md >/dev/null 2>"$T/o1" && t="$(git log -1 --format="%(trailers:only)")" && grep -qx "Outcome: an admin sees the export finish" <<<"$t" && grep -qx "Outcome-not: no new format" <<<"$t" && grep -qx "Outcome-walk: INCONCLUSIVE needs: an admin account on dev" <<<"$t" && grep -qx "Evidence-walk-debt: outcome -- needs: an admin account on dev (INCONCLUSIVE)" <<<"$t" || { cat "$T/o1"; git log -1 --format=%B; false; }'
+# @S-commit-016 -- the land path: --change with commit_msg_ascii=on and an ASCII
+# --trailer, as a worktree script passes "Worktree: <name>".
+mkdir -p .ant/work/tra; git rev-parse HEAD > .ant/work/tra/base
+echo t > t; lf tra S-tra-001 "- 2026-12-26 · +S-tra-001 · decision: none -- tra"
+printf 'commit_msg_ascii=on\n' >> .ant/config
+{ echo "mode auto"; echo "time x"; echo "gauntlet $(git hash-object .ant/gauntlet.conf)"; echo "feature specs/features/tra.md $(git hash-object specs/features/tra.md)"; } > .ant/work/tra/approval
+idx="$(mktemp)"; GIT_INDEX_FILE="$idx" git read-tree HEAD && GIT_INDEX_FILE="$idx" git add -A -- . && ttree="$(GIT_INDEX_FILE="$idx" git write-tree)"; rm -f "$idx"
+{ printf '# EVIDENCE: tra\n\n- run: 2026-12-26T00:00:00Z, tier 2, `ant evidence tra --tier 2`\n- source tree %s (HEAD x)\n' "$ttree"
+  printf -- '- scenarios: +S-tra-001\n\n| layer | tier | expect | result | rc | time | log |\n|---|---|---|---|---|---|---|\n'
+  printf '| suite | 1 | pass | pass | 0 | 0s | logs/ant/x/suite.log |\n\nverdict: PASS (1 run, 0 not run)\n'; } > .ant/work/tra/EVIDENCE.md
+check "commit_msg_ascii=on: --change with an ASCII --trailer commits, the trailer in the trailer block" \
+  'scripts/commit.sh --gate true --change tra -F - --trailer "Worktree: tra" -- t specs/features/tra.md .ant/config <<<"feat: tra" >/dev/null 2>"$T/tr1" && t="$(git log -1 --format="%(trailers:only)")" && grep -qx "Worktree: tra" <<<"$t" && grep -qx "Change: tra" <<<"$t" || { cat "$T/tr1"; git log -1 --format=%B; false; }'
 cd "$R" || exit 2
 
 # @S-commit-016 -- commit_msg_ascii=on: a message with a non-ASCII byte, or one
@@ -779,18 +791,22 @@ check "commit_msg_ascii=on: a message not given as -m or -F commits nothing, nam
   '! scripts/commit.sh -q --message=feat:x -- x >/dev/null 2>"$T/as3" && ! scripts/commit.sh -q -mfeat:x -- x >/dev/null 2>&1 && ! scripts/commit.sh -q -C HEAD -- x >/dev/null 2>&1 && ! GIT_EDITOR=true scripts/commit.sh -q -- x >/dev/null 2>&1 && [ "$(an)" = 3 ] && grep -q "as -m <text> or -F <file>" "$T/as3" || { cat "$T/as3"; false; }'
 check "commit_msg_ascii=on: an abbreviated long option, --trailer or --signoff next to an ASCII -m commits nothing" \
   '! scripts/commit.sh -q -m ok --mess="feat: é" -- x >/dev/null 2>"$T/as8" && ! scripts/commit.sh -q -m ok --trailer "Foo: →" -- x >/dev/null 2>&1 && ! scripts/commit.sh -q -m ok -s -- x >/dev/null 2>&1 && ! scripts/commit.sh -q -m ok --fix=HEAD -- x >/dev/null 2>&1 && [ "$(an)" = 3 ] && grep -qF -- "--mess=" "$T/as8" || { cat "$T/as8"; false; }'
+check "commit_msg_ascii=on: a non-ASCII --trailer=, a non-ASCII second trailer, an abbreviated or valueless --trailer commit nothing, run no gate" \
+  'rm -f gate-ran && ! scripts/commit.sh -q -m ok "--trailer=Foo: é" -- x >/dev/null 2>"$T/tt1" && ! scripts/commit.sh -q -m ok --trailer "Foo: ok" --trailer "Bar: →" -- x >/dev/null 2>"$T/tt2" && ! scripts/commit.sh -q -m ok --trai "Foo: ok" -- x >/dev/null 2>"$T/tt3" && ! scripts/commit.sh -q -m ok --trailer -- x >/dev/null 2>"$T/tt4" && [ "$(an)" = 3 ] && [ ! -e gate-ran ] && grep -q "line 3: Foo: M-CM-)" "$T/tt1" && grep -q "Bar: M-bM-^FM-^R" "$T/tt2" && grep -qF -- "--trai" "$T/tt3" && grep -qF -- "--trailer" "$T/tt4" || { cat "$T/tt1" "$T/tt2" "$T/tt3" "$T/tt4"; false; }'
+check "commit_msg_ascii=on: ASCII --trailer values, separate, joined and repeated, commit as trailers" \
+  'echo y > y && scripts/commit.sh -q -m "feat: tr" --trailer "Worktree: w1" "--trailer=Foo: bar" -- y >/dev/null 2>"$T/tt5" && [ "$(an)" = 4 ] && [ -e gate-ran ] && t="$(git log -1 --format="%(trailers:only)")" && grep -qx "Worktree: w1" <<<"$t" && grep -qx "Foo: bar" <<<"$t" || { cat "$T/tt5"; git log -1 --format=%B; false; }'
 printf 'feat: checked\n' > "$T/msgf"
 check "commit_msg_ascii=on: the -F file checked is the one committed, though the gate rewrites it" \
-  'scripts/commit.sh -q --gate "printf \"feat: \\303\\251\\n\" > $T/msgf" -F "$T/msgf" -- x >/dev/null 2>"$T/as9" && [ "$(an)" = 4 ] && [ "$(git log -1 --format=%s)" = "feat: checked" ] || { cat "$T/as9"; git log -1 --format=%B; false; }'
+  'scripts/commit.sh -q --gate "printf \"feat: \\303\\251\\n\" > $T/msgf" -F "$T/msgf" -- x >/dev/null 2>"$T/as9" && [ "$(an)" = 5 ] && [ "$(git log -1 --format=%s)" = "feat: checked" ] || { cat "$T/as9"; git log -1 --format=%B; false; }'
 echo 2b > x
 check "commit_msg_ascii=on: an ASCII message commits, a dash value after -m is a message, not an option" \
-  'scripts/commit.sh -q -m "feat: plain - ascii" -m "-C body" -- x >/dev/null 2>"$T/as4" && [ "$(an)" = 5 ] && [ -e gate-ran ] || { cat "$T/as4"; false; }'
+  'scripts/commit.sh -q -m "feat: plain - ascii" -m "-C body" -- x >/dev/null 2>"$T/as4" && [ "$(an)" = 6 ] && [ -e gate-ran ] || { cat "$T/as4"; false; }'
 printf 'gate=touch gate-ran\ncommit_msg_ascii=yes\n' > .ant/config; echo 3 > x
 check "commit_msg_ascii=yes (not on or off) commits nothing, naming the key" \
-  '! scripts/commit.sh -q -m "feat: y" -- x .ant/config >/dev/null 2>"$T/as5" && [ "$(an)" = 5 ] && grep -q "commit_msg_ascii= takes on or off" "$T/as5" || { cat "$T/as5"; false; }'
+  '! scripts/commit.sh -q -m "feat: y" -- x .ant/config >/dev/null 2>"$T/as5" && [ "$(an)" = 6 ] && grep -q "commit_msg_ascii= takes on or off" "$T/as5" || { cat "$T/as5"; false; }'
 printf 'gate=touch gate-ran\ncommit_msg_ascii=off\n' > .ant/config
 check "an uncommitted commit_msg_ascii= commits nothing unless .ant/config is named" \
-  '! scripts/commit.sh -q -m "feat: é" -- x >/dev/null 2>"$T/as6" && [ "$(an)" = 5 ] && grep -q "uncommitted commit_msg_ascii=" "$T/as6" && scripts/commit.sh -q -m "feat: off é" -- x .ant/config >/dev/null 2>&1 && [ "$(an)" = 6 ] || { cat "$T/as6"; false; }'
+  '! scripts/commit.sh -q -m "feat: é" -- x >/dev/null 2>"$T/as6" && [ "$(an)" = 6 ] && grep -q "uncommitted commit_msg_ascii=" "$T/as6" && scripts/commit.sh -q -m "feat: off é" -- x .ant/config >/dev/null 2>&1 && [ "$(an)" = 7 ] || { cat "$T/as6"; false; }'
 cd "$R" || exit 2
 
 # A skip must never read as a pass: it is on the last line, with its reason.
