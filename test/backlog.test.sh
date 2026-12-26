@@ -1055,7 +1055,7 @@ D1="$(dg "$T/tk-want")"
 check "tasks: one TASK line per plan, exact subject, status and description, an empty default left out" \
   '[ $rc -eq 0 ] && diff <(grep "^TASK " "$T/tk1") "$T/tk-want" || { cat "$T/tk1"; false; }'
 check "tasks: DIGEST of the TASK lines, then the verdict naming it, nothing else" \
-  '[ "$(grep -vc "^TASK " "$T/tk1")" -eq 2 ] && [ "$(sed -n 4p "$T/tk1")" = "DIGEST $D1" ] && [ "$(last "$T/tk1")" = "ant backlog tasks: 3 task(s), 2 open, digest $D1" ] || { cat "$T/tk1"; false; }'
+  '[ "$(grep -vc "^TASK " "$T/tk1")" -eq 2 ] && [ "$(sed -n 4p "$T/tk1")" = "DIGEST $D1" ] && case "$(last "$T/tk1")" in "ant backlog tasks: 3 task(s), 2 open, digest $D1; done since "*) : ;; *) false ;; esac || { cat "$T/tk1"; false; }'
 "$ANT" backlog tasks > "$T/tk2" 2>&1
 check "tasks: the same backlog gives the same digest" 'cmp -s "$T/tk1" "$T/tk2"'
 sed -i 's/^- `P1` \*\*refund floor\*\*/- `P1` (fixed) **refund floor**/' docs/backlog.md
@@ -1101,6 +1101,76 @@ UD="$(cd "$UT" && "$ANT" backlog tasks | sed -n "s/^DIGEST //p")"
 (cd "$UT" && "$ANT" backlog tasks --applied "$UD") > "$T/ta5" 2>&1; rc=$?
 check "tasks --applied: in a repository not trusted nothing is written, saying ant status would not read it" \
   '[ -n "$UD" ] && [ $rc -eq 1 ] && grep -qF "ant status" "$T/ta5" && [ ! -e "$UT/.ant/work/logs/ant/tasks-mirror" ] || { cat "$T/ta5"; false; }'
+# @S-backlog-022
+# Fixture: plans a (rank 1) and b (rank 2); history in 2020 and today.
+DC="$T/dc"; mkdir -p "$DC/docs"; cd "$DC" || exit 2
+git init -q . && git config user.email t@example.invalid && git config user.name t
+trust "$DC"
+dc_commit() {  # <date or "now"> <message>
+  if [ "$1" = now ]; then git add -A && git commit -q --no-verify -m "$2"
+  else git add -A && GIT_AUTHOR_DATE="$1" GIT_COMMITTER_DATE="$1" git commit -q --no-verify -m "$2"; fi
+}
+cat > docs/backlog.md <<'DC1'
+# Backlog
+
+- plan `a` rank 1
+- plan `b` rank 2
+
+- `P1` **alpha** `plan:a` -- lands today, deleted
+- `P1` **beta** `plan:a` -- marked in place today
+- `P2` **gamma** `plan:b` -- deleted, then added again reworded
+- `P2` **delta** `plan:a` -- moves to plan b
+- `P3` **old** `plan:b` -- deleted in 2020
+- `P2` **twice** `plan:b` -- deleted, re-added, deleted again
+- `P3` **untagged** -- in default, deleted today
+- `P4` **stays** `plan:b` -- open
+DC1
+dc_commit 2020-01-01T10:00:00+00:00 c1
+sed -i '/\*\*old\*\*/d' docs/backlog.md; dc_commit 2020-01-02T10:00:00+00:00 c2
+sed -i -e '/\*\*alpha\*\*/d' -e 's/^- `P1` \*\*beta\*\*/- `P1` (done) **beta**/' -e '/\*\*gamma\*\*/d' \
+  -e 's/^- `P2` \*\*delta\*\* `plan:a`/- `P2` **delta** `plan:b`/' -e '/\*\*twice\*\*/d' -e '/\*\*untagged\*\*/d' docs/backlog.md
+dc_commit now c3
+printf -- '- `P2` **twice** `plan:b` -- back\n- `P2` **gamma** `plan:b` -- reworded, same title\n' >> docs/backlog.md; dc_commit now c4
+sed -i '/\*\*twice\*\*/d' docs/backlog.md; dc_commit now c5
+"$ANT" backlog tasks > "$T/dc1" 2>&1; rc=$?
+check "done: delete-on-done counts, a mark in place counts once, a rewrite and a move do not, one deleted twice counts once" \
+  '[ $rc -eq 0 ] && grep -qF "\"subject\":\"1. a: 0 open / 2 done\"" "$T/dc1" && grep -qF "\"subject\":\"2. b: 3 open / 1 done\"" "$T/dc1" && grep -qF "\"subject\":\"default: 0 open / 1 done\"" "$T/dc1" || { cat "$T/dc1"; false; }'
+check "done: the tasks verdict names the window, today since 00:00 in the local timezone" \
+  'last "$T/dc1" | grep -qE "; done since $(date +%Y-%m-%d) 00:00 [+-][0-9]{4}$" || { cat "$T/dc1"; false; }'
+"$ANT" backlog tasks --since 2020-01-01 > "$T/dc2" 2>&1; rc=$?
+check "done: --since a date widens the window to the 2020 deletion" \
+  '[ $rc -eq 0 ] && grep -qF "\"subject\":\"2. b: 3 open / 2 done\"" "$T/dc2" && last "$T/dc2" | grep -qF "; done since 2020-01-01 00:00" || { cat "$T/dc2"; false; }'
+check "done: the window never changes the digest" \
+  '[ "$(grep "^DIGEST " "$T/dc1")" = "$(grep "^DIGEST " "$T/dc2")" ] && ! cmp -s <(grep "^TASK " "$T/dc1") <(grep "^TASK " "$T/dc2")'
+"$ANT" backlog tasks --since 2h > "$T/dc3" 2>&1; rc=$?
+check "done: --since <n>h counts today's commits, not 2020's" \
+  '[ $rc -eq 0 ] && grep -qF "\"subject\":\"2. b: 3 open / 1 done\"" "$T/dc3" || { cat "$T/dc3"; false; }'
+"$ANT" backlog show --plans > "$T/dc4" 2>&1; rc=$?
+check "done: show --plans carries the same done, verdict names the window" \
+  '[ $rc -eq 0 ] && grep -q "^PLAN {\"name\":\"a\",.*\"done\":2," "$T/dc4" && last "$T/dc4" | grep -qF "; done since " || { cat "$T/dc4"; false; }'
+"$ANT" backlog show > "$T/dc5" 2>&1; rc=$?
+check "done: show prints one DONE line per window" \
+  '[ $rc -eq 0 ] && grep -qE "^  DONE since $(date +%Y-%m-%d) 00:00 [+-][0-9]{4}: a 2, b 1, default 1$" "$T/dc5" || { cat "$T/dc5"; false; }'
+"$ANT" backlog tasks --since yesterday > "$T/dc6" 2>&1; rc=$?
+check "done: a --since that is no date and no <n>h is a usage error" '[ $rc -eq 2 ] || { cat "$T/dc6"; false; }'
+# The window's day is the local timezone's: 23:30 UTC on 06-01 is 06-02 in Taipei.
+sed -i '/\*\*stays\*\*/d' docs/backlog.md; dc_commit 2021-06-01T23:30:00+00:00 c6
+TZ=Asia/Taipei "$ANT" backlog tasks --since 2021-06-02 > "$T/dc7" 2>&1
+TZ=UTC "$ANT" backlog tasks --since 2021-06-02 > "$T/dc8" 2>&1
+check "done: a --since date starts at 00:00 in the local timezone (TZ)" \
+  'grep -qF "\"subject\":\"2. b: 2 open / 2 done\"" "$T/dc7" && grep -qF "\"subject\":\"2. b: 2 open / 1 done\"" "$T/dc8" || { cat "$T/dc7" "$T/dc8"; false; }'
+# A shallow clone and a tree with no git degrade to the in-place count, and say so.
+git clone -q --depth 1 "file://$DC" "$T/dcs" 2>/dev/null && trust "$T/dcs"
+(cd "$T/dcs" && "$ANT" backlog tasks) > "$T/dc9" 2>&1; rc=$?
+check "done: a shallow clone counts in place only and says why, exit 0" \
+  '[ $rc -eq 0 ] && grep -qF "\"subject\":\"1. a: 0 open / 1 done\"" "$T/dc9" && last "$T/dc9" | grep -qF "; done in place only -- shallow clone" || { cat "$T/dc9"; false; }'
+(cd "$T/dcs" && "$ANT" backlog show) > "$T/dc10" 2>&1; rc=$?
+check "done: show on a shallow clone prints the in-place line" \
+  '[ $rc -eq 0 ] && grep -qF "  DONE: closed in place only -- shallow clone" "$T/dc10" || { cat "$T/dc10"; false; }'
+mkdir -p "$T/dcn/docs" && cp "$DC/docs/backlog.md" "$T/dcn/docs/"
+(cd "$T/dcn" && GIT_CEILING_DIRECTORIES="$T" "$ANT" backlog tasks) > "$T/dc11" 2>&1; rc=$?
+check "done: no git history at all counts in place only, never a traceback" \
+  '! grep -q Traceback "$T/dc11" && grep -qF "\"subject\":\"1. a: 0 open / 1 done\"" "$T/dc11" && last "$T/dc11" | grep -qF "; done in place only -- " || { cat "$T/dc11"; false; }'
 cd "$R" || exit 2
 
 echo "$pass passed, $fail failed"

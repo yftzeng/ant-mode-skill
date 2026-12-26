@@ -139,7 +139,7 @@ Feature: backlog
   Scenario: one machine-readable line per plan
     Given the backlog of S-backlog-017, some tagged entries closed
     When  ant backlog show --plans runs
-    Then  it prints, in rank order and default last, one line per plan "PLAN " followed by one JSON object in ASCII (name, rank or null for an undeclared default, state "open" when it has open entries else "clear", open, done = its closed entries still in the file, next = its highest-priority open entry first in the file as line, pri and text, or null, file), and nothing else before the verdict line, so a session task list can be generated from it and never written by hand
+    Then  it prints, in rank order and default last, one line per plan "PLAN " followed by one JSON object in ASCII (name, rank or null for an undeclared default, state "open" when it has open entries else "clear", open, done = its closed entries still in the file plus its entries deleted in the window (S-backlog-022), next = its highest-priority open entry first in the file as line, pri and text, or null, file), and nothing else before the verdict line, so a session task list can be generated from it and never written by hand
     And   drift still ends it with exit 1, as show does
 
   @S-backlog-019
@@ -148,7 +148,7 @@ Feature: backlog
     When  ant backlog tasks runs
     Then  it prints one line per plan, "TASK " followed by one JSON object in ASCII {"plan", "subject", "status", "description"}, in the order of show --plans, an undeclared default with no entry (0 open, 0 done) left out; subject is "<rank>. <name>: <open> open / <done> done" ("<name>: ..." for an undeclared default); description is the next entry's text, or "nothing open"
     And   status needs no judgement: "completed" for a clear plan, "in_progress" for the first plan in that order with open entries, "pending" for every later one with open entries
-    And   then "DIGEST <16 hex>", the first 16 hex of the SHA-256 of the TASK lines (each with its newline), and the verdict "ant backlog tasks: <n> task(s), <k> open, digest <16 hex>"; the same backlog gives the same digest, and an entry opened, closed, retagged or reworded as a plan's next entry gives another
+    And   then "DIGEST <16 hex>", the first 16 hex of the SHA-256 of the TASK lines (each with its newline), and the verdict "ant backlog tasks: <n> task(s), <k> open, digest <16 hex>; done since <window start>" (S-backlog-022); the same backlog gives the same digest, and an entry opened, closed, retagged or reworded as a plan's next entry gives another
     And   drift still ends it with exit 1, as show does
 
   @S-backlog-020
@@ -158,6 +158,16 @@ Feature: backlog
     Then  when <digest> is the current digest it writes it, one line, to <logs_dir>/ant/tasks-mirror (an ignored local record, written through a temporary file and a rename, never through a link) and ends "ant backlog tasks: applied <digest>", exit 0
     And   a digest that is not the current one is refused, exit 1, naming the current digest and writing nothing; a value that is not 16 lower-case hex is a usage error, exit 2
     And   in a repository not trusted it writes nothing, exit 1, saying ant status would not read it there
+
+  @S-backlog-022
+  Scenario: done counts the entries deleted in git history within a window
+    Given a backlog file in git whose landed entries are deleted, not marked, and a window: by default today since 00:00 in the local timezone of the process (TZ, else the system's), or --since YYYY-MM-DD, YYYY-MM-DDTHH:MM or <n>h
+    When  ant backlog show, show --plans or tasks runs
+    Then  a plan's done is its entries closed in place in the file, plus each entry line deleted from the backlog file by a commit in the window whose bold title (else its text) no entry line in the current file has, counted once per title, for the plans its last deleted line tagged (default when untagged, a plan no longer declared ignored)
+    And   an entry rewritten (deleted and added again with the same title, in one commit or across the window), moved to another plan, or marked in place is not counted from history, and one deleted twice counts once
+    And   show prints one line "  DONE since <window start>: <plan> <n>, ..." and the verdict of show --plans and tasks ends "; done since <window start>"
+    And   when git cannot read the history (no git, not tracked, a shallow clone, git failed or ran past 10 s) done is the in-place count only, show prints "  DONE: closed in place only -- <why>" and the verdicts end "; done in place only -- <why>", exit status unchanged; it never crashes
+    And   the DIGEST is computed from the TASK lines with done counted in place only, so the window (the clock, --since) never changes it: it changes when the backlog file does
 ```
 
 ## Must NOT
@@ -193,3 +203,4 @@ Feature: backlog
 - 2026-12-25 · +S-backlog-017 · decision: none -- operator 2026-12-25 (docubank, plan-first progress): progress was read entry by entry, while the work runs as a few ranked plans; every entry now belongs to at least one plan (untagged = default, so old files stay valid), declared in the backlog file itself so no new file is read and an untrusted clone is counted the same way. Rejected: a plan list in .ant/config (not read in an untrusted repository, so every tag there would read undeclared, and it is policy, not progress) and a separate plans file (a second file read through the same guards: links, tracking, size, FIFO)
 - 2026-12-25 · +S-backlog-018 · decision: none -- coordinator 2026-12-25: the operator's plan mirrors per-plan progress into the session's checklist later (generated, never hand-kept), so show gains one JSON line per plan to generate it from; JSON in ASCII so an entry's text cannot add a line or a terminal escape
 - 2026-12-25 · +S-backlog-019 +S-backlog-020 ~N-backlog-001 · decision: none -- operator 2026-12-25 (docubank): the CLI checklist stays, but only as a mirror generated from the PLAN lines, so it cannot drift as the hand-kept one did (19 stale items); a digest of the generated set, recorded when applied, lets ant status say when the mirror is stale. The status rule is mechanical (clear = completed, first open by rank = in_progress, the rest pending) so two sessions build the same list. Rejected: a Claude Code hook on the task tools (a harness setting, one tool's, sees one call and not the list) and a stale mirror as backlog drift (a repo gate red over a session-local file CI never has)
+- 2026-12-26 · +S-backlog-022 ~S-backlog-018 ~S-backlog-019 · decision: none -- operator 2026-12-26 (docubank): a repo that deletes an entry when it lands always read 0 done, so the mirror showed no progress; done now adds the entries git history deleted in a window (default today, the process's local timezone: the user's clock, while commit offsets vary by committer). The subject keeps "<open> open / <done> done": "done today" would be false for in-place marks of any age and for --since; the verdict names the window. The digest leaves the history part out, so a midnight rollover does not mark a mirror stale while the file is unchanged (a mirror keeps yesterday's count until the file moves: known limit). Rejected: counting per title net of additions (an entry added and landed the same day would read 0) and the repo's last commit offset as the timezone (it is whoever committed last)
