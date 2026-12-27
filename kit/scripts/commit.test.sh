@@ -547,13 +547,21 @@ notcov "batch: a top record directory that is a link runs the gate" mb "no repor
 rm .ant/work/topb; topev . topb mb; mv .ant/work/topb/EVIDENCE.md "$T/topb-ev"; ln -s "$T/topb-ev" .ant/work/topb/EVIDENCE.md
 notcov "batch: a top report that is a link runs the gate" mb "no report of topb in a worktree of this repository"
 rm -rf .ant/work/topb
+# Review r1 (opus lens M1): a promoted member's report, its batch line edited
+# to the top's or removed, still says so in its verdict; the cover is not taken.
+mline mb "top of 2 (mb, topb)"; sed -i '$s/.*/verdict: PASS (batch topb: 1 run, 0 not run)/' .ant/work/mb/EVIDENCE.md
+notcov "batch: a member's report relabelled as the top's runs the gate" mb "the verdict says batch topb, but its batch line is not a member line of topb"
+cp "$T/ev-mb" .ant/work/mb/EVIDENCE.md; sed -i '$s/.*/verdict: PASS (batch topb: 1 run, 0 not run)/' .ant/work/mb/EVIDENCE.md
+notcov "batch: a member's report with its batch line removed runs the gate" mb "the verdict says batch topb, but its batch line is not a member line of topb"
+mline mb "member 1 of 2 (mb, zz) -- layers ran on tree $TT in the run of zz at $AT"; sed -i '$s/.*/verdict: PASS (batch topb: 1 run, 0 not run)/' .ant/work/mb/EVIDENCE.md
+notcov "batch: a member line of another top than the verdict's runs the gate" mb "the verdict says batch topb, but its batch line is not a member line of topb"
 # The land marker: named in the committed .ant/config, it must be set.
 printf 'gate=false\ngate_covered_by=suite\nbatch_land_env=ANT_TEST_LAND\n' > .ant/config; git commit -q --no-verify -m "fixture: marker" -- .ant/config
 mbev mb; mline mb "$GOOD"; topev . topb mb
 notcov "batch: with batch_land_env= set and its variable unset, the gate runs" mb "batch_land_env= names ANT_TEST_LAND, which is not set"
 check "batch: with the marker set, a top's passing report covers the gate" \
   'ANT_TEST_LAND="wt-land-batch x" scripts/commit.sh --change mb -q -m "feat: mb" -- smb >"$T/omb" 2>&1 && git cat-file -e HEAD:smb && grep -q "^commit.sh: gate covered by the batch run on ${TT:0:12} (EVIDENCE layer suite)" "$T/omb" || { cat "$T/omb"; false; }'
-check "batch: a member committed after its gate ran keeps its Evidence-batch trailer" \
+check "batch: a covered member keeps its Evidence-batch trailer" \
   'grep -qxF "Evidence-batch: $GOOD" <<<"$(git log -1 --format="%(trailers:only)")"'
 rm -rf .ant/work/topb
 printf 'gate=false\ngate_covered_by=suite\n' > .ant/config; git commit -q --no-verify -m "fixture: no marker" -- .ant/config
