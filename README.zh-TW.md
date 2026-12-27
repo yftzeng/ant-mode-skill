@@ -135,6 +135,10 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.18.1 的變更
+
+- `scripts/commit.sh --change <member>` 只在最上層變更的報告成立時才替批次成員略過 gate:top tree 必須是本 repo 的 tree,本 repo 的某個 worktree 必須有 top 在該 tree、同一次執行與同一批次的 PASS 報告,並列出此成員與它自己的 tree,且每個 covering layer 都通過;"member k of n" 必須與列出的名字相符。否則印出 `batch cover not taken -- <why>; running the gate` 並執行 gate。新的 `.ant/config` 鍵 `batch_land_env=<VAR>` 讓略過 gate 另外需要該變數有值(land 包裝腳本的標記;與 `gate=` 一樣須已提交)。0.18.0 只看成員自己的那一行,直接提交成員時會在沒有任何 layer 跑過的 tree 上略過 gate。固定版本的 repo 要重新 vendor kit(commit.sh)。
+
 ## 0.18.0 的變更
 
 - 批次 evidence:最多 4 個疊起來的變更跑一次 evidence 就能落地。每個成員跑 `ant evidence <member> --tier N --batch-member`:除 layer 外的所有檢查,結尾是 `verdict: BATCH-READY`,它不能提交。接著由最上面的變更跑一次 `ant evidence <top> --tier N --batch <a>,<b>,<c>`(成員的變更目錄,由下而上);通過時每個成員的報告改為 PASS,加上一行 `- batch: member k of n (...) -- layers ran on tree <top tree> ...`,批次紅燈時沒有成員通過。`scripts/commit.sh --change` 依這一行加上 `Evidence-batch:` trailer。成員自己的 tree 沒跑過任何 layer,所以落地必須帶上整疊。固定版本的 repo 要重新 vendor kit(commit.sh)。

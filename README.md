@@ -171,6 +171,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.18.1
+
+- `scripts/commit.sh --change <member>` skips the gate for a batch member only on its top's report: the top tree must be a tree in this repository, and a worktree of this repository must hold the top's PASS report on that tree, of the same run and batch, naming the member on its own tree with each covering layer passed; "member k of n" must match the names listed. Otherwise it prints `batch cover not taken -- <why>; running the gate` and runs the gate. A new `.ant/config` key, `batch_land_env=<VAR>`, makes the cover also need that variable set (a land wrapper's marker; committed like `gate=`). In 0.18.0 the member's own line was enough, so a direct commit of a member skipped the gate on a tree no layer ran on. Pinned repositories re-vendor the kit (commit.sh).
+
 ## Changes in 0.18.0
 
 - Batch evidence: up to 4 stacked changes land after one evidence run. Each member runs `ant evidence <member> --tier N --batch-member`: every check but the layers, ending `verdict: BATCH-READY`, which commits nothing. The top of the stack then runs `ant evidence <top> --tier N --batch <a>,<b>,<c>` (member change directories, bottom first) once; on a pass each member's report becomes PASS with a `- batch: member k of n (...) -- layers ran on tree <top tree> ...` line, and a red batch passes no member. `scripts/commit.sh --change` adds an `Evidence-batch:` trailer from that line. A member's own tree ran no layer, so the land must carry the whole stack. Pinned repositories re-vendor the kit (commit.sh).
