@@ -269,6 +269,49 @@ refused_above "spec: a member that appended outside Revisions is refused when Re
 member fa 'apprev specs/features/sp.md "fa"'
 mkedit top13 "awk '{ sub(/^- 2026-12-01 first\$/, \"- 2026-12-01 changed\") } 1' specs/features/sp.md > \"\$T/sp\" && cat \"\$T/sp\" > specs/features/sp.md"
 refused_above "spec: an old Revisions line edited above a member is refused (append-only)" top13 .ant/work/fa fa specs/features/sp.md
+# batchspec fix round 1 (review r1): text-only regular files, both sides; the
+# features dirs of the member's from-point too; the gaps both reviews named.
+unstack() {  # <path> -- put back the file as it was before the top's commit
+  rm -f "$1"; mkdir -p "$(dirname "$1")"; git show "HEAD~1:$1" > "$1"; git add -- "$1"; git commit -q --no-verify -m "restore $1"
+}
+member ga 'apprev specs/features/sp.md "ga"'
+mkedit top14 'ln -sfn "$(cat specs/features/sp.md; printf -- "- 2026-12-28 top14\n")" "$T/lnk" && mv -f "$T/lnk" specs/features/sp.md'
+refused_above "spec: a spec turned into a symlink above a member is refused, whatever its target says" top14 .ant/work/ga ga specs/features/sp.md
+unstack specs/features/sp.md
+member ha 'apprev specs/features/sp.md "ha"'
+mkedit top15 "perl -pi -e 's/Given /Given \\0/' specs/features/sp.md; apprev specs/features/sp.md top15"
+refused_above "spec: a NUL byte put into a spec above a member is refused" top15 .ant/work/ha ha specs/features/sp.md
+unstack specs/features/sp.md
+member ia 'apprev specs/features/sp.md "ia"'
+mkedit top16 'printf "a prose line\n" >> specs/features/sp.md'
+refused_above "spec: a prose line added inside Revisions above a member is refused" top16 .ant/work/ia ia specs/features/sp.md
+member ja 'apprev specs/features/sp.md "ja"'
+mkedit top17 'git rm -q specs/features/sp.md'
+refused_above "spec: a spec deleted above a member is refused" top17 .ant/work/ja ja specs/features/sp.md
+unstack specs/features/sp.md
+member ka 'printf "# sn\n\n## Revisions\n\n- 2026-12-28 ka\n" > specs/features/sn.md; git add specs/features/sn.md'
+mkedit top18 'apprev specs/features/sn.md "top18"'
+refused_above "spec: a spec the member created is refused when Revisions is appended above it" top18 .ant/work/ka ka specs/features/sn.md
+printf '# sq\n\n## Revisions\n\n- 2026-12-01 first\n\n## Must NOT\n\n- @N-sq-001 never\n' > specs/features/sq.md
+printf '# sx\n\n## Revisions\n\n- 2026-12-01 first\n' > specs/features/sx.txt
+git add specs/features/sq.md specs/features/sx.txt; git commit -q --no-verify -m "sq, sx"
+member la 'apprev specs/features/sq.md "la"'
+mkedit top19 'apprev specs/features/sq.md "top19"'
+refused_above "spec: lines appended to a section after Revisions are refused (only Revisions may grow)" top19 .ant/work/la la specs/features/sq.md
+member ma 'apprev specs/features/sx.txt "ma"'
+mkedit top20 'apprev specs/features/sx.txt "top20"'
+refused_above "spec: a file in a features directory that is not .md is refused" top20 .ant/work/ma ma specs/features/sx.txt
+mkdir -p docs/feat
+printf '# pf\n\n## Revisions\n\n- 2026-12-01 first\n' > docs/feat/pf.md
+sed -i.bak '/^features=/d' .ant/config && rm -f .ant/config.bak && printf 'features=specs/features docs/feat\n' >> .ant/config
+git add .ant/config docs/feat; git commit -q --no-verify -m "features= docs/feat"
+member pa 'apprev docs/feat/pf.md "pa"'
+mkedit top21 'apprev docs/feat/pf.md "top21"'
+check "spec: a spec under a features= directory other than the default is shared the same way" \
+  'n1="$(runs)"; "$ANT" evidence top21 --tier 1 --batch .ant/work/pa > "$T/t10" 2>&1 && [ "$(runs)" = $((n1 + 1)) ] && grep -q "^verdict: PASS" .ant/work/pa/EVIDENCE.md || { cat "$T/mm-pa" "$T/t10"; false; }'
+member qa 'apprev docs/notes.md "qa"'
+mkedit top22 "sed -i.bak 's|^features=.*|features=specs/features docs/feat docs|' .ant/config && rm -f .ant/config.bak; apprev docs/notes.md top22"
+refused_above "spec: a features dir the top adds to features= does not cover a member's file" top22 .ant/work/qa qa docs/notes.md
 
 # Review r2 (opus lens L4c): a member's records edited during its own run fail it.
 # A find on PATH edits the notes on the digest's second walk lookup (the first is the start's).
