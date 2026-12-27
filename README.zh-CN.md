@@ -135,6 +135,12 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.19.0 的变更
+
+- 红灯的 batch 不必多跑一次就会指出红灯指向哪个变更:`ant evidence <top> --batch ...` 对每个红灯 layer 打印 `! batch attribution: <layer>: <hint>`,top 的报告多一节 `## Batch attribution`。layer 的红灯行(没有对上时改读 `<path>:<line>` / `File "<path>", line <n>` 位置行)提到 batch 中某个变更在其 stack 范围内改过的路径(top 也算)时是 `likely <change> (<path>)`;对上多个时是 `likely one of ...`;某条红灯行曾在同一个 tree 上先红后绿(top 或成员的 `runs.tsv`)时是 `flaky-or-unattributed`;其余是 `unattributed`。只显示 git 的路径。它只是提示、不是判决:成员报告、判决与 exit status 都不变。不做 bisect。
+- `ant evidence` 的红灯行(S-evidence-024)先把每行 log 截到 4096 字符,行尾空白改用从尾端扫描移除:旧的写法遇到长串空白时是平方级(每 4 KB 的空白行约 80 ms,每 MB 要几分钟,而且占着 heavy slot)。
+- antchup 的回复以每个 plan 一行的表格开头:`ant backlog show --plans-md [--lang en|zh-TW|zh-CN] [--since D]` 打印 Markdown 表格,按排名每个声明的 plan 一行,再加 `default`(#、plan、未完成、今天完成、留给 agent 填的空白现况栏),数字与 `--plans` 及 DONE 行相同;格内的 `|` 与反斜杠会转义。接着是接下来的顺序,再按原顺序接 antchup 既有各节;「since your last message」不再重复每个 plan 的行。用 `--since` 时完成栏写出该时间范围。没有声明 plan 时只打印一行说明,不打印表格。
+
 ## 0.18.1 的变更
 
 - `scripts/commit.sh --change <member>` 只在最上层变更的报告成立时才替批次成员跳过 gate:top tree 必须是本仓库的 tree,本仓库的某个 worktree 必须有 top 在该 tree、同一次运行与同一批次的 PASS 报告,并列出此成员与它自己的 tree,且每个 covering layer 都通过;"member k of n" 必须与列出的名字相符。否则打印 `batch cover not taken -- <why>; running the gate` 并运行 gate。新的 `.ant/config` 键 `batch_land_env=<VAR>` 让跳过 gate 另外需要该变量有值(land 包装脚本的标记;与 `gate=` 一样须已提交)。0.18.0 只看成员自己的那一行,直接提交成员时会在没有任何 layer 跑过的 tree 上跳过 gate。固定版本的仓库要重新 vendor kit(commit.sh)。
