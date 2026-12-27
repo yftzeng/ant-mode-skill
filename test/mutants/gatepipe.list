@@ -1,0 +1,11 @@
+# gatepipe: each must make kit/scripts/gate-stdout.test.sh red.
+@@ kit/scripts/gate-stdout.sh
+- if [ -p /dev/stdout ]; then
++ if [ -p /dev/stdin ]; then
+@@ kit/scripts/precommit.sh
+-   on) bash "$REPO/scripts/gate-stdout.sh" precommit || exit $? ;;
++   on) bash "$REPO/scripts/gate-stdout.sh" precommit || true ;;
+-   on) bash "$REPO/scripts/gate-stdout.sh" precommit || exit $? ;;
++   on) ;;
+-   *) echo "precommit: gate_refuse_pipe= takes on or off, not '$grp'" >&2; exit 2 ;;
++   *) ;;
