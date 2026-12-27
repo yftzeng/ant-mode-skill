@@ -940,9 +940,9 @@ check "commit_msg_conventional unset: any subject commits as before" \
 printf 'gate=touch gate-ran\ncommit_msg_conventional=on\n' > .ant/config; gitc add .ant/config; gitc commit -q --no-verify -m "conv on"
 rm -f gate-ran; echo 2 > x
 check "commit_msg_conventional=on: a plain subject commits nothing, runs no gate, names the subject and the form" \
-  '! scripts/commit.sh -q -m "Update things" -m "body" -- x >/dev/null 2>"$T/cv1" && [ "$(an)" = 3 ] && [ ! -e gate-ran ] && grep -q "commit_msg_conventional=on: the subject is not a Conventional Commits subject" "$T/cv1" && grep -qF "Update things" "$T/cv1" && grep -qF "<type>[(<scope>)][!]: <description>" "$T/cv1" || { cat "$T/cv1"; false; }'
+  '! scripts/commit.sh -q -m "Update things" -m "body" -- x >/dev/null 2>"$T/cv1" && [ "$(an)" = 3 ] && [ ! -e gate-ran ] && grep -q "commit_msg_conventional=on: the subject is not a Conventional Commits subject" "$T/cv1" && grep -qx "  subject: Update things" "$T/cv1" && grep -qF "<type>[(<scope>)][!]: <description>" "$T/cv1" || { cat "$T/cv1"; false; }'
 check "commit_msg_conventional=on: a wrong type, case, colon, scope or empty description commits nothing" \
-  'for s in "feature: x" "Feat: x" "feat:x" "feat: " "feat(): x" "feat(a b): x" "feat(a(b)): x" " feat: x" "feat!!: x" "wip"; do ! scripts/commit.sh -q -m "$s" -- x >/dev/null 2>&1 || { echo "committed: $s"; exit 1; }; done; [ "$(an)" = 3 ] && [ ! -e gate-ran ]'
+  'for s in "feature: x" "Feat: x" "feat:x" "feat: " "feat(): x" "feat(a(b)): x" " feat: x" "feat!!: x" "wip"; do ! scripts/commit.sh -q -m "$s" -- x >/dev/null 2>&1 || { echo "committed: $s"; exit 1; }; done; [ "$(an)" = 3 ] && [ ! -e gate-ran ]'
 check "commit_msg_conventional=on: the subject is the first non-blank line of the whole message" \
   '! scripts/commit.sh -q -m "" -m "Bad subject" -- x >/dev/null 2>"$T/cv2" && ! printf "\n\nbad\n\nfeat: hidden\n" | scripts/commit.sh -q -F - -- x >/dev/null 2>&1 && [ "$(an)" = 3 ] && grep -qF "Bad subject" "$T/cv2" || { cat "$T/cv2"; false; }'
 check "commit_msg_conventional=on: --red is checked too" \
@@ -950,7 +950,7 @@ check "commit_msg_conventional=on: --red is checked too" \
 check "commit_msg_conventional=on: a message not given as -m or -F commits nothing, naming them" \
   '! scripts/commit.sh -q -C HEAD -- x >/dev/null 2>"$T/cv3" && ! scripts/commit.sh -q --message=feat:x -- x >/dev/null 2>&1 && [ "$(an)" = 3 ] && grep -q "as -m <text> or -F <file>" "$T/cv3" || { cat "$T/cv3"; false; }'
 check "commit_msg_conventional=on: Conventional subjects commit, scope, bang and leading blank lines included" \
-  'scripts/commit.sh -q -m "feat: one" -- x >/dev/null 2>"$T/cv4" && echo 3 > x && scripts/commit.sh -q -m "fix(api-v2/x.y)!: two" -- x >/dev/null 2>>"$T/cv4" && echo 4 > x && printf "\n\nrefactor(core): three  \n\nbody\n" | scripts/commit.sh -q -F - -- x >/dev/null 2>>"$T/cv4" && [ "$(an)" = 6 ] && [ -e gate-ran ] || { cat "$T/cv4"; false; }'
+  'scripts/commit.sh -q -m "feat: one" -- x >/dev/null 2>"$T/cv4" && echo 3 > x && scripts/commit.sh -q -m "fix(api-v2/x.y, ui core)!: two" -- x >/dev/null 2>>"$T/cv4" && echo 4 > x && printf "\n\nrefactor(core): three  \n\nbody\n" | scripts/commit.sh -q -F - -- x >/dev/null 2>>"$T/cv4" && [ "$(an)" = 6 ] && [ -e gate-ran ] || { cat "$T/cv4"; false; }'
 printf 'gate=touch gate-ran\ncommit_msg_conventional=on\ncommit_msg_subject_allow=^Merge [a-z0-9][a-z0-9-]*: [^ ]\n' > .ant/config; gitc add .ant/config; gitc commit -q --no-verify -m "allow merge"
 echo 5 > x
 check "commit_msg_subject_allow=: a subject it matches commits, one it does not commits nothing" \
