@@ -1,0 +1,35 @@
+# S-evidence-050/051: a red batch names the change its red lines point at.
+@@ libexec/ant-evidence.sh
+# a line seen red then green is blamed after all
+- if (isf) { flaky++; continue }
++ if (0) { flaky++; continue }
+# a flip needs a green run on its tree
+- for (t in seen) if (t in green) {
++ for (t in seen) {
+# each member from the stack's root, not from the member under it
+- --name-only "${b_froms[$i]}" "${b_trees[$i]}"
++ --name-only "$(git rev-list --max-parents=0 HEAD)" "${b_trees[$i]}"
+# the top's own paths left out
+- --name-only "${last_commit}" HEAD --
++ --name-only HEAD HEAD --
+# location lines never read
+- if (!nh && !flaky) { for (w in loc) name_of(w)
++ if (!nh && !flaky) { for (w in loc) continue
+# location lines read even after a flaky red line
+- if (!nh && !flaky) {
++ if (!nh) {
+# a word naming a path tail is not matched
+- if ((w, k) in suf) {
++ if ((w, k) in full) {
+# an absolute path whose tail is a changed path is not matched
+- while ((j = index(s, "/")) > 0) { s = substr(s, j + 1); if ((s, k) in full)
++ while ((j = index(s, "/")) > 0) { s = substr(s, j + 1); if (0)
+# a flip in another layer counts
+- if ($3 != layer || $2 == me) next
++ if ($2 == me) next
+# the log text shown, not git's path
+- if (n == 1) print "likely " nm[one] " (" hits[one] ")" how
++ if (n == 1) print "likely " nm[one] " (" hits[one] ")" how red[1]
+# review r1 (sonnet L1): the reverse tail for any word
+- if (substr(w, 1, 1) != "/") continue
++ if (0) continue

@@ -282,7 +282,15 @@ blame "blame: a Python traceback location names the member" \
 blame "blame: the shown path is git's, not the log's text" \
   "likely p (src/p.sh)" 'FAIL ./src/p.sh: token=hunter2\n'
 check "blame: no log text reaches the attribution lines" \
-  '! grep "batch attribution" "$T/b" | grep -q hunter2 && ! sed -n "/^## Batch attribution/,/^## /p" "$EV6" | grep -q hunter2'
+  '! grep -q hunter2 <<<"$(grep "batch attribution" "$T/b")" && ! grep -q hunter2 <<<"$(sed -n "/^## Batch attribution/,/^## /p" "$EV6")"'
+# Review r1 (sonnet L1): a relative word whose tail is a changed path is
+# another file, not that one.
+blame "blame: a relative path whose tail is a changed path is not that path" \
+  "unattributed (no red line names a path a change in the batch changed)" 'FAIL vendor/other/lib/q.py: boom\n'
+# Review r1 (security lens M1): a long location line costs linear time.
+awk 'BEGIN { s = "FAIL something\n"; s = s "/"; for (i = 0; i < 100000; i++) s = s "a/"; printf "%sx.py:1\n", s }' > "$T/long"
+check "blame: a 200 KB location line is skipped in linear time" \
+  's0=$SECONDS; cp "$T/long" "$T/redout"; ! "$ANT" evidence top6 --tier 1 --batch .ant/work/p,.ant/work/q > "$T/b" 2>&1 && grep -qxF "  ! batch attribution: suite: unattributed (no red line names a path a change in the batch changed)" "$T/b" && [ $((SECONDS - s0)) -lt 20 ] || { tail -5 "$T/b"; false; }'
 # @S-evidence-051
 # Seeded: p's own runs.tsv saw this line red, then green, on one tree.
 TX=1111111111111111111111111111111111111111
@@ -301,5 +309,5 @@ blame "flaky: a flip in another layer is not this layer's" \
   "likely p (test/p.test.sh)" 'FAIL test/p.test.sh: case 7 (exit 1)\n'
 rm -f "$T/red" "$T/redout" .ant/work/p/runs.tsv
 
-echo "$pass passed, $fail failed\"
+echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

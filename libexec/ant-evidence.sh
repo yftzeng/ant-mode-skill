@@ -718,12 +718,89 @@ fi
 # ends BATCH-READY; the top names its members, checked here before any layer
 # runs, runs the layers once on its own tree (the stack), and only a pass
 # turns each member's report into a PASS that names both trees.
+# S-evidence-050/051: a red layer of a batch top -> one hint naming the change
+# (a member, or the top) whose changed paths its red lines name. Inputs: each
+# change's paths over its stack range from git (P), this layer's rows of the
+# top's and members' runs.tsv (R: a line red then green on one tree is
+# flaky), the layer's log (L). Only git's paths and counts are printed.
+batch_blame() {  # <layer>
+  local l="$1" i k rfs=()
+  [ ! -f "$runs_file" ] || [ -L "$runs_file" ] || rfs+=("$runs_file")
+  for i in "${!b_dirs[@]}"; do [ ! -f "${b_dirs[$i]}/runs.tsv" ] || [ -L "${b_dirs[$i]}/runs.tsv" ] || rfs+=("${b_dirs[$i]}/runs.tsv"); done
+  LC_ALL=C awk -F'\t' -v layer="$l" -v me="$run_id" -v esc="$(printf '\033')" -v bel="$(printf '\007')" "$AWK_CUT"'
+  function norm(s) { gsub(/[^A-Za-z_.\/-]/, "", s); return s }
+  function words(s, out,   n, j, w, a) {
+    n = split(s, a, /[^A-Za-z0-9_.\/-]+/)
+    for (j = 1; j <= n; j++) { w = a[j]; sub(/^(\.\/)+/, "", w); sub(/\.+$/, "", w)
+      if (length(w) >= 3 && w ~ /[.\/]/) out[w] = 1 }
+  }
+  function name_of(w,   k, s, j) {  # hits[k] = the path of change k that w names
+    for (k = 1; k <= nk; k++) {
+      if ((w, k) in suf) { if (!(k in hits)) { hits[k] = suf[w, k]; nh++ }; continue }
+      if (substr(w, 1, 1) != "/") continue
+      s = w
+      while ((j = index(s, "/")) > 0) { s = substr(s, j + 1); if ((s, k) in full) { if (!(k in hits)) { hits[k] = full[s, k]; nh++ }; break } }
+    }
+  }
+  mode == "P" {
+    k = $1 + 0; if (k > nk) nk = k; nm[k] = $2; p = $3
+    if (p == "" || substr(p, 1, 1) == "\"" || index(p, "|")) next
+    if (!((p, k) in full)) full[p, k] = p
+    s = p; if (!((s, k) in suf)) suf[s, k] = p
+    while ((j = index(s, "/")) > 0) { s = substr(s, j + 1); if (!((s, k) in suf)) suf[s, k] = p }
+    next
+  }
+  mode == "R" {
+    if ($3 != layer || $2 == me) next
+    if ($4 == "pass") green[$1] = 1
+    else if ($4 == "FAIL" && $8 != "") seen[$1] = seen[$1] "\n" $8
+    next
+  }
+  mode == "L" {
+    gsub(esc "\\][^" bel esc "]*(" bel "|" esc "\\\\)?", ""); gsub(esc "\\[[0-9;?]*[A-Za-z]", "")
+    gsub(/[\t\r\v\f]/, " "); sub(/^ +/, ""); sub(/ +$/, "")
+    # Bounded (review r1, security lens M1): a red line is cut to 120
+    # characters, a location to 512, and at most 1000 of each are read, so
+    # a hostile log costs time linear in its size.
+    if ($0 ~ /^(✗|FAIL|ERROR|not ok)/) { if (nr < 1000 && !dup[$0]++) red[++nr] = cut($0, 120); next }
+    if (nl >= 1000) next
+    $0 = substr($0, 1, 600)
+    if (match($0, /^[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+/) && RLENGTH <= 512) { w = substr($0, RSTART, RLENGTH); sub(/:[0-9]+$/, "", w); nl++; words(w, loc) }
+    else if (match($0, /^File "[^"]+", line [0-9]+/) && RLENGTH <= 512) { w = substr($0, 7, RLENGTH - 6); sub(/", line [0-9]+$/, "", w); nl++; words(w, loc) }
+  }
+  END {
+    for (t in seen) if (t in green) {
+      ns = split(seen[t], segs, "\n")
+      for (j = 1; j <= ns; j++) { nq = split(substr(segs[j], 1, 2000), parts, " · "); for (q = 1; q <= nq; q++) { parts[q] = substr(parts[q], 1, 512); v = norm(parts[q]); if (v != "") fl[v] = 1; words(parts[q], fw) } }
+    }
+    flaky = 0
+    for (r = 1; r <= nr; r++) {
+      split("", ws); words(red[r], ws); isf = (norm(red[r]) in fl)
+      if (!isf) for (w in ws) if (w in fw) { isf = 1; break }
+      if (isf) { flaky++; continue }
+      for (w in ws) name_of(w)
+    }
+    how = ""
+    if (!nh && !flaky) { for (w in loc) name_of(w); how = ", from a location line" }
+    n = 0; for (k = 1; k <= nk; k++) if (k in hits) { n++; one = k; names = names (n > 1 ? ", " : "") nm[k]; paths = paths (n > 1 ? "; " : "") nm[k] ": " hits[k] }
+    if (n == 1) print "likely " nm[one] " (" hits[one] ")" how
+    else if (n > 1) print "likely one of " names " (" paths ")" how
+    else if (flaky) print "flaky-or-unattributed (" flaky " red line(s) were red, then green, on one tree in an earlier run)"
+    else print "unattributed (no red line names a path a change in the batch changed)"
+  }' mode=P <(
+    for i in "${!b_dirs[@]}"; do
+      k=$((i + 1))
+      git -c core.quotePath=false diff --no-renames --ignore-submodules=none --name-only "${b_froms[$i]}" "${b_trees[$i]}" -- 2>/dev/null | sed "s|^|$k	${b_names[$i]}	|"
+    done
+    git -c core.quotePath=false diff --no-renames --ignore-submodules=none --name-only "${last_commit}" HEAD -- 2>/dev/null | sed "s|^|$(( ${#b_dirs[@]} + 1 ))	$name	|"
+  ) mode=R ${rfs[@]+"${rfs[@]}"} mode=L "$logs/$l.log"
+}
 batch_fail() {  # <reason> -- nothing ran
   rm -f "$dir/EVIDENCE.md"
   echo "  ✗ $1"
   echo "ant evidence: FAILED (batch: $1; nothing ran)"; exit 1
 }
-b_dirs=() b_names=() b_trees=() b_digests=() b_evs=() b_tmps=() b_manifests=""
+b_dirs=() b_names=() b_trees=() b_digests=() b_evs=() b_tmps=() b_froms=() b_manifests="" red_layers=()
 if [ "$batch_member" = 1 ] || [ "$batch_set" = 1 ]; then
   [ "$(evidence_mode)" != commit ] || batch_fail "evidence=commit and a batch do not go together: a member's committed report would be another worktree's file"
   head_tree="$(git rev-parse -q --verify 'HEAD^{tree}' || echo none)"
@@ -793,6 +870,7 @@ if [ "$batch_set" = 1 ]; then
     last_pos="$pos"
     ! grep -q '^- dependency manifests changed since ' <<<"$(sed -n '1,/^## /p' "$ev")" || b_manifests="$b_manifests $m"
     b_dirs+=("$d") b_names+=("$m") b_trees+=("$m_tree") b_digests+=("$m_dig") b_evs+=("$(git hash-object -- "$ev")")
+    b_froms+=("$m_from")
   done
 fi
 
@@ -886,7 +964,7 @@ while IFS='|' read -r l_name l_tier l_expect l_cmd || [ -n "$l_name" ]; do
   fi
   rows="$rows| $l_name | $l_tier | $l_expect | $result | $rc | ${secs}s | ${logs#"$ROOT"/}/$l_name.log |\n"
   red_n=0 red=""
-  if [ "$result" != pass ]; then red="$(red_lines "$logs/$l_name.log")"; red_n="${red%%$'\t'*}"; red="$(cell "${red#*$'\t'}")"; fi
+  if [ "$result" != pass ]; then red="$(red_lines "$logs/$l_name.log")"; red_n="${red%%$'\t'*}"; red="$(cell "${red#*$'\t'}")"; red_layers+=("$l_name"); fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$before" "$run_id" "$l_name" "${result%%:*}" "$rc" "$secs" "${red_n:-0}" "$red" >> "$runs_file"
   inflight=""
 done < "$conf_file"
@@ -900,6 +978,15 @@ rows="$rows$walk_rows$outcome_row"
 after="$(source_tree)" || after="unreadable"
 reruns="$(cell "$(reruns_of head)")" reruns_body="$(reruns_of body)"
 [ -z "$reruns" ] || echo "  ! reruns: $reruns"
+blame_rows=""
+if [ "${#b_dirs[@]}" -gt 0 ] && [ "${#red_layers[@]}" -gt 0 ]; then
+  for l in "${red_layers[@]}"; do
+    h="$(cell "$(batch_blame "$l" | strip_unsafe)")"
+    [ -n "$h" ] || h="unattributed (the attribution could not be read)"
+    echo "  ! batch attribution: $l: $h"
+    blame_rows="$blame_rows- $l: $h"$'\n'
+  done
+fi
 
 reasons=""
 [ "$bad" -gt 0 ] && reasons="$bad layer(s) failed"
@@ -1066,6 +1153,14 @@ if [ "$(evidence_mode)" = commit ]; then report="$(evidence_dir)/$(date -u +%Y-%
     echo
     # shellcheck disable=SC2154  # set by record_checks / record_skip (ant-records.sh)
     sed 's/^/> /' <<<"$fm_text"
+    echo
+  fi
+  if [ -n "$blame_rows" ]; then
+    echo "## Batch attribution"
+    echo
+    echo "A hint from the red lines, never a verdict (S-evidence-050): drop the change it names and run the top again."
+    echo
+    printf '%s' "$blame_rows"
     echo
   fi
   echo "## Honest notes"
