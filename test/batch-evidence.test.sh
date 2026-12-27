@@ -291,6 +291,15 @@ blame "blame: a relative path whose tail is a changed path is not that path" \
 awk 'BEGIN { s = "FAIL something\n"; s = s "/"; for (i = 0; i < 100000; i++) s = s "a/"; printf "%sx.py:1\n", s }' > "$T/long"
 check "blame: a 200 KB location line is skipped in linear time" \
   's0=$SECONDS; cp "$T/long" "$T/redout"; ! "$ANT" evidence top6 --tier 1 --batch .ant/work/p,.ant/work/q > "$T/b" 2>&1 && grep -qxF "  ! batch attribution: suite: unattributed (no red line names a path a change in the batch changed)" "$T/b" && [ $((SECONDS - s0)) -lt 20 ] || { tail -5 "$T/b"; false; }'
+# Review r2 (security lens M2): a long run of spaces ending a line costs linear time.
+awk 'BEGIN { s = "FAIL x"; for (i = 0; i < 80000; i++) s = s " "; printf "%sx \n", s }' > "$T/long"
+check "blame: an 80 KB run of spaces in a red line is read in linear time" \
+  's0=$SECONDS; cp "$T/long" "$T/redout"; ! "$ANT" evidence top6 --tier 1 --batch .ant/work/p,.ant/work/q > "$T/b" 2>&1 && grep -q "  ! batch attribution: suite: " "$T/b" && [ $((SECONDS - s0)) -lt 20 ] || { tail -5 "$T/b"; false; }'
+# Review r2 (security lens M1): many red rows of runs.tsv on one tree cost linear time.
+awk -v t=2222222222222222222222222222222222222222 'BEGIN { x = sprintf("%2000s", ""); gsub(/ /, "x", x); for (i = 0; i < 10000; i++) printf "%s\tr%d/1\tsuite\tFAIL\t1\t1\t1\tFAIL %s\n", t, i, x; printf "%s\tg/1\tsuite\tpass\t0\t1\t0\t\n", t }' > .ant/work/q/runs.tsv
+check "flaky: 10000 red rows of 2000 characters on one tree are read in linear time" \
+  's0=$SECONDS; printf "FAIL lib/q.py\n" > "$T/redout"; ! "$ANT" evidence top6 --tier 1 --batch .ant/work/p,.ant/work/q > "$T/b" 2>&1 && grep -qxF "  ! batch attribution: suite: likely q (lib/q.py)" "$T/b" && [ $((SECONDS - s0)) -lt 20 ] || { tail -5 "$T/b"; false; }'
+rm -f .ant/work/q/runs.tsv
 # @S-evidence-051
 # Seeded: p's own runs.tsv saw this line red, then green, on one tree.
 TX=1111111111111111111111111111111111111111

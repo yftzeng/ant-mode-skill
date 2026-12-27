@@ -207,7 +207,8 @@ function cut(s, n,   i, c, len) {
 # " · "-joined, "+<k> more" for the rest. The caller passes them through cell.
 red_lines() {
   LC_ALL=C awk -v esc="$(printf '\033')" -v bel="$(printf '\007')" "$AWK_CUT"'
-    { gsub(esc "\\][^" bel esc "]*(" bel "|" esc "\\\\)?", "")
+    { $0 = substr($0, 1, 4096)
+      gsub(esc "\\][^" bel esc "]*(" bel "|" esc "\\\\)?", "")
       gsub(esc "\\[[0-9;?]*[A-Za-z]", "")
       gsub(/[\t\r\v\f]/, " "); sub(/^ +/, ""); sub(/ +$/, "") }
     /^(✗|FAIL|ERROR|not ok)/ && !seen[$0]++ { n++; if (n <= 3) out = out (n > 1 ? " · " : "") cut($0, 120) }
@@ -753,10 +754,13 @@ batch_blame() {  # <layer>
   mode == "R" {
     if ($3 != layer || $2 == me) next
     if ($4 == "pass") green[$1] = 1
-    else if ($4 == "FAIL" && $8 != "") seen[$1] = seen[$1] "\n" $8
+    else if ($4 == "FAIL" && $8 != "" && nf < 1000) { ft[++nf] = $1; fv[nf] = substr($8, 1, 2000) }
     next
   }
   mode == "L" {
+    # Cut first (review r2, security lens M2): the space trim below retries
+    # at every position of a long run of spaces.
+    $0 = substr($0, 1, 4096)
     gsub(esc "\\][^" bel esc "]*(" bel "|" esc "\\\\)?", ""); gsub(esc "\\[[0-9;?]*[A-Za-z]", "")
     gsub(/[\t\r\v\f]/, " "); sub(/^ +/, ""); sub(/ +$/, "")
     # Bounded (review r1, security lens M1): a red line is cut to 120
@@ -769,9 +773,8 @@ batch_blame() {  # <layer>
     else if (match($0, /^File "[^"]+", line [0-9]+/) && RLENGTH <= 512) { w = substr($0, 7, RLENGTH - 6); sub(/", line [0-9]+$/, "", w); nl++; words(w, loc) }
   }
   END {
-    for (t in seen) if (t in green) {
-      ns = split(seen[t], segs, "\n")
-      for (j = 1; j <= ns; j++) { nq = split(substr(segs[j], 1, 2000), parts, " · "); for (q = 1; q <= nq; q++) { parts[q] = substr(parts[q], 1, 512); v = norm(parts[q]); if (v != "") fl[v] = 1; words(parts[q], fw) } }
+    for (j = 1; j <= nf; j++) if (ft[j] in green) {
+      { nq = split(fv[j], parts, " · "); for (q = 1; q <= nq; q++) { parts[q] = substr(parts[q], 1, 512); v = norm(parts[q]); if (v != "") fl[v] = 1; words(parts[q], fw) } }
     }
     flaky = 0
     for (r = 1; r <= nr; r++) {
