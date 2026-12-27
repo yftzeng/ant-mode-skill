@@ -9,10 +9,11 @@
 #   ant change new|outcome|approve|status <name>  one requirement or bug: its base, outcome and approval
 #   ant approval [auto|human]               is spec approval a human step (default auto)
 #   ant evidence-mode [trailer|commit]      where EVIDENCE goes (default trailer)
-#   ant evidence <name> --tier 1|2|3|4 [--because "<why>"] [--no-wait] [--rank <n|plan>]
+#   ant evidence <name> --tier 1|2|3|4 [--because "<why>"] [--no-wait] [--rank <n|plan>] [--hold-to-land]
 #                [--batch-member | --batch <member dir>[,...]]
 #                                           lint and run .ant/gauntlet.conf, write EVIDENCE.md;
 #                                           a batch: members check all but the layers, the top runs them once
+#   ant slot show | release <name> [--force "<why>"]   the host's heavy slot; a land script gives back a land hold
 #   ant gauntlet lint|suggest               layers that cannot fail | candidate layers for this repo
 #   ant setup --author <model> | --show | --set <key>=<value>   the settings a person decides, one question each
 #   ant review setup|plan --author <model>  which models review each tier | who to spawn for one change
@@ -54,7 +55,7 @@ usage() { sed -n '/^#   ant /p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; 
 
 cmd="${1:-}"
 case "$cmd" in
-  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|pin|upstream|usage|claude-batch|brief|verdict|nightly|backlog|status|metrics|pending|capabilities|claim)
+  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|pin|upstream|usage|claude-batch|brief|verdict|nightly|backlog|status|metrics|pending|capabilities|claim|slot)
     shift
     exec bash "$ANT_HOME/libexec/ant-$cmd.sh" "$@" ;;
   approval|evidence-mode)

@@ -67,6 +67,10 @@
 # Waiters queue by plan rank, then arrival (S-evidence-044/045): a ticket each
 # in <slot dir>/queue, and only the best live one tries the lock. The rank:
 # --rank <n|plan>, else .ant/work/<name>/plan, else last.
+# --hold-to-land (S-evidence-052..055): a pass keeps the slot as a land hold
+# until ant slot release <name> (the land script, on every way out) or its
+# deadline, land_hold_minutes= at HEAD (default 30); the holder's own rerun
+# takes it over at once. Off by default.
 #
 # Dependency manifests are diffed against the same base. When one changed, the
 # layer named by `deps_layer=` in .ant/config (default deps) runs whatever its
@@ -76,20 +80,23 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # shellcheck source=./ant-records.sh
 . "$(dirname "${BASH_SOURCE[0]}")/ant-records.sh"
+# shellcheck source=./heavy-slot.sh
+. "$(dirname "${BASH_SOURCE[0]}")/heavy-slot.sh"
 
 name="${1:-}"
 [[ "$name" =~ $NAME_ERE ]] || { echo "ant evidence: '$name' is not a plain name" >&2; exit 2; }
-tier="" because="" because_set=0 no_wait=0 rank_arg="" rank_set=0 batch_member=0 batch_arg="" batch_set=0
+tier="" because="" because_set=0 no_wait=0 rank_arg="" rank_set=0 batch_member=0 batch_arg="" batch_set=0 hold_to_land=0
 shift
 while [ $# -gt 0 ]; do
   case "$1" in
     --tier) tier="${2:-}"; shift 2 || shift ;;
     --because) because="${2-}"; because_set=1; shift 2 || shift ;;
     --no-wait) no_wait=1; shift ;;
+    --hold-to-land) hold_to_land=1; shift ;;
     --rank) rank_arg="${2-}"; rank_set=1; shift 2 || shift ;;
     --batch-member) batch_member=1; shift ;;
     --batch) batch_arg="${2-}"; batch_set=1; shift 2 || shift ;;
-    *) echo "ant evidence: unknown argument '$1' -- ant evidence <name> --tier N [--because \"<why>\"] [--no-wait] [--rank <n|plan>] [--batch-member | --batch <member dir>[,...]]" >&2; exit 2 ;;
+    *) echo "ant evidence: unknown argument '$1' -- ant evidence <name> --tier N [--because \"<why>\"] [--no-wait] [--rank <n|plan>] [--hold-to-land] [--batch-member | --batch <member dir>[,...]]" >&2; exit 2 ;;
   esac
 done
 [ "$batch_member" = 0 ] || [ "$batch_set" = 0 ] || { echo "ant evidence: --batch-member and --batch are two ends of one batch -- give one" >&2; exit 2; }
@@ -380,6 +387,9 @@ runs_file="$dir/runs.tsv" run_id="$(date -u +%Y-%m-%dT%H:%M:%SZ)/$$" inflight=""
 layer_pid="" pre_bang=""
 on_signal() {  # <rc>
   local n=0
+  # A land hold written just before the signal goes too: an interrupt keeps
+  # nothing (S-evidence-052); the EXIT trap removes it as the run's own.
+  [ "${slot_held:-0}" != 1 ] || slot_mine=1
   # A signal between the fork and "layer_pid=$!" (bash runs traps between
   # commands) found no group to stop and left the layer running. $! already
   # names the child then; pre_bang tells it from an older background job.
@@ -408,9 +418,10 @@ trap 'on_signal 143' TERM
 # rename) and a takeover lock so that takers of one stale lock go one at a
 # time. heavy_slot= is read from HEAD's .ant/config only: a working edit
 # cannot let a run skip the queue it is in.
-slot_state=pending slot_mine=0 slot_guard=0 slot_wait=0 slot_for="" slot_over=""
+slot_state=pending slot_mine=0 slot_held=0 slot_guard=0 slot_wait=0 slot_for="" slot_over=""
 slot_dir="" slot_lock="" slot_self_start="" slot_desc="" slot_who="" stale_from=""
-o_pid="" o_start="" o_since="" o_repo="" o_change="" o_raw=""
+# Set by heavy-slot.sh, declared here for shellcheck.
+o_pid="" o_start="" o_repo="" o_change="" o_raw="" o_hold="" hold_why=""
 q_dir="" q_mine="" q_next="" my_arrival="" my_rank=last my_rank_src="none declared"
 heavy_committed="$(git show HEAD:.ant/config 2>/dev/null | sed -n 's/^heavy_slot=//p' | head -1 | sed 's/[[:space:]]*$//')"
 if [ "$heavy_committed" = off ]; then slot_state=off
@@ -419,59 +430,54 @@ else
     echo "  ! heavy_slot=off in the working .ant/config is not committed -- the committed value counts: the slot is taken"
   case "$heavy_committed" in ""|on) ;; *) echo "  ! heavy_slot=$(cell "${heavy_committed:0:40}") at HEAD is neither on nor off: the slot is taken" ;; esac
 fi
-# A process's start time in clock ticks since boot: field 22 of
-# /proc/<pid>/stat, counted after the last ")" (the command name may hold
-# spaces and parentheses). "-" where there is no /proc (macOS, the BSDs).
-proc_start() {
-  local l
-  [ -r "/proc/$1/stat" ] || { echo -; return 0; }
-  l="$(cat "/proc/$1/stat" 2>/dev/null)" || { echo -; return 0; }
-  l="${l##*) }"
-  # shellcheck disable=SC2086  # split into its fields on purpose
-  set -- $l
-  echo "${20:--}"
-}
-# Whether the owner's process still runs: 0 alive, 1 gone, 2 a reused pid.
-# kill -0 plus the start time where /proc exists; kill -0 alone elsewhere,
-# where a reused pid reads as alive (a wait, never two holders). Never a
-# process listing: a pattern matches other processes.
-slot_alive() {  # <pid> <start>
-  local now
-  [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -gt 0 ] || return 1
-  kill -0 "$1" 2>/dev/null || return 1
-  { [ -d /proc/self ] && [ "$2" != - ]; } || return 0
-  now="$(proc_start "$1")"
-  [ "$now" != - ] || return 1
-  [ "$now" = "$2" ] || return 2
-}
-# The owner file, read whole and bounded; 1 when there is none.
-slot_read() {
-  local k v
-  o_pid="" o_start="" o_since="" o_repo="" o_change="" o_raw=""
-  [ -f "$slot_lock/owner" ] && [ ! -L "$slot_lock/owner" ] || return 1
-  o_raw="$(head -c 4096 "$slot_lock/owner" 2>/dev/null)" || return 1
-  while IFS='=' read -r k v; do
-    case "$k" in
-      pid) [[ "$v" =~ ^[0-9]{1,10}$ ]] && o_pid="$v" ;; start) [[ "$v" =~ ^([0-9]{1,20}|-)$ ]] && o_start="$v" ;;
-      since) o_since="$(cell "${v:0:40}")" ;; repo) o_repo="$(cell "${v:0:300}")" ;; change) o_change="$(cell "${v:0:80}")" ;;
-    esac
-  done <<<"$o_raw"
-  return 0
-}
+# S-evidence-052: land_hold_minutes= from HEAD's .ant/config, as heavy_slot=.
+land_min=30
+if [ "$hold_to_land" = 1 ]; then
+  land_committed="$(git show HEAD:.ant/config 2>/dev/null | sed -n 's/^land_hold_minutes=//p' | head -1 | sed 's/[[:space:]]*$//')"
+  if [[ "$land_committed" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$land_committed" -le "$LAND_HOLD_MAX_MIN" ]; then land_min="$land_committed"
+  elif [ -n "$land_committed" ]; then echo "  ! land_hold_minutes=$(cell "${land_committed:0:40}") at HEAD is not a whole number 1-$LAND_HOLD_MAX_MIN -- the default, 30"; fi
+fi
 slot_write() {
   local t="$slot_lock/owner.$$"
   printf 'pid=%s\nstart=%s\nsince=%s\nrepo=%s\nchange=%s\n' "$$" "$slot_self_start" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${ROOT//$'\n'/ }" "$name" > "$t" &&
     mv -f "$t" "$slot_lock/owner"
+}
+# The owner just read is a land hold of this run's own change, from this
+# repository (S-evidence-053).
+my_repo="${ROOT//$'\n'/ }"; my_repo="$(cell "${my_repo:0:300}")"
+slot_own_hold() { [ "$o_hold" = land ] && [ "$o_change" = "$name" ] && [ "$o_repo" = "$my_repo" ]; }
+# S-evidence-052: a pass of a land-bound run keeps the lock it owns as a land
+# hold, its owner file rewritten whole; the EXIT trap then leaves it.
+slot_hold() {
+  local now dl t until_
+  [ "$slot_mine" = 1 ] && slot_read && [ "$o_pid" = "$$" ] && [ "$o_start" = "$slot_self_start" ] || return 1
+  now="$(date +%s)"; dl=$((now + land_min * 60))
+  until_="$(date -u -d "@$dl" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$dl" +%Y-%m-%dT%H:%M:%SZ)"
+  t="$slot_lock/owner.$$"
+  printf 'hold=land\npid=%s\nstart=%s\nsince=%s\nrepo=%s\nchange=%s\nheld=%s\ndeadline=%s\nuntil=%s\nbatch=%s\n' "$$" "$slot_self_start" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${ROOT//$'\n'/ }" "$name" "$now" "$dl" "$until_" "${b_names[*]+${b_names[*]}}" > "$t" &&
+    mv -f "$t" "$slot_lock/owner" || return 1
+  slot_held=1 slot_mine=0
+  echo "  - the heavy slot is kept as a land hold of $name until $until_: ant slot release $name when the land ends"
 }
 # One try: 0 taken, 1 busy (slot_desc, slot_who say by whom), 3 try again now.
 slot_try() {
   local rc why had=0 took=0 before
   if mkdir "$slot_lock" 2>/dev/null; then slot_mine=1; slot_write; return 0; fi
   if slot_read; then
-    had=1
-    slot_who="$o_change in $o_repo (pid $o_pid)" slot_desc="$o_change in $o_repo since $o_since (pid $o_pid)"
-    slot_alive "$o_pid" "$o_start"; rc=$?
-    case "$rc" in 0) return 1 ;; 1) why="pid $o_pid is gone" ;; *) why="pid $o_pid is another process now" ;; esac
+    had=1 slot_desc="$(slot_holder)"
+    if [ "$o_hold" = land ]; then
+      # S-evidence-053/055: a land hold is judged by its deadline, never its
+      # pid; the holding change's own rerun takes it over at once.
+      slot_who="$o_change in $o_repo (land hold)"
+      if slot_own_hold; then why="its own land hold"
+      elif hold_live; then return 1
+      else why="$hold_why"; fi
+    else
+      slot_who="$o_change in $o_repo (pid $o_pid)"
+      slot_alive "$o_pid" "$o_start"; rc=$?
+      case "$rc" in 0) return 1 ;; 1) why="pid $o_pid is gone" ;; *) why="pid $o_pid is another process now" ;; esac
+    fi
     stale_from="$o_change in $o_repo ($why)"
   else
     [ -d "$slot_lock" ] || return 3  # given back since the mkdir
@@ -605,27 +611,16 @@ heavy_release() {
   rm -rf "$slot_lock"; slot_mine=0
 }
 heavy_take() {
-  local t0=$SECONDS waited=0 r
+  local t0=$SECONDS waited=0 r d
   [ "$slot_state" = pending ] || return 0
   # A run started from a layer of a holder looks in the holder's directory
-  # (its ANT_HEAVY_HELD, "<lock> <pid> <start>"): the layer's environment has
-  # no XDG_RUNTIME_DIR, so the default would name another one (review r2 opus L1).
-  local held_lock="${ANT_HEAVY_HELD:-}"; held_lock="${held_lock% * *}"
-  if [ -n "${ANT_HEAVY_DIR:-}" ]; then slot_dir="$ANT_HEAVY_DIR"
-  elif [ -n "${ANT_HEAVY_HELD:-}" ] && [ "$held_lock" != "$ANT_HEAVY_HELD" ] && [ "${held_lock%/lock}" != "$held_lock" ]; then slot_dir="${held_lock%/lock}"
-  else slot_dir="${XDG_RUNTIME_DIR:-/tmp}/ant-heavy-$(id -u)"; fi
-  case "$slot_dir" in /*) ;; *)
-    echo "  ✗ ANT_HEAVY_DIR must be an absolute path (it is '$(cell "${slot_dir:0:120}")')"
-    echo "ant evidence: FAILED (the heavy slot's directory is not an absolute path; nothing ran)"; exit 1 ;; esac
-  # A trailing / would make the link test follow the link.
-  while [ "$slot_dir" != / ] && [ "${slot_dir%/}" != "$slot_dir" ]; do slot_dir="${slot_dir%/}"; done
+  # (its ANT_HEAVY_HELD): the layer's environment has no XDG_RUNTIME_DIR, so
+  # the default would name another one (review r2 opus L1).
+  slot_dir_find || { echo "ant evidence: FAILED (the heavy slot's directory is not an absolute path; nothing ran)"; exit 1; }
   [ -L "$slot_dir" ] || [ -e "$slot_dir" ] || { mkdir -p "$(dirname "$slot_dir")" 2>/dev/null; mkdir -m 700 "$slot_dir" 2>/dev/null; }
-  # Another user who can write in it could plant a live holder or a takeover.
-  if [ -L "$slot_dir" ] || [ ! -d "$slot_dir" ] || [ ! -O "$slot_dir" ] || [ -n "$(find "$slot_dir" -maxdepth 0 \( -perm -020 -o -perm -002 \) 2>/dev/null)" ]; then
-    echo "  ✗ $(cell "${slot_dir:0:200}") is a link or not a directory of this user's (or others can write in it) -- chmod go-w it, remove it, or set ANT_HEAVY_DIR to a directory of your own"
-    echo "ant evidence: FAILED (the heavy slot's directory is not usable; nothing ran)"; exit 1
-  fi
-  slot_lock="$slot_dir/lock" slot_self_start="$(proc_start "$$")"
+  slot_dir_ok "$slot_dir" "chmod go-w it, remove it, or set ANT_HEAVY_DIR to a directory of your own" ||
+    { echo "ant evidence: FAILED (the heavy slot's directory is not usable; nothing ran)"; exit 1; }
+  slot_self_start="$(proc_start "$$")"
   # A run started from a layer of the holder: its ANT_HEAVY_HELD names the
   # lock and its live owner exactly. Waiting would wait on itself.
   if [ -n "${ANT_HEAVY_HELD:-}" ] && slot_read && [ "$ANT_HEAVY_HELD" = "$slot_lock $o_pid $o_start" ] && slot_alive "$o_pid" "$o_start"; then
@@ -642,20 +637,27 @@ heavy_take() {
   q_mine="$q_dir/t.$$" my_arrival="$(date +%s)"; q_write
   while :; do
     q_touch
-    # Behind a better live ticket: no try at the lock (r 2).
-    if q_best; then r=2; else slot_try; r=$?; fi
+    # Behind a better live ticket: no try at the lock (r 2) -- unless the lock
+    # is this change's own land hold, which the queue may be waiting on.
+    if [ -d "$slot_lock" ] && slot_read && slot_own_hold; then slot_try; r=$?
+    elif q_best; then r=2; else slot_try; r=$?; fi
     [ "$r" -ne 0 ] || break
     if [ "$r" -eq 3 ]; then sleep 0.2; continue; fi
     if [ "$r" -eq 2 ]; then
       # Named by the holder while there is one, else by the waiter next in line.
       if [ -d "$slot_lock" ] && slot_read && [ -n "$o_pid" ]; then
-        slot_who="$o_change in $o_repo (pid $o_pid)" slot_desc="held by $o_change in $o_repo since $o_since (pid $o_pid)"
+        slot_who="$o_change in $o_repo (pid $o_pid)" slot_desc="held by $(slot_holder)"
+        [ "$o_hold" != land ] || slot_who="$o_change in $o_repo (land hold)"
       else slot_who="$q_next" slot_desc="next for $q_next"; fi
     else slot_desc="held by $slot_desc"; fi
     if [ "$no_wait" = 1 ]; then echo "ant evidence: BUSY (the heavy slot is $slot_desc; --no-wait)"; exit 75; fi
     # One line when the wait starts, none per poll.
     if [ "$waited" = 0 ]; then
-      case "$slot_desc" in "next for "*) echo "ant evidence: waiting for the heavy slot: next is $q_next" ;; *) echo "ant evidence: waiting for the heavy slot $slot_desc" ;; esac
+      case "$slot_desc" in
+        "next for "*) echo "ant evidence: waiting for the heavy slot: next is $q_next" ;;
+        *" until its land (since "*) d="${slot_desc#held by }"; echo "ant evidence: waiting for the heavy slot: ${d%% until its land (since *} holds it until its land${d##* until its land}" ;;
+        *) echo "ant evidence: waiting for the heavy slot $slot_desc" ;;
+      esac
       waited=1 slot_for="$slot_who"
     fi
     sleep 1
@@ -1200,6 +1202,12 @@ for i in "${!b_tmps[@]}"; do
 done
 if [ "${#b_tmps[@]}" -gt 0 ] && [ -n "$reasons" ]; then
   { sed '$d' "$dir/EVIDENCE.md"; echo "verdict: FAILED ($reasons)"; } > "$dir/.EVIDENCE.md.v" && mv -f "$dir/.EVIDENCE.md.v" "$dir/EVIDENCE.md"
+fi
+# S-evidence-052: a land-bound pass keeps the slot it took; any other way
+# out gives it back (the EXIT trap).
+if [ "$hold_to_land" = 1 ] && [ -z "$reasons" ]; then
+  if [ "$slot_mine" = 1 ]; then slot_hold || echo "  ! --hold-to-land: no land hold (the slot's owner file is not this run's)"
+  else echo "  ! --hold-to-land: no land hold ($(slot_line_state))"; fi
 fi
 if [ -n "$reasons" ]; then echo "ant evidence: FAILED ($reasons)"; exit 1
 elif [ "$batch_member" = 1 ]; then echo "ant evidence: BATCH-READY ($b_wait layer(s) wait for the batch top)"
