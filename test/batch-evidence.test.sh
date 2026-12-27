@@ -225,6 +225,48 @@ mkchange top5
 check "stack: a bottom member that changed nothing since its base is refused before any layer" \
   'n1="$(runs)"; ! "$ANT" evidence top5 --tier 1 --batch .ant/work/h > "$T/t8" 2>&1 && grep -q "member h changed nothing since" "$T/t8" && [ "$(runs)" = "$n1" ] || { cat "$T/m7" "$T/t8"; false; }'
 
+# batchspec (2026-12-28): members that only append to a feature spec's
+# Revisions share it; any other overlap is refused as before.
+mkdir -p specs/features docs
+printf '# sp\n\n```gherkin\nFeature: sp\n  Scenario: one\n    Given x\n```\n\n## Notes\n\n- a note\n\n## Revisions\n\n- 2026-12-01 first\n' > specs/features/sp.md
+printf '# notes\n\n## Revisions\n\n- 2026-12-01 first\n' > docs/notes.md
+"$ANT" spec index >/dev/null 2>&1
+git add specs docs/notes.md; git commit -q --no-verify -m "specs"
+apprev() { printf -- '- 2026-12-28 %s\n' "$2" >> "$1"; }  # <file> <text>
+editscen() { awk -v w="$1" '{ sub(/Given [a-z]+$/, "Given " w) } 1' specs/features/sp.md > "$T/sp" && cat "$T/sp" > specs/features/sp.md; }
+addnote() { awk '1; $0 == "- a note" { print "- another note" }' specs/features/sp.md > "$T/sp" && cat "$T/sp" > specs/features/sp.md; }
+mkedit() {  # <name> <command> -- one commit: f-<name> plus what the command edits
+  "$ANT" change new "$1" --outcome "a user sees $1" >/dev/null 2>&1
+  printf 'Outcome: VERIFIED ran %s [outcome %s]\n' "$1" "$(git hash-object ".ant/work/$1/outcome")" > ".ant/work/$1/walk"
+  echo "$1" > "f-$1"; eval "$2"; "$ANT" spec index >/dev/null 2>&1; git add "f-$1"; git add -u; git commit -q --no-verify -m "feat: $1"
+  "$ANT" change approve "$1" --by "approved" >/dev/null 2>&1
+}
+member() { mkedit "$1" "$2"; "$ANT" evidence "$1" --tier 1 --batch-member > "$T/mm-$1" 2>&1; }
+refused_above() {  # <title> <top> <member dir list> <member> <path>
+  local n1; n1="$(runs)"
+  if ! "$ANT" evidence "$2" --tier 1 --batch "$3" > "$T/rs" 2>&1 && grep -qF "member $4: $5 changed above it in the stack" "$T/rs" && [ "$(runs)" = "$n1" ]; then ok "$1"; else bad "$1"; cat "$T/rs"; fi
+}
+member ra 'apprev specs/features/sp.md "ra"'
+member rb 'apprev specs/features/sp.md "rb"'
+mkedit top7 'apprev specs/features/sp.md "top7"'
+check "spec: members that only append to a spec's Revisions share it, and the batch runs" \
+  'n1="$(runs)"; "$ANT" evidence top7 --tier 1 --batch .ant/work/ra,.ant/work/rb > "$T/t9" 2>&1 && [ "$(runs)" = $((n1 + 1)) ] && grep -q "^verdict: PASS" .ant/work/ra/EVIDENCE.md && grep -q "^verdict: PASS" .ant/work/rb/EVIDENCE.md || { cat "$T/mm-ra" "$T/mm-rb" "$T/t9"; false; }'
+member sa 'apprev specs/features/sp.md "sa"'
+mkedit top8 'editscen y'
+refused_above "spec: a scenario line edited above a member that appended to Revisions is refused" top8 .ant/work/sa sa specs/features/sp.md
+member sb 'editscen z'
+mkedit top9 'apprev specs/features/sp.md "top9"'
+refused_above "spec: a member that edited a scenario line is refused when Revisions is appended above it" top9 .ant/work/sb sb specs/features/sp.md
+member na 'apprev docs/notes.md "na"'
+mkedit top10 'apprev docs/notes.md "top10"'
+refused_above "spec: a file outside the features directories is refused even for a Revisions append" top10 .ant/work/na na docs/notes.md
+member da 'apprev specs/features/sp.md "da"'
+mkedit top11 addnote
+refused_above "spec: a line appended outside Revisions above a member is refused" top11 .ant/work/da da specs/features/sp.md
+member ea addnote
+mkedit top12 'apprev specs/features/sp.md "top12"'
+refused_above "spec: a member that appended outside Revisions is refused when Revisions is appended above it" top12 .ant/work/ea ea specs/features/sp.md
+
 # Review r2 (opus lens L4c): a member's records edited during its own run fail it.
 # A find on PATH edits the notes on the digest's second walk lookup (the first is the start's).
 mkchange e
