@@ -1,0 +1,46 @@
+# The land hold's guards (libexec/heavy-slot.sh, ant-slot.sh, ant-evidence.sh; feature evidence,
+# S-evidence-041, 052..055). Each must make test/land-hold.test.sh or test/heavy-slot.test.sh red:
+#   kit/scripts/mutants.sh --copy -f test/mutants/landhold.list --case 'bash test/land-hold.test.sh' --case 'bash test/heavy-slot.test.sh'
+# Not listed, known survivors on backlog (review r2 LOWs): pwd -P -> pwd in repo_id_here (no symlinked-path
+# test); slot_own_hold also requiring o_repo (no positive other-worktree rerun takeover test).
+@@ libexec/heavy-slot.sh
+- deadline) [[ "$v" =~ ^(0|[1-9][0-9]{0,11})$ ]]
++ deadline) [[ "$v" =~ ^[0-9]{1,12}$ ]]
+- pid) [[ "$v" =~ ^[1-9][0-9]{0,9}$ ]] && o_pid="$v"
++ pid) [[ "$v" =~ ^[0-9]{1,10}$ ]] && o_pid="$v"
+- if [ "$now" -ge "$o_deadline" ]; then
++ if [ "$now" -gt "$o_deadline" ]; then
+- -gt $((LAND_HOLD_MAX_MIN * 60)) ]; then hold_why
++ -gt $((LAND_HOLD_MAX_MIN * 60 * 2)) ]; then hold_why
+@@ libexec/ant-evidence.sh
+- arrival) [[ "$v" =~ ^(0|[1-9][0-9]{0,11})$ ]]
++ arrival) [[ "$v" =~ ^[0-9]{1,12}$ ]]
+- && [ -n "$my_repo_id" ] && [ "$o_repo_id" = "$my_repo_id" ]; }
++ ; }
+- slot_own_hold() { [ "$o_hold" = land ] && [ "$o_change" = "$name" ] &&
++ slot_own_hold() { [ "$o_hold" = land ] &&
+- dl=$((now + land_min * 60))
++ dl=$((now + land_min))
+- [[ "$land_committed" =~ ^[1-9][0-9]{0,2}$ ]]
++ [[ "$land_committed" =~ ^[0-9]{1,3}$ ]]
+- [ "$land_committed" -le "$LAND_HOLD_MAX_MIN" ]
++ [ "$land_committed" -lt "$LAND_HOLD_MAX_MIN" ]
+- elif hold_live; then return 1
++ elif true; then return 1
+- [ "${slot_held:-0}" != 1 ] || slot_mine=1
++ :
+- [ "$slot_mine" = 1 ] && slot_read && [ "$o_pid" = "$$" ] && [ "$o_start" = "$slot_self_start" ] || return 1
++ [ "$slot_mine" = 1 ] || return 1
+- if [ "$hold_to_land" = 1 ] && [ -z "$reasons" ]; then
++ if [ "$hold_to_land" = 1 ]; then
+@@ libexec/ant-slot.sh
+- [ "$o_change" = "$name" ] && [ -n "$my_repo_id" ] && [ "$o_repo_id" = "$my_repo_id" ] && own=1
++ [ "$o_change" = "$name" ] && own=1
+- [ "$o_change" = "$name" ] && [ -n "$my_repo_id" ] && [ "$o_repo_id" = "$my_repo_id" ] && own=1
++ [ -n "$my_repo_id" ] && [ "$o_repo_id" = "$my_repo_id" ] && own=1
+- if [ "$force" = 1 ] && [ "$state" = live ]; then
++ if false; then
+- if [ "$o_hold" != land ]; then
++ if [ "$o_hold" != land ] && [ "$force" = 0 ]; then
+- if [ -d "$slot_lock" ] && slot_read && [ "$o_raw" = "$judged" ]; then
++ if [ -d "$slot_lock" ]; then

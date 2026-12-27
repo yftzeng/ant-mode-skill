@@ -2,7 +2,7 @@
 
 Not done yet. An entry is a shape seen once, not a fact: check it is still true before working on it, and delete it in the change that lands it. Ranked with `ant backlog` (`skills/ant-mode/references/backlog.md`); this file uses the generic layout, so no `backlog*` key is set.
 
-Open items: 70 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 58 / `P4` 0
+Open items: 71 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 59 / `P4` 0
 
 ## Measuring ant-mode itself, and the 0.13.0 leftovers
 
@@ -103,3 +103,7 @@ Open items: 70 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 58 / `P4` 0
 
 - `P3` **--by can carry a newline into an EVIDENCE header** -- `ant change approve --by` writes its words into the approval file unchecked (libexec/ant-change.sh), and `ant evidence` copies every `by` line into the header, so a newline in --by can add a header line such as `- batch member: <name> tree <sha>` to a real top's report (batchgate r1 opus L1). Fix: refuse CR and LF in --by as --because does.
 - `P3` **SHA-256 repositories never take an EVIDENCE gate cover** -- commit.sh reads the EVIDENCE source tree as exactly 40 hex digits, so in a SHA-256 repository the committed tree never equals it and the gate always runs (fails closed; batchgate r1 opus N1).
+
+## Land hold (landhold)
+
+- `P3` **land hold leftovers (landhold)** -- the low findings of the landhold review (rounds 1-2) not fixed in that change: `repo_id_here` returns the cwd outside a repository (bash `cd ""` succeeds), so its "empty outside one" comment and the `-n` guards in ant-slot.sh and ant-evidence.sh are dead (r2 opus L1; ant refuses to run outside a repo) -- return when `git rev-parse --git-common-dir` fails; no test reaches the repository through a symlinked path, so a `pwd -P` -> `pwd` mutant survives and a hold written from a link could not be released from the real path until its deadline (r2 opus L2) -- one release-through-symlink check; repo_id goes through `cell` and is cut at 300 characters, so `a|b` and `a/b`, or two paths alike in their first 300 bytes, share an identity (r2 opus L3, r2 sonnet L4) -- store a hash of the raw common dir; a repository moved between its pass and its land cannot release or rerun-take its hold until the deadline or `--force` (r2 opus L4, r2 sonnet L2) -- a known-limit line; a hold with no `repo_id=` (an older ant, a hand-made file) needs `--force` to release, undocumented (r2 sonnet L1) -- one spec sentence; no positive test that an evidence rerun from another worktree of the holding repository takes its own hold over (r2 sonnet L3) -- one test.

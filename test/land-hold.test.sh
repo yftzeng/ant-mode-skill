@@ -188,6 +188,9 @@ check "release: a hold naming this repository's path under another identity rele
 seed_hold slot "$R" "$(future)"
 check "release: another worktree of the holding repository releases its hold" \
   '( cd "$T/wt-r" && "$ANT" slot release slot ) > "$T/r2d" 2>&1 && [ "$(last "$T/r2d")" = "ant slot: RELEASED (the land hold of slot in $R, since 2026-12-28T01:02:03Z)" ] && [ ! -e "$L" ] || { cat "$T/r2d"; false; }'
+seed_hold other-change "$R" "$(future)"
+check "release: another change of the holding repository releases nothing, exit 0" \
+  '"$ANT" slot release slot > "$T/r2e" 2>&1 && [ "$(last "$T/r2e")" = "ant slot: NOT HELD by slot (the heavy slot is held by other-change in $R until its land (since 2026-12-28T01:02:03Z, until 2026-12-28T09:09:09Z); nothing released)" ] && grep -qx "change=other-change" "$L/owner" || { cat "$T/r2e"; false; }'
 seed_hold other-change /elsewhere/repo "$(future)"
 check "release: another change's release removes nothing, exit 0" \
   '"$ANT" slot release slot > "$T/r3" 2>&1 && [ "$(last "$T/r3")" = "ant slot: NOT HELD by slot (the heavy slot is held by other-change in /elsewhere/repo until its land (since 2026-12-28T01:02:03Z, until 2026-12-28T09:09:09Z); nothing released)" ] && grep -qx "change=other-change" "$L/owner" || { cat "$T/r3"; false; }'
