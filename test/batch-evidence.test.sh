@@ -295,6 +295,10 @@ check "blame: a 200 KB location line is skipped in linear time" \
 awk 'BEGIN { s = "FAIL x"; for (i = 0; i < 80000; i++) s = s " "; printf "%sx \n", s }' > "$T/long"
 check "blame: an 80 KB run of spaces in a red line is read in linear time" \
   's0=$SECONDS; cp "$T/long" "$T/redout"; ! "$ANT" evidence top6 --tier 1 --batch .ant/work/p,.ant/work/q > "$T/b" 2>&1 && grep -q "  ! batch attribution: suite: " "$T/b" && [ $((SECONDS - s0)) -lt 20 ] || { tail -5 "$T/b"; false; }'
+# Review r3 (security lens M2): 200 lines of 4 KB mostly spaces cost linear time.
+awk 'BEGIN { s = "FAIL x"; for (i = 0; i < 4085; i++) s = s " "; s = s "y z"; for (i = 0; i < 200; i++) print s i }' > "$T/long"
+check "blame: 200 red lines of 4 KB mostly spaces are read in linear time" \
+  's0=$SECONDS; cp "$T/long" "$T/redout"; ! "$ANT" evidence top6 --tier 1 --batch .ant/work/p,.ant/work/q > "$T/b" 2>&1 && grep -q "  ! batch attribution: suite: " "$T/b" && [ $((SECONDS - s0)) -lt 10 ] || { tail -5 "$T/b"; false; }'
 # Review r2 (security lens M1): many red rows of runs.tsv on one tree cost linear time.
 awk -v t=2222222222222222222222222222222222222222 'BEGIN { x = sprintf("%2000s", ""); gsub(/ /, "x", x); for (i = 0; i < 10000; i++) printf "%s\tr%d/1\tsuite\tFAIL\t1\t1\t1\tFAIL %s\n", t, i, x; printf "%s\tg/1\tsuite\tpass\t0\t1\t0\t\n", t }' > .ant/work/q/runs.tsv
 check "flaky: 10000 red rows of 2000 characters on one tree are read in linear time" \

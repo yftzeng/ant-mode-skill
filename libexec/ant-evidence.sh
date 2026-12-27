@@ -210,7 +210,7 @@ red_lines() {
     { $0 = substr($0, 1, 4096)
       gsub(esc "\\][^" bel esc "]*(" bel "|" esc "\\\\)?", "")
       gsub(esc "\\[[0-9;?]*[A-Za-z]", "")
-      gsub(/[\t\r\v\f]/, " "); sub(/^ +/, ""); sub(/ +$/, "") }
+      gsub(/[\t\r\v\f]/, " "); sub(/^ +/, ""); i = length($0); while (i > 0 && substr($0, i, 1) == " ") i--; $0 = substr($0, 1, i) }
     /^(✗|FAIL|ERROR|not ok)/ && !seen[$0]++ { n++; if (n <= 3) out = out (n > 1 ? " · " : "") cut($0, 120) }
     END { if (n > 3) out = out " · +" (n - 3) " more"; printf "%d\t%s\n", n, out }' "$1" 2>/dev/null
 }
@@ -762,7 +762,9 @@ batch_blame() {  # <layer>
     # at every position of a long run of spaces.
     $0 = substr($0, 1, 4096)
     gsub(esc "\\][^" bel esc "]*(" bel "|" esc "\\\\)?", ""); gsub(esc "\\[[0-9;?]*[A-Za-z]", "")
-    gsub(/[\t\r\v\f]/, " "); sub(/^ +/, ""); sub(/ +$/, "")
+    # The trailing spaces by a scan from the end (review r3): sub(/ +$/) tries
+    # the pattern at every space of a run.
+    gsub(/[\t\r\v\f]/, " "); sub(/^ +/, ""); i = length($0); while (i > 0 && substr($0, i, 1) == " ") i--; $0 = substr($0, 1, i)
     # Bounded (review r1, security lens M1): a red line is cut to 120
     # characters, a location to 512, and at most 1000 of each are read, so
     # a hostile log costs time linear in its size.
