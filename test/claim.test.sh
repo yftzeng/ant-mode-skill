@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034  # variables read by check's eval
 # ant claim take|release|show: the writer of the claim ant status reads.
 set -uo pipefail
 HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,6 +15,8 @@ R="$T/repo"; mkdir -p "$R"
 ( cd "$R" && git init -q . && git config user.email t@example.invalid && git config user.name t \
     && mkdir -p .ant && : > .ant/config && echo seed > seed && git add seed .ant && git commit -q --no-verify -m seed ) >/dev/null 2>&1
 cd "$R" || exit 2
+export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1
+git config --global --add ant.trustedRepo "$R"
 export DETACH_DIR="$T/d"
 C="$DETACH_DIR/main-busy.d"
 last() { tail -n 1 "$1"; }
@@ -21,13 +24,20 @@ last() { tail -n 1 "$1"; }
 # @S-claim-001
 "$ANT" claim take main-busy --owner "wt-land one pid 7" > "$T/o1" 2>&1; rc=$?
 check "take: exit 0, one owner line, verdict last" '[ "$rc" = 0 ] && [ "$(cat "$C/owner")" = "wt-land one pid 7" ] && [ "$(last "$T/o1")" = "ant claim: main-busy taken by: wt-land one pid 7" ]'
-check "take: ant status reads it" '"$ANT" status 2>/dev/null | grep -q "^claim .*main-busy.d held .* by: wt-land one pid 7"'
+"$ANT" status > "$T/st" 2>&1
+check "take: ant status reads it" 'grep -q "^claim .*main-busy.d held .* by: wt-land one pid 7" "$T/st"'
 rm -f "$C/owner"; rmdir "$C"
 "$ANT" claim take other > "$T/o1b" 2>&1
 check "take without --owner: user@host pid N time" 'grep -Eq "^[^ ]+@[^ ]+ pid [0-9]+ [0-9T:Z-]+$" "$DETACH_DIR/other.d/owner"'
 rm -f "$DETACH_DIR/other.d/owner"; rmdir "$DETACH_DIR/other.d"
 
-# @S-claim-002
+# the claim is the repository's, not a worktree's (no DETACH_DIR)
+( unset DETACH_DIR; git worktree add -q "$T/wt" -b wtb >/dev/null 2>&1; cd "$T/wt" || exit 2
+  "$ANT" claim take wtclaim --owner W >/dev/null 2>&1 )
+check "take from a linked worktree lands in the main checkout's detach dir" '[ -f "$R/.ant/work/logs/detach/wtclaim.d/owner" ] && [ ! -e "$T/wt/.ant/work/logs/detach/wtclaim.d" ]'
+rm -f "$R/.ant/work/logs/detach/wtclaim.d/owner"; rmdir "$R/.ant/work/logs/detach/wtclaim.d"
+
+# @S-claim-002 @N-claim-001
 "$ANT" claim take main-busy --owner A >/dev/null 2>&1
 "$ANT" claim take main-busy --owner B > "$T/o2" 2>&1; rc=$?
 check "held: refused with the holder, owner unchanged" '[ "$rc" = 1 ] && grep -q "main-busy is held by: A (" "$T/o2" && [ "$(cat "$C/owner")" = A ]'
@@ -38,7 +48,7 @@ rmdir "$C"; mkdir "$C"; : > "$C/owner"
 check "held with an empty owner file: never taken over" '[ "$rc" = 1 ] && grep -q "(no owner file)" "$T/o2c" && [ ! -s "$C/owner" ]'
 rm -f "$C/owner"; rmdir "$C"
 
-# @S-claim-003
+# @S-claim-003 @N-claim-002
 "$ANT" claim take main-busy --owner A >/dev/null 2>&1
 "$ANT" claim release main-busy --owner B > "$T/o3" 2>&1; rc=$?
 check "release by another owner: refused, claim stays" '[ "$rc" = 1 ] && [ "$(cat "$C/owner")" = A ]'
@@ -104,6 +114,9 @@ rm -rf "$DETACH_DIR"; mkdir -p "$T/realdir"; ln -s "$T/realdir" "$DETACH_DIR"
 "$ANT" claim take x --owner A >/dev/null 2>&1; rc=$?
 check "a detach directory that is a link: exit 2, target untouched" '[ "$rc" = 2 ] && [ -z "$(ls -A "$T/realdir")" ]'
 rm -f "$DETACH_DIR"
+( unset DETACH_DIR; printf 'logs_dir=%s\n' "$T/outside" > .ant/config
+  "$ANT" claim take x --owner A >/dev/null 2>&1; echo $? > "$T/rcout"; : > .ant/config )
+check "logs_dir= outside the repository: exit 2, nothing written there" '[ "$(cat "$T/rcout")" = 2 ] && [ ! -e "$T/outside" ]'
 
 echo "claim: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -38,6 +38,7 @@
 #   ant backlog [show]|table|timeline|check|config   the backlog's counts, drift and ranking table (writes nothing)
 #   ant metrics [--days N] [--fixup-days N] [--branch <ref>]   reverts, fixups and hotfixes in a window (read-only, never a gate)
 #   ant metrics revert-rate [--days N] [--scope <rule>]   reverted in-scope originals, this window against the one before
+#   ant claim take|release|show <name>      a named claim (the mainline, a heavy job): atomic take, owner-only release
 #   ant status [--since <hours>]            claims, detached jobs, the queue, the deploy stage: one fact a line (in a repo you trusted)
 #
 # Needs bash 3.2+, git and POSIX tools; ant usage, ant backlog, ant pending and a
@@ -53,7 +54,7 @@ usage() { sed -n '/^#   ant /p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; 
 
 cmd="${1:-}"
 case "$cmd" in
-  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|pin|upstream|usage|claude-batch|brief|verdict|nightly|backlog|status|metrics|pending|capabilities)
+  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|pin|upstream|usage|claude-batch|brief|verdict|nightly|backlog|status|metrics|pending|capabilities|claim)
     shift
     exec bash "$ANT_HOME/libexec/ant-$cmd.sh" "$@" ;;
   approval|evidence-mode)

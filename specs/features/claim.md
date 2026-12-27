@@ -9,6 +9,7 @@ Feature: claim
     Given no claim "main-busy" and DETACH_DIR=<d>
     When  ant claim take main-busy --owner "wt-land one pid 7"
     Then  <d>/main-busy.d holds an owner file of that one line, the output ends "ant claim: main-busy taken by: wt-land one pid 7", exit 0, and ant status prints "claim  ... held ... by: wt-land one pid 7"
+    And   with no DETACH_DIR the directory is <logs_dir>/detach of the main checkout, from a linked worktree too, so every worktree sees one claim
     And   without --owner the owner is "<user>@<host> pid <parent pid> <UTC time>"
   @S-claim-002
   Scenario: a held claim is refused and left as it is
@@ -34,7 +35,7 @@ Feature: claim
     Then  exactly one exits 0 and the owner file holds its owner; the other eleven exit 1
   @S-claim-006
   Scenario: what is refused, exit 2, nothing written
-    Then  a name outside a-z 0-9 _ -, an --owner that is empty, over 200 bytes or holds a byte but printable ASCII, a claim directory or its parent that is a link, an unknown subcommand or option, and a missing name
+    Then  a name outside a-z 0-9 _ -, an --owner that is empty, over 200 bytes or holds a byte but printable ASCII, a claim directory or its parent that is a link, a logs_dir= (no DETACH_DIR) that holds .. or lies outside the repository, an unknown subcommand or option, and a missing name
 ```
 
 ## Must NOT
@@ -44,3 +45,5 @@ Feature: claim
 ## Revisions
 - 2026-12-27 · created · decision: none -- antchup describes how ant status reads a claim; no feature covers writing one
 - 2026-12-27 · +S-claim-001 +S-claim-002 +S-claim-003 +S-claim-004 +S-claim-005 +S-claim-006 +N-claim-001 +N-claim-002 · decision: none -- ant status reads claims but no ant command writes one, and a consuming repository carries its own mkdir-and-token code; tier 3 (concurrency, deletion). The losers: a lock file with flock (not portable to macOS, and a dead holder keeps no file to show), and a waiting take (a wait is a poll; the caller decides to wait or stop)
+- 2026-12-27 · ~S-claim-001 · decision: none -- a claim taken from a linked worktree landed in that worktree's own logs dir, invisible to every other worktree, which is the one thing a mainline claim is for; the main checkout's dir is used
+- 2026-12-27 · ~S-claim-006 · decision: none -- the repository's own logs_dir= text chose where take wrote, and an untrusted clone could aim it at the user's files; it has to stay inside a checkout (DETACH_DIR, the user's environment, is exempt)
