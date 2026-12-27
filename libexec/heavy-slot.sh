@@ -6,7 +6,7 @@
 
 # Read by the callers (shellcheck sees only this file).
 # shellcheck disable=SC2034
-o_pid="" o_start="" o_since="" o_repo="" o_change="" o_raw=""
+o_pid="" o_start="" o_since="" o_repo="" o_repo_id="" o_change="" o_raw=""
 o_hold="" o_deadline="" o_until="" o_batch="" hold_why=""
 # A land hold is stale when its deadline is further ahead than this: the
 # most land_hold_minutes= allows (a clock set back, an owner file ant did not
@@ -37,18 +37,30 @@ slot_alive() {  # <pid> <start>
   [ "$now" != - ] || return 1
   [ "$now" = "$2" ] || return 2
 }
-# The owner file, read whole and bounded; 1 when there is none.
+# The repository's identity in an owner file (repo_id=): its git common
+# directory, absolute and with links resolved, so every worktree of one
+# repository is the same holder (S-evidence-053/054). Empty outside one.
+repo_id_here() {
+  local d
+  d="$(cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || d=""
+  [ -n "$d" ] || return 0
+  d="${d//$'\n'/ }"; cell "${d:0:300}"
+}
+# The owner file, read whole and bounded; 1 when there is none. A number is
+# a number only as ant writes it: no sign, no leading zero (bash would read
+# one as octal, S-evidence-041/055); any other value is read as none.
 slot_read() {
   local k v
-  o_pid="" o_start="" o_since="" o_repo="" o_change="" o_raw=""
+  o_pid="" o_start="" o_since="" o_repo="" o_repo_id="" o_change="" o_raw=""
   o_hold="" o_deadline="" o_until="" o_batch=""
   [ -f "$slot_lock/owner" ] && [ ! -L "$slot_lock/owner" ] || return 1
   o_raw="$(head -c 4096 "$slot_lock/owner" 2>/dev/null)" || return 1
   while IFS='=' read -r k v; do
     case "$k" in
-      pid) [[ "$v" =~ ^[0-9]{1,10}$ ]] && o_pid="$v" ;; start) [[ "$v" =~ ^([0-9]{1,20}|-)$ ]] && o_start="$v" ;;
+      pid) [[ "$v" =~ ^[1-9][0-9]{0,9}$ ]] && o_pid="$v" ;; start) [[ "$v" =~ ^(0|[1-9][0-9]{0,19}|-)$ ]] && o_start="$v" ;;
       since) o_since="$(cell "${v:0:40}")" ;; repo) o_repo="$(cell "${v:0:300}")" ;; change) o_change="$(cell "${v:0:80}")" ;;
-      hold) [ "$v" != land ] || o_hold=land ;; deadline) [[ "$v" =~ ^[0-9]{1,12}$ ]] && o_deadline="$v" ;;
+      repo_id) o_repo_id="$(cell "${v:0:300}")" ;;
+      hold) [ "$v" != land ] || o_hold=land ;; deadline) [[ "$v" =~ ^(0|[1-9][0-9]{0,11})$ ]] && o_deadline="$v" ;;
       until) o_until="$(cell "${v:0:40}")" ;; batch) o_batch="$(cell "${v:0:300}")" ;;
     esac
   done <<<"$o_raw"
@@ -61,7 +73,7 @@ hold_live() {
   now="$(date +%s)"
   if [ -z "$o_deadline" ]; then hold_why="its land hold has no readable deadline"; return 1; fi
   if [ "$now" -ge "$o_deadline" ]; then hold_why="its land hold passed its deadline $o_until"; return 1; fi
-  if [ $((o_deadline - now)) -gt $((LAND_HOLD_MAX_MIN * 60)) ]; then hold_why="its land hold's deadline is more than $LAND_HOLD_MAX_MIN minutes ahead"; return 1; fi
+  if [ $((10#$o_deadline - now)) -gt $((LAND_HOLD_MAX_MIN * 60)) ]; then hold_why="its land hold's deadline is more than $LAND_HOLD_MAX_MIN minutes ahead"; return 1; fi
   return 0
 }
 # The holder just read, as the waiting and BUSY lines name it.

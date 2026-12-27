@@ -155,11 +155,12 @@ check "slot: a taker that judged the lock stale leaves the lock another taker ma
   '[ $br = 75 ] && [ $aheld = 0 ] && [ $ar = 0 ] && grep -q "BUSY (the heavy slot is held by slot in $R" "$T/b1" && ! grep -q "took over" "$T/b1" && grep -q "took over" "$T/a1" || { echo "br=$br aheld=$aheld ar=$ar"; cat "$T/b1" "$T/a1"; false; }'
 rm -f "$ANT_HEAVY_DIR/stall" "$ANT_HEAVY_DIR/stall.judged"
 # Review r1 (opus L1): a pid or start that is not a number reaches neither
-# the screen nor the report.
+# the screen nor the report. Landhold review r1: the reason was "pid  is gone"
+# (an empty pid); it is "no readable pid" now, deliberately.
 mkdir -p "$L"; printf 'pid=1x\033[31mRED\033]0;t\007\nstart=\033[2J\nsince=x\nrepo=r\nchange=c\n' > "$L/owner"
 printf 'mark | 1 | pass | touch %s/mark.ran\n' "$T" | setconf
 check "slot: an owner file whose pid is not a number is stale, and its text reaches neither screen nor report" \
-  '"$ANT" evidence slot --tier 1 --no-wait > "$T/x1" 2>&1 && grep -qF "took over the heavy slot from c in r (pid  is gone)" "$T/x1" && ! LC_ALL=C grep -q "$(printf "\033")" "$T/x1" "$EV" || { cat -v "$T/x1"; false; }'
+  '"$ANT" evidence slot --tier 1 --no-wait > "$T/x1" 2>&1 && grep -qF "took over the heavy slot from c in r (no readable pid)" "$T/x1" && ! LC_ALL=C grep -q "$(printf "\033")" "$T/x1" "$EV" || { cat -v "$T/x1"; false; }'
 
 # The slot's directory is this user's own, never a link.
 mkdir -p "$T/elsewhere"; chmod 755 "$T/elsewhere"; ln -s "$T/elsewhere" "$T/linkdir"

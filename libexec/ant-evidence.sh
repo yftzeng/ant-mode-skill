@@ -421,7 +421,7 @@ trap 'on_signal 143' TERM
 slot_state=pending slot_mine=0 slot_held=0 slot_guard=0 slot_wait=0 slot_for="" slot_over=""
 slot_dir="" slot_lock="" slot_self_start="" slot_desc="" slot_who="" stale_from=""
 # Set by heavy-slot.sh, declared here for shellcheck.
-o_pid="" o_start="" o_repo="" o_change="" o_raw="" o_hold="" hold_why=""
+o_pid="" o_start="" o_repo="" o_repo_id="" o_change="" o_raw="" o_hold="" hold_why=""
 q_dir="" q_mine="" q_next="" my_arrival="" my_rank=last my_rank_src="none declared"
 heavy_committed="$(git show HEAD:.ant/config 2>/dev/null | sed -n 's/^heavy_slot=//p' | head -1 | sed 's/[[:space:]]*$//')"
 if [ "$heavy_committed" = off ]; then slot_state=off
@@ -443,9 +443,10 @@ slot_write() {
     mv -f "$t" "$slot_lock/owner"
 }
 # The owner just read is a land hold of this run's own change, from this
-# repository (S-evidence-053).
-my_repo="${ROOT//$'\n'/ }"; my_repo="$(cell "${my_repo:0:300}")"
-slot_own_hold() { [ "$o_hold" = land ] && [ "$o_change" = "$name" ] && [ "$o_repo" = "$my_repo" ]; }
+# repository: its identity, the git common directory, so a rerun from another
+# worktree of it counts too (S-evidence-053; ant slot release compares the same).
+my_repo_id="$(repo_id_here)"
+slot_own_hold() { [ "$o_hold" = land ] && [ "$o_change" = "$name" ] && [ -n "$my_repo_id" ] && [ "$o_repo_id" = "$my_repo_id" ]; }
 # S-evidence-052: a pass of a land-bound run keeps the lock it owns as a land
 # hold, its owner file rewritten whole; the EXIT trap then leaves it.
 slot_hold() {
@@ -454,10 +455,18 @@ slot_hold() {
   now="$(date +%s)"; dl=$((now + land_min * 60))
   until_="$(date -u -d "@$dl" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$dl" +%Y-%m-%dT%H:%M:%SZ)"
   t="$slot_lock/owner.$$"
-  printf 'hold=land\npid=%s\nstart=%s\nsince=%s\nrepo=%s\nchange=%s\nheld=%s\ndeadline=%s\nuntil=%s\nbatch=%s\n' "$$" "$slot_self_start" \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${ROOT//$'\n'/ }" "$name" "$now" "$dl" "$until_" "${b_names[*]+${b_names[*]}}" > "$t" &&
+  printf 'hold=land\npid=%s\nstart=%s\nsince=%s\nrepo=%s\nrepo_id=%s\nchange=%s\nheld=%s\ndeadline=%s\nuntil=%s\nbatch=%s\n' "$$" "$slot_self_start" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${ROOT//$'\n'/ }" "$my_repo_id" "$name" "$now" "$dl" "$until_" "${b_names[*]+${b_names[*]}}" > "$t" &&
     mv -f "$t" "$slot_lock/owner" || return 1
   slot_held=1 slot_mine=0
+  # Test seam (test/land-hold.test.sh), ANT_HEAVY_TEST_STALL=hold: hold here,
+  # the hold written, until $slot_dir/stall exists (30 s at most) -- the
+  # window in which an interrupt must still give the slot back.
+  if [ "${ANT_HEAVY_TEST_STALL:-}" = hold ]; then
+    echo "  ! ANT_HEAVY_TEST_STALL=hold: holding after the hold is written (a test seam)"
+    : > "$slot_dir/stall.held"; local n=0
+    while [ ! -e "$slot_dir/stall" ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
+  fi
   echo "  - the heavy slot is kept as a land hold of $name until $until_: ant slot release $name when the land ends"
 }
 # One try: 0 taken, 1 busy (slot_desc, slot_who say by whom), 3 try again now.
@@ -477,6 +486,7 @@ slot_try() {
       slot_who="$o_change in $o_repo (pid $o_pid)"
       slot_alive "$o_pid" "$o_start"; rc=$?
       case "$rc" in 0) return 1 ;; 1) why="pid $o_pid is gone" ;; *) why="pid $o_pid is another process now" ;; esac
+      [ -n "$o_pid" ] || why="no readable pid"
     fi
     stale_from="$o_change in $o_repo ($why)"
   else
@@ -566,8 +576,8 @@ q_read() {  # <file>
   raw="$(head -c 4096 "$1" 2>/dev/null)" || return 1
   while IFS='=' read -r k v; do
     case "$k" in
-      rank) [[ "$v" =~ ^([1-9][0-9]{0,3}|last)$ ]] && t_rank="$v" ;; arrival) [[ "$v" =~ ^[0-9]{1,12}$ ]] && t_arrival="$v" ;;
-      pid) [[ "$v" =~ ^[0-9]{1,10}$ ]] && t_pid="$v" ;; start) [[ "$v" =~ ^([0-9]{1,20}|-)$ ]] && t_start="$v" ;;
+      rank) [[ "$v" =~ ^([1-9][0-9]{0,3}|last)$ ]] && t_rank="$v" ;; arrival) [[ "$v" =~ ^(0|[1-9][0-9]{0,11})$ ]] && t_arrival="$v" ;;
+      pid) [[ "$v" =~ ^[1-9][0-9]{0,9}$ ]] && t_pid="$v" ;; start) [[ "$v" =~ ^(0|[1-9][0-9]{0,19}|-)$ ]] && t_start="$v" ;;
       repo) t_repo="$(cell "${v:0:300}")" ;; change) t_change="$(cell "${v:0:80}")" ;;
     esac
   done <<<"$raw"

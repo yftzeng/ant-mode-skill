@@ -14,7 +14,7 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/heavy-slot.sh"
 
 # Set by heavy-slot.sh, declared here for shellcheck.
-o_pid="" o_start="" o_since="" o_repo="" o_change="" o_raw="" o_hold="" hold_why=""
+o_pid="" o_start="" o_since="" o_repo="" o_repo_id="" o_change="" o_raw="" o_hold="" hold_why=""
 slot_dir="" slot_lock=""
 usage() { echo "ant slot show | release <name> [--force \"<why>\"]" >&2; exit 2; }
 sub="${1:-}"; [ $# -gt 0 ] && shift
@@ -42,7 +42,9 @@ slot_dir_find || { echo "ant slot: FAILED (the heavy slot's directory is not an 
 echo "  - slot $(cell "${slot_dir:0:200}")"
 if [ ! -e "$slot_dir" ] && [ ! -L "$slot_dir" ]; then
   [ "$sub" = show ] && { echo "ant slot: FREE"; exit 0; }
-  echo "ant slot: FREE (nothing to release)"; exit 0
+  # The verdict line names it: a land script run with another ANT_HEAVY_DIR
+  # or XDG_RUNTIME_DIR than its evidence run looks in another directory.
+  echo "ant slot: FREE (nothing to release: no slot directory $(cell "${slot_dir:0:200}"))"; exit 0
 fi
 slot_dir_ok "$slot_dir" "chmod go-w it, remove it, or set ANT_HEAVY_DIR to a directory of your own" ||
   { echo "ant slot: FAILED (the heavy slot's directory is not usable)"; exit 1; }
@@ -80,7 +82,11 @@ if [ "$o_hold" != land ]; then
   fi
   echo "ant slot: NOT HELD by $name (the heavy slot is held by $holder; nothing released)"; exit 0
 fi
-if [ "$o_change" != "$name" ] && [ "$force" = 0 ]; then
+# Only the holder: the same change from the same repository (its identity,
+# so any worktree of it), as the own-rerun takeover judges it (S-evidence-053).
+my_repo_id="$(repo_id_here)" own=0
+[ "$o_change" = "$name" ] && [ -n "$my_repo_id" ] && [ "$o_repo_id" = "$my_repo_id" ] && own=1
+if [ "$own" = 0 ] && [ "$force" = 0 ]; then
   echo "ant slot: NOT HELD by $name (the heavy slot is held by $holder; nothing released)"; exit 0
 fi
 
@@ -111,5 +117,5 @@ else
   else echo "ant slot: NOT HELD by $name (the heavy slot is held by $holder; nothing released)"; fi
   exit 0
 fi
-if [ "$h_change" = "$name" ]; then echo "ant slot: RELEASED (the land hold of $h_change in $h_repo, since $h_since)"
+if [ "$own" = 1 ]; then echo "ant slot: RELEASED (the land hold of $h_change in $h_repo, since $h_since)"
 else echo "ant slot: RELEASED by force (the land hold of $h_change in $h_repo, since $h_since: $why)"; fi

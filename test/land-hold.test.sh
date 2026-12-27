@@ -30,13 +30,21 @@ wait_for() {  # <test command> -- up to 15 s
   local n=0; until eval "$1"; do n=$((n + 1)); [ "$n" -lt 150 ] || return 1; sleep 0.1; done
 }
 owner() { sed -n "s/^$1=//p" "$L/owner"; }
-# A land hold as ant writes it: <change> <repo> <deadline epoch> [pid]
+# The repository's identity as ant records it: its git common dir, absolute
+# (the same in every worktree of one repository).
+rid() { ( cd "$1" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P ) || echo "$1/.git"; }
+# A land hold as ant writes it: <change> <repo> <deadline epoch> [pid] [repo_id]
 seed_hold() {
   sleep 0 & local dp=$!; wait "$dp"
   mkdir -p "$L"
-  printf 'hold=land\npid=%s\nstart=1\nsince=2026-12-28T01:02:03Z\nrepo=%s\nchange=%s\nheld=%s\ndeadline=%s\nuntil=2026-12-28T09:09:09Z\nbatch=\n' \
-    "${4:-$dp}" "$2" "$1" "$(date +%s)" "$3" > "$L/owner"
+  printf 'hold=land\npid=%s\nstart=1\nsince=2026-12-28T01:02:03Z\nrepo=%s\nrepo_id=%s\nchange=%s\nheld=%s\ndeadline=%s\nuntil=2026-12-28T09:09:09Z\nbatch=\n' \
+    "${4:-$dp}" "$2" "${5:-$(rid "$2")}" "$1" "$(date +%s)" "$3" > "$L/owner"
 }
+# A clock for hold_live: date +%s prints FAKE_NOW when it is set.
+REAL_DATE="$(command -v date)"
+mkdir -p "$T/fakebin"
+printf '#!/usr/bin/env bash\nif [ "$*" = "+%%s" ] && [ -n "${FAKE_NOW:-}" ]; then echo "$FAKE_NOW"; else exec %s "$@"; fi\n' "$REAL_DATE" > "$T/fakebin/date"
+chmod +x "$T/fakebin/date"
 fake_holder() {
   sleep 120 & hp=$!; holders+=("$hp")
   mkdir -p "$L"
@@ -91,10 +99,38 @@ rm -rf "$L"; git checkout -q -- .ant/config
 sed -i.bak 's/^land_hold_minutes=.*/land_hold_minutes=999/' .ant/config; rm -f .ant/config.bak; git add .ant/config; git commit -q --no-verify -m "hold 999"
 check "hold: a land_hold_minutes= out of 1-240 is the default, 30, and says so" \
   '"$ANT" evidence slot --tier 1 --hold-to-land > "$T/h8" 2>&1 && [ $(( $(owner deadline) - $(owner held) )) = 1800 ] && grep -q "land_hold_minutes=999 at HEAD is not a whole number 1-240 -- the default, 30" "$T/h8" || { cat "$T/h8"; false; }'
+sethold() { sed -i.bak '/^land_hold_minutes=/d' .ant/config; rm -f .ant/config.bak; printf 'land_hold_minutes=%s\n' "$1" >> .ant/config; git add .ant/config; git commit -q --no-verify -m "hold $1"; }
+for m in 1 240; do
+  rm -rf "$L"; sethold "$m"
+  check "hold: land_hold_minutes=$m at HEAD is taken as it is (a bound of 1-240)" \
+    '"$ANT" evidence slot --tier 1 --hold-to-land > "$T/hb$m" 2>&1 && [ $(( $(owner deadline) - $(owner held) )) = $((m * 60)) ] && ! grep -q "is not a whole number" "$T/hb$m" || { cat "$T/hb$m"; cat "$L/owner"; false; }'
+done
+for m in 0 241; do
+  rm -rf "$L"; sethold "$m"
+  check "hold: land_hold_minutes=$m at HEAD is out of 1-240: the default, 30, and says so" \
+    '"$ANT" evidence slot --tier 1 --hold-to-land > "$T/hb$m" 2>&1 && [ $(( $(owner deadline) - $(owner held) )) = 1800 ] && grep -q "land_hold_minutes=$m at HEAD is not a whole number 1-240 -- the default, 30" "$T/hb$m" || { cat "$T/hb$m"; false; }'
+done
 rm -rf "$L"; sed -i.bak '/^land_hold_minutes=/d' .ant/config; rm -f .ant/config.bak; git add .ant/config; git commit -q --no-verify -m "hold default"
+# An interrupt right after the hold is written (review r1): the hold goes too.
+printf 'mark | 1 | pass | touch %s/mark.ran\n' "$T" | setconf
+rm -f "$ANT_HEAVY_DIR/stall" "$ANT_HEAVY_DIR/stall.held"
+( export ANT_HEAVY_TEST_STALL=hold; bg_run "$ANT" evidence slot --tier 1 --hold-to-land ) > "$T/h9" 2>&1 & ep=$!
+wait_for '[ -e "$ANT_HEAVY_DIR/stall.held" ]'
+kill -TERM "$ep"; wait "$ep"
+check "hold: an interrupt after the hold is written gives the slot back" \
+  '[ -e "$ANT_HEAVY_DIR/stall.held" ] && [ ! -e "$L" ] && grep -q "FAILED (interrupted" "$T/h9" || { cat "$T/h9"; ls -la "$L" 2>&1; false; }'
+rm -f "$ANT_HEAVY_DIR/stall.held"; rm -rf "$L"
+# An owner file rewritten by another process during the run (review r1): no hold, the foreign owner kept.
+printf '#!/usr/bin/env bash\nprintf "pid=1\\nstart=1\\nsince=x\\nrepo=/foreign/repo\\nchange=foreign\\n" > "%s/owner"\n' "$L" > "$T/swap.sh"
+printf 'swap | 1 | pass | bash %s/swap.sh\n' "$T" | setconf
+check "hold: an owner file that is not this run's is not rewritten as a hold" \
+  '"$ANT" evidence slot --tier 1 --hold-to-land > "$T/h10" 2>&1 && grep -qF "  ! --hold-to-land: no land hold (the slot'"'"'s owner file is not this run'"'"'s)" "$T/h10" && grep -qx "change=foreign" "$L/owner" && ! grep -q "^hold=" "$L/owner" || { cat "$T/h10"; cat "$L/owner"; false; }'
+rm -rf "$L"
+printf 'mark | 1 | pass | touch %s/mark.ran\n' "$T" | setconf
 
 # @S-evidence-053
-seed_hold other-change /elsewhere/repo "$(future)"
+# Released below from this repository: its repo_id is this one's.
+seed_hold other-change /elsewhere/repo "$(future)" "" "$(rid "$R")"
 rm -f "$T/mark.ran"
 check "wait: another change's land hold is busy for --no-wait, exit 75, its last line naming the hold" \
   '"$ANT" evidence slot --tier 1 --no-wait > "$T/w1" 2>&1; [ $? = 75 ] && [ ! -e "$T/mark.ran" ] && [ "$(last "$T/w1")" = "ant evidence: BUSY (the heavy slot is held by other-change in /elsewhere/repo until its land (since 2026-12-28T01:02:03Z, until 2026-12-28T09:09:09Z); --no-wait)" ] || { cat "$T/w1"; false; }'
@@ -108,7 +144,7 @@ wait
 setconf2() { ( cd "$T/repo2" && cat > .ant/gauntlet.conf && "$ANT" change approve slot --by "approved again" >/dev/null 2>&1 ); }
 printf 'order | 1 | pass | echo A >> %s/order.log\n' "$T" | setconf2
 printf 'order | 1 | pass | echo B >> %s/order.log\n' "$T" | setconf
-rm -f "$T/order.log"; seed_hold other-change /elsewhere/repo "$(future)"
+rm -f "$T/order.log"; seed_hold other-change /elsewhere/repo "$(future)" "" "$(rid "$R")"
 ( cd "$T/repo2" && exec "$ANT" evidence slot --tier 1 --rank 5 ) > "$T/q1" 2>&1 & qa=$!
 wait_for 'grep -q "waiting for the heavy slot" "$T/q1"'
 "$ANT" evidence slot --tier 1 --rank 1 > "$T/q2" 2>&1 & qb=$!
@@ -129,14 +165,29 @@ rm -f "$Q/t.$wp"
 seed_hold slot "$T/repo2" "$(future)"
 check "wait: the same change name from another repository is another holder" \
   '"$ANT" evidence slot --tier 1 --no-wait > "$T/w4" 2>&1; [ $? = 75 ] || { cat "$T/w4"; false; }'
+seed_hold slot "$R" "$(future)" "" "$T/repo2/.git"
+check "wait: the repository is told by its identity (repo_id), not the path it names" \
+  '"$ANT" evidence slot --tier 1 --no-wait > "$T/w5" 2>&1; [ $? = 75 ] || { cat "$T/w5"; false; }'
 rm -rf "$L"
 
 # @S-evidence-054
 check "release: a free slot is FREE, exit 0" \
   '"$ANT" slot release slot > "$T/r1" 2>&1 && [ "$(last "$T/r1")" = "ant slot: FREE (nothing to release)" ] || { cat "$T/r1"; false; }'
+check "release: a slot directory that is not there is FREE and named on the verdict line" \
+  'ANT_HEAVY_DIR="$T/nodir" "$ANT" slot release slot > "$T/r1b" 2>&1 && [ "$(last "$T/r1b")" = "ant slot: FREE (nothing to release: no slot directory $T/nodir)" ] || { cat "$T/r1b"; false; }'
 seed_hold slot "$R" "$(future)"
 check "release: the holder releases its land hold, exit 0" \
   '"$ANT" slot release slot > "$T/r2" 2>&1 && [ "$(last "$T/r2")" = "ant slot: RELEASED (the land hold of slot in $R, since 2026-12-28T01:02:03Z)" ] && [ ! -e "$L" ] || { cat "$T/r2"; false; }'
+seed_hold slot "$T/repo2" "$(future)"
+check "release: the same change name from another repository releases nothing, exit 0" \
+  '"$ANT" slot release slot > "$T/r2b" 2>&1 && [ "$(last "$T/r2b")" = "ant slot: NOT HELD by slot (the heavy slot is held by slot in $T/repo2 until its land (since 2026-12-28T01:02:03Z, until 2026-12-28T09:09:09Z); nothing released)" ] && [ -d "$L" ] || { cat "$T/r2b"; false; }'
+seed_hold slot "$R" "$(future)" "" "$T/repo2/.git"
+check "release: a hold naming this repository's path under another identity releases nothing" \
+  '"$ANT" slot release slot > "$T/r2c" 2>&1 && grep -q "^ant slot: NOT HELD by slot" "$T/r2c" && [ -d "$L" ] || { cat "$T/r2c"; false; }'
+( cd "$R" && git worktree add -q "$T/wt-r" 2>/dev/null )
+seed_hold slot "$R" "$(future)"
+check "release: another worktree of the holding repository releases its hold" \
+  '( cd "$T/wt-r" && "$ANT" slot release slot ) > "$T/r2d" 2>&1 && [ "$(last "$T/r2d")" = "ant slot: RELEASED (the land hold of slot in $R, since 2026-12-28T01:02:03Z)" ] && [ ! -e "$L" ] || { cat "$T/r2d"; false; }'
 seed_hold other-change /elsewhere/repo "$(future)"
 check "release: another change's release removes nothing, exit 0" \
   '"$ANT" slot release slot > "$T/r3" 2>&1 && [ "$(last "$T/r3")" = "ant slot: NOT HELD by slot (the heavy slot is held by other-change in /elsewhere/repo until its land (since 2026-12-28T01:02:03Z, until 2026-12-28T09:09:09Z); nothing released)" ] && grep -qx "change=other-change" "$L/owner" || { cat "$T/r3"; false; }'
@@ -177,6 +228,32 @@ check "release: a slot directory that is a link is refused" \
   '! ANT_HEAVY_DIR="$T/linkdir" "$ANT" slot release slot > "$T/r10" 2>&1 && grep -q "is a link or not a directory of this user" "$T/r10" || { cat "$T/r10"; false; }'
 
 # @S-evidence-055
+seed_hold other-change /elsewhere/repo 1900000000
+check "stale: a hold whose deadline is now is STALE" \
+  'FAKE_NOW=1900000000 PATH="$T/fakebin:$PATH" "$ANT" slot show > "$T/t0" 2>&1 && [ "$(last "$T/t0")" = "ant slot: STALE (other-change in /elsewhere/repo: its land hold passed its deadline 2026-12-28T09:09:09Z; the next run takes it over)" ] || { cat "$T/t0"; false; }'
+check "stale: a hold whose deadline is one second ahead holds" \
+  'FAKE_NOW=1899999999 PATH="$T/fakebin:$PATH" "$ANT" slot show > "$T/t0b" 2>&1 && grep -q "^ant slot: LAND HOLD (other-change" "$T/t0b" || { cat "$T/t0b"; false; }'
+# A leading zero is not read as octal (review r1): such a number is no number.
+for d in 02000000000 01799999999; do
+  seed_hold other-change /elsewhere/repo "$d"
+  check "stale: deadline=$d (a leading zero) is shown STALE, no readable deadline" \
+    '"$ANT" slot show > "$T/tz$d" 2>&1 && [ "$(last "$T/tz$d")" = "ant slot: STALE (other-change in /elsewhere/repo: its land hold has no readable deadline; the next run takes it over)" ] && ! grep -q "value too great\|line [0-9]*:" "$T/tz$d" || { cat "$T/tz$d"; false; }'
+  check "stale: deadline=$d (a leading zero) is taken over" \
+    '"$ANT" evidence slot --tier 1 --no-wait > "$T/te$d" 2>&1 && grep -qF "(its land hold has no readable deadline)" "$T/te$d" && ! grep -q "value too great" "$T/te$d" || { cat "$T/te$d"; false; }'
+done
+seed_hold slot "$R" "0$(future)"
+check "stale: the holder releases its hold with a leading-zero deadline, no shell error" \
+  '"$ANT" slot release slot > "$T/tr0" 2>&1 && grep -q "^ant slot: RELEASED (the land hold of slot in" "$T/tr0" && [ ! -e "$L" ] && ! grep -q "value too great\|line [0-9]*:" "$T/tr0" || { cat "$T/tr0"; false; }'
+# @S-evidence-041
+fake_holder; sed -i.bak "s/^pid=.*/pid=0$hp/" "$L/owner"; rm -f "$L/owner.bak"
+check "stale: a live run's owner file with a leading-zero pid is no readable pid, taken over" \
+  '"$ANT" evidence slot --tier 1 --no-wait > "$T/tp0" 2>&1 && grep -qF "took over the heavy slot from other-change in /elsewhere/repo (no readable pid)" "$T/tp0" || { cat "$T/tp0"; false; }'
+kill "$hp" 2>/dev/null; rm -rf "$L"
+sleep 120 & wp=$!; holders+=("$wp")
+mkdir -p "$Q"; printf 'rank=1\narrival=0%s\npid=%s\nstart=%s\nrepo=/elsewhere/repo\nchange=queued-change\n' "$(date +%s)" "$wp" "$(starttime "$wp")" > "$Q/t.$wp"
+check "stale: a queue ticket with a leading-zero arrival does not parse and is skipped" \
+  '"$ANT" evidence slot --tier 1 --no-wait > "$T/tq0" 2>&1 && grep -q "^ant evidence: PASS" "$T/tq0" || { cat "$T/tq0"; false; }'
+kill "$wp" 2>/dev/null; rm -f "$Q/t.$wp"; rm -rf "$L"
 seed_hold other-change /elsewhere/repo 1000
 check "stale: a hold past its deadline is taken over in one line" \
   '"$ANT" evidence slot --tier 1 --no-wait > "$T/t1" 2>&1 && grep -qxF "ant evidence: took over the heavy slot from other-change in /elsewhere/repo (its land hold passed its deadline 2026-12-28T09:09:09Z)" "$T/t1" && [ ! -e "$L" ] || { cat "$T/t1"; false; }'
