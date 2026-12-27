@@ -266,6 +266,9 @@ refused_above "spec: a line appended outside Revisions above a member is refused
 member ea addnote
 mkedit top12 'apprev specs/features/sp.md "top12"'
 refused_above "spec: a member that appended outside Revisions is refused when Revisions is appended above it" top12 .ant/work/ea ea specs/features/sp.md
+member fa 'apprev specs/features/sp.md "fa"'
+mkedit top13 "awk '{ sub(/^- 2026-12-01 first\$/, \"- 2026-12-01 changed\") } 1' specs/features/sp.md > \"\$T/sp\" && cat \"\$T/sp\" > specs/features/sp.md"
+refused_above "spec: an old Revisions line edited above a member is refused (append-only)" top13 .ant/work/fa fa specs/features/sp.md
 
 # Review r2 (opus lens L4c): a member's records edited during its own run fail it.
 # A find on PATH edits the notes on the digest's second walk lookup (the first is the start's).

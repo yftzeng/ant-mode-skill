@@ -812,6 +812,21 @@ batch_blame() {  # <layer>
     git -c core.quotePath=false diff --no-renames --ignore-submodules=none --name-only "${last_commit}" HEAD -- 2>/dev/null | sed "s|^|$(( ${#b_dirs[@]} + 1 ))	$name	|"
   ) mode=R ${rfs[@]+"${rfs[@]}"} mode=L "$logs/$l.log"
 }
+# A feature spec that <to> changes from <from> only by appending lines to its
+# Revisions (every other line as it was, the old Revisions lines the first of
+# the new: append-only, as ant spec lint reads it). Read from the real blobs;
+# a file missing on either side, or outside the features directories, is not.
+revisions_appended() {  # <from> <to> <path>
+  local d in_specs="" old new n
+  for d in $(features_dirs); do case "$3" in "${d%/}"/*.md) in_specs=1 ;; esac; done
+  [ -n "$in_specs" ] || return 1
+  old="$(git cat-file blob "$1:$3" 2>/dev/null)" && new="$(git cat-file blob "$2:$3" 2>/dev/null)" || return 1
+  local rest='/^## / { r = ($0 ~ /^## Revisions/); print; next } !(r && /^- /)'
+  [ "$(awk "$rest" <<<"$old")" = "$(awk "$rest" <<<"$new")" ] || return 1
+  old="$(feature_revisions - <<<"$old")" new="$(feature_revisions - <<<"$new")"
+  n="$(printf '%s' "$old" | grep -c '^')"
+  [ "$(printf '%s\n' "$new" | head -n "$n")" = "$old" ]
+}
 batch_fail() {  # <reason> -- nothing ran
   rm -f "$dir/EVIDENCE.md"
   echo "  ✗ $1"
@@ -876,7 +891,9 @@ if [ "$batch_set" = 1 ]; then
     git diff --no-renames --ignore-submodules=none --name-only -z "$m_from" "$m_tree" -- > "$m_list" 2>/dev/null || { rm -f "$m_list"; batch_fail "member $m: what it changed cannot be read (git diff ${m_from:0:12} ${m_tree:0:12})"; }
     m_moved=""
     while IFS= read -r -d '' p; do
-      git diff --quiet --ignore-submodules=none "$m_tree" HEAD -- ":(literal)$p" 2>/dev/null || { m_moved="$p"; break; }
+      git diff --quiet --ignore-submodules=none "$m_tree" HEAD -- ":(literal)$p" 2>/dev/null \
+        || { revisions_appended "$m_from" "$m_tree" "$p" && revisions_appended "$m_tree" HEAD "$p"; } \
+        || { m_moved="$p"; break; }
     done < "$m_list"
     # Nothing between its from-point and its tree: a base recorded after its
     # code was committed, and its code would go unchecked here.
