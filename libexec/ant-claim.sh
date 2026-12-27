@@ -57,18 +57,26 @@ c="$dd/$name.d"
 case "$dd" in */..|*/../*|*/.|*/./*) die "$dd is not a plain path -- not touched" ;; esac
 [ ! -L "$dd" ] || die "$dd is a link -- not touched"
 [ ! -L "$c" ] || die "$c is a link -- not touched"
-if [ -z "${DETACH_DIR:-}" ]; then
+# A relative DETACH_DIR names a path in the repository's own tree, so the
+# repository's links apply to it as to logs_dir=; only an absolute one is the
+# user's own path, which may cross links (macOS /tmp).
+own_path=1; case "${DETACH_DIR:-}" in /*) own_path=0 ;; esac
+if [ "$own_path" = 1 ]; then
   # the deepest part that exists resolves, links above it included, inside a checkout
   p="$dd"; while [ ! -e "$p" ] && [ ! -L "$p" ]; do p="${p%/*}"; [ -n "$p" ] || p=/; done
   rp="$(real_dir "$p")" || die "cannot resolve $p -- not touched"
-  rm1="$(real_dir "$main")" || rm1=""; rm2="$(real_dir "$ROOT")" || rm2=""
-  case "$rp/" in "$rm1"/*|"$rm2"/*) ;; *) die "$dd resolves outside this repository -- not touched (a link above it, or logs_dir= in .ant/config)" ;; esac
+  inside=0
+  for r in "$(real_dir "$main" 2>/dev/null)" "$(real_dir "$ROOT" 2>/dev/null)"; do
+    [ -n "$r" ] || continue  # a checkout that does not resolve is no root (an empty one matched every path)
+    case "$rp/" in "${r%/}"/*) inside=1 ;; esac
+  done
+  [ "$inside" = 1 ] || die "$dd resolves outside this repository -- not touched (a link above it, logs_dir= in .ant/config, or a relative DETACH_DIR)"
 fi
 
 held_by() {  # -> prints the owner line, rc 0; rc 1 when there is none (missing, empty, a link, over the cap)
   local t="" r1=""
   # repo_file: never a link, a special file or a big one; roots: the checkouts, and the user's own DETACH_DIR
-  [ -z "${DETACH_DIR:-}" ] || r1="$(real_dir "$dd" 2>/dev/null)" || r1=""
+  [ "$own_path" = 1 ] || r1="$(real_dir "$dd" 2>/dev/null)" || r1=""
   t="$(repo_file "$c/owner" 4096 "$r1" "$(real_dir "$main" 2>/dev/null)" | sed -n 1p | LC_ALL=C tr -cd ' -~')" || t=""
   [ -n "$t" ] || return 1
   printf '%s' "$t"
@@ -90,7 +98,7 @@ gone_hint() {
   kill -0 "$pid" 2>/dev/null && return 0
   echo "$me: owner process gone: ant claim release $name --owner '$o'"
 }
-ownerless_hint() { echo "$me: no owner line to give release; if the taker is gone: rmdir '$c' (after removing '$c/owner' if empty)"; }
+ownerless_hint() { echo "$me: no owner line to give release; if the taker is gone: rmdir '$c' (after removing its empty owner and any .owner.<pid> file)"; }
 
 case "$sub" in
   take)
@@ -104,11 +112,23 @@ case "$sub" in
       echo "$me: $name is held by: $(held_by || echo '(no owner file)') ($(age_of))" >&2
       exit 1
     fi
-    # noclobber: a writer that comes late finds another's owner file and fails, never truncates it
-    if ! ( set -C; printf '%s\n' "$owner" > "$c/owner" ) 2>/dev/null; then
-      [ -e "$c/owner" ] && die "$name was taken by another while this wrote -- not yours"
-      rmdir "$c" 2>/dev/null; die "cannot write the owner file"
+    # The line goes to a file of this process, then a hard link names it owner:
+    # ln fails when owner exists, so a writer that comes late never replaces
+    # another's line, and a write that fails leaves no owner file behind.
+    tmp="$c/.owner.$$"
+    if ! ( set -C; printf '%s\n' "$owner" > "$tmp" ) 2>/dev/null; then
+      rm -f -- "$tmp"; rmdir -- "$c" 2>/dev/null
+      die "cannot write the owner file -- $name not taken"
     fi
+    if ! ln -- "$tmp" "$c/owner" 2>/dev/null; then
+      rm -f -- "$tmp"
+      if [ -e "$c/owner" ] || [ -L "$c/owner" ]; then
+        echo "$me: $name is held by: $(held_by || echo '(no owner file)') ($(age_of)) -- it was taken while this wrote" >&2
+        exit 1
+      fi
+      rmdir -- "$c" 2>/dev/null; die "cannot write the owner file -- $name not taken"
+    fi
+    rm -f -- "$tmp"
     echo "$me: $name taken by: $owner"
     ;;
   show)

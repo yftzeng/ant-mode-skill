@@ -178,7 +178,7 @@ U="$T/untrusted"; mkdir -p "$U"
 check "untrusted repository, no DETACH_DIR: exit 2 for take, show, release; nothing written" '[ "$(cat "$T/rcu1")$(cat "$T/rcu2")$(cat "$T/rcu3")" = 222 ] && [ ! -e "$U/.ant/work" ]'
 check "untrusted repository with DETACH_DIR: works" '[ "$(cat "$T/rcu4")" = 0 ] && [ -f "$T/ud/u.d/owner" ]'
 
-# a relative DETACH_DIR is the repository's own path: the link and ancestor checks apply (review r2)
+# a relative DETACH_DIR is the repository's own path: the link and ancestor checks apply (review r2) @S-claim-006 @S-claim-009
 V="$T/victim"; mkdir -p "$V/detach/q.d" "$V/sub"; echo L > "$V/detach/q.d/owner"
 U2="$T/untrusted2"; mkdir -p "$U2"
 ( cd "$U2" && git init -q . && git config user.email t@example.invalid && git config user.name t && mkdir -p .ant && : > .ant/config \
