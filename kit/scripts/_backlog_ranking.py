@@ -22,7 +22,8 @@ struck through (`- ~~`P1`...`), and no closed marker (backlog_closed_re=)
 follows the priority. Headings (`#` to `######`) group entries.
 
 Library (used by `ant backlog` and by a repo's own lint): open_items, counts,
-declared, check, plans, plan_progress, history_done, tasks, task_lines, section_pairs, time_blocked, deployed_shas,
+declared, check, plans, plan_progress, history_done, tasks, task_lines, plans_md, section_pairs, time_blocked,
+deployed_shas,
 stale_deploy_markers, unjudgeable_deploy_claims, load_config, active. They
 take text, not files, and what needs git or a clock (is_ancestor, today) is
 passed in, so their tests need neither. Each takes cfg=; without it the
@@ -30,7 +31,7 @@ active config is read once from the repo's .ant/config.
 
 Command (`ant backlog` runs it; a repo's gate may run its vendored copy
 without the plugin). The last line is the verdict, the exit status matches:
-    python3 scripts/_backlog_ranking.py [--root DIR] facts [--pri P0,P1] [--today YYYY-MM-DD] [--since D] [--plans|--tasks]
+    python3 scripts/_backlog_ranking.py [--root DIR] facts [--pri P0,P1] [--today YYYY-MM-DD] [--since D] [--plans|--tasks|--plans-md [--lang L]]
     python3 scripts/_backlog_ranking.py [--root DIR] check [--deployed SHA]
     python3 scripts/_backlog_ranking.py [--root DIR] config
 --no-config (before the subcommand) reads the defaults only, never
@@ -1038,6 +1039,53 @@ def cmd_plans(c: Config, name: str, text: str, extra: dict[str, int] | None = No
     return 0
 
 
+#: S-backlog-023: the plans table's header per language; "{done}" is the done
+#: column, "today" only for the default window.
+_MD_HEAD = {
+    "en": ("plan", "open", "done today", "done since {start}", "status"),
+    "zh-TW": ("計畫", "未完成", "今天完成", "自 {start} 完成", "現況"),
+    "zh-CN": ("计划", "未完成", "今天完成", "自 {start} 完成", "现况"),
+}
+
+
+def _md_cell(v: object) -> str:
+    """A cell that cannot split its row: backslash and pipe escaped."""
+    return str(v).replace("\\", "\\\\").replace("|", "\\|")
+
+
+def plans_md(text: str, cfg: Config | None = None, extra: dict[str, int] | None = None,
+             lang: str = "en", since: str | None = None) -> list[str]:
+    """S-backlog-023: the per-plan Markdown table, plan_progress's rows and
+    numbers; the status cell left empty for the agent. No plan declared: one
+    notice line instead. since: the window start when not the default."""
+    c = cfg or active()
+    rows = plan_progress(text, c, extra)
+    if not plans(text, c)[0]:
+        d = rows[-1]
+        return [f"PLANS: none declared -- every open entry is in default ({d['open']} open, {d['done']} done); no table"]
+    plan, open_, today, window_, status = _MD_HEAD[lang]
+    done = window_.format(start=since) if since else today
+    out = [f"| # | {plan} | {open_} | {done} | {status} |", "|--:|---|--:|--:|---|"]
+    for p in rows:
+        rank = "-" if p["rank"] is None else p["rank"]
+        out.append("| " + " | ".join(_md_cell(v) for v in (rank, p["name"], p["open"], p["done"])) + " |  |")
+    return out
+
+
+def cmd_plans_md(c: Config, name: str, text: str, extra: dict[str, int] | None, note: str,
+                 lang: str, since: str | None) -> int:
+    for ln in plans_md(text, c, extra, lang, since):
+        print(ln)
+    drift = check(text, c)
+    cnt = counts(text, c)
+    tail = f"{sum(cnt.values())} open ({_tally(c, cnt)})" + (f"; {note}" if note else "")
+    if drift:
+        print(f"{name}: {tail}; {len(drift)} drift(s) -- run ant backlog show to read them")
+        return 1
+    print(f"{name}: {tail}")
+    return 0
+
+
 def tasks(text: str, cfg: Config | None = None, extra: dict[str, int] | None = None) -> list[dict]:
     """S-backlog-019: the session task list, one item per plan, generated so
     it cannot drift. Status by rule, no judgement: a clear plan is completed,
@@ -1092,13 +1140,18 @@ def cmd_tasks(c: Config, name: str, text: str, extra: dict[str, int] | None = No
 
 
 def cmd_facts(c: Config, name: str, pri: list[str], today: date, as_plans: bool = False,
-              as_tasks: bool = False, start: datetime | None = None) -> int:
+              as_tasks: bool = False, start: datetime | None = None, as_md: bool = False,
+              lang: str = "en") -> int:
     text, where = _read(c)
     if text is None:
         return _missing(c, name, "show")
+    given = start is not None
     start = start or window(None)
     extra, why = history_done(text, start, c)
     note = _done_note(start, why)
+    if as_md:
+        return cmd_plans_md(c, name, text, extra, note, lang,
+                            start.strftime("%Y-%m-%d %H:%M") if given else None)
     if as_plans:
         return cmd_plans(c, name, text, extra, note)
     if as_tasks:
@@ -1332,7 +1385,8 @@ def _main(argv: list[str] | None) -> int:
     if cmd == "facts":
         pri: list[str] = []
         today = date.today()
-        as_plans = as_tasks = False
+        as_plans = as_tasks = as_md = False
+        lang = "en"
         start: datetime | None = None
         while args:
             a = args.pop(0)
@@ -1340,6 +1394,13 @@ def _main(argv: list[str] | None) -> int:
                 as_plans = True
             elif a == "--tasks":
                 as_tasks = True
+            elif a == "--plans-md":
+                as_md = True
+            elif a == "--lang" and args:
+                lang = args.pop(0)
+                if lang not in _MD_HEAD:
+                    print(f"{name}: --lang needs {', '.join(_MD_HEAD)}")
+                    return 2
             elif a == "--since" and args:
                 try:
                     start = window(args.pop(0))
@@ -1357,7 +1418,7 @@ def _main(argv: list[str] | None) -> int:
             else:
                 print(f"{name}: unknown argument '{a}'")
                 return 2
-        return cmd_facts(c, name, pri, today, as_plans, as_tasks, start)
+        return cmd_facts(c, name, pri, today, as_plans, as_tasks, start, as_md, lang)
     if cmd == "check":
         deployed = ""
         while args:

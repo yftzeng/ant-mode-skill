@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ant backlog [show] [--pri P0,P1] [--today YYYY-MM-DD] [--since D]   counts, drift, time-gated, candidates, plans
 # ant backlog show --plans                               one "PLAN <json>" line per plan, then the verdict
+# ant backlog show --plans-md [--lang L] [--since D]     the per-plan Markdown table antchup starts with
 # ant backlog tasks [--since D | --applied <digest>]      the session task list, generated; record the digest applied
 # ant backlog table [--lang L] [<rows.json>|-]           the ranked table, drawn (4-6 rows, plain cells)
 # ant backlog timeline [--lang L] <rows.json> <plan.json>   the Optimal plan as a timeline
@@ -38,6 +39,14 @@
 #          only and the verdict says why), next {line, pri, text} or null, file}, rank
 #          order, default last; then the verdict (an untrusted repository's
 #          notice line comes first: read the PLAN lines by their prefix).
+#          --plans-md (S-backlog-023) prints the same plans as one Markdown
+#          table, nothing else before the verdict: header (--lang, else
+#          backlog_lang=, else en), delimiter, a row per plan "| # | plan |
+#          open | done | status |" with # the rank ("-" for an undeclared
+#          default), the numbers --plans gives and status empty for the agent;
+#          the done header says "today", or the window with --since; "|" and
+#          "\" in a cell are escaped. No plan declared: one "PLANS: none
+#          declared ..." line instead of a table.
 # tasks    S-backlog-019: the session task list (the CLI checklist) as one
 #          "TASK " + ASCII JSON {plan, subject, status, description} per plan,
 #          in --plans order, an undeclared default with no entry left out;
@@ -132,7 +141,12 @@ lang_args() {
 
 cmd="${1:-show}"; [ $# -gt 0 ] && shift
 case "$cmd" in
-  show) untrusted_line; rank "" facts "$@" ;;
+  show)
+    untrusted_line
+    # S-backlog-023: the table's language, as table and timeline take it.
+    md=""; lg=""; for a in "$@"; do [ "$a" = --plans-md ] && md=1; [ "$a" = --lang ] && lg=1; done
+    if [ -n "$md" ] && [ -z "$lg" ]; then set -- "$@" --lang "$(lang_args)"; fi
+    rank "" facts "$@" ;;
   tasks)
     if [ $# -eq 0 ] || { [ "$1" = "--since" ] && [ $# -eq 2 ]; }; then untrusted_line; rank "" facts --tasks "$@"; exit $?; fi
     [ "$1" = "--applied" ] && [ $# -eq 2 ] || usage

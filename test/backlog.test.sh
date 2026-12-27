@@ -1052,20 +1052,20 @@ PY
 "$ANT" backlog show --plans-md > "$T/pm" 2>&1; rc=$?
 "$ANT" backlog show > "$T/pm-show" 2>&1
 check "plans-md: a header, a delimiter, one row per declared plan + default, nothing else before the verdict" \
-  '[ $rc -eq 0 ] && [ "$(grep -c "^| " "$T/pm")" -eq 5 ] && [ "$(grep -vc "^|" "$T/pm")" -eq 1 ] && sed -n 1p "$T/pm" | grep -qxF "| # | plan | open | done today | status |" && sed -n 2p "$T/pm" | grep -qE "^\|(-+|:?-+:?)(\|:?-+:?)+\|$" && last "$T/pm" | grep -q "^ant backlog: " || { cat "$T/pm"; false; }'
+  '[ $rc -eq 0 ] && [ "$(grep -c "^|" "$T/pm")" -eq 5 ] && [ "$(grep -vc "^|" "$T/pm")" -eq 1 ] && grep -qxF "| # | plan | open | done today | status |" <<<"$(sed -n 1p "$T/pm")" && grep -qE "^\|(-+|:?-+:?)(\|:?-+:?)+\|$" <<<"$(sed -n 2p "$T/pm")" && grep -q "^ant backlog: " <<<"$(last "$T/pm")" || { cat "$T/pm"; false; }'
 check "plans-md: #, plan, open and done equal show --plans and show; the status cell is empty" \
-  'md_same "$T/pm" "$T/pm-show" "$T/pj2" | grep -qx same || { md_same "$T/pm" "$T/pm-show" "$T/pj2"; cat "$T/pm"; false; }'
+  'grep -qx same <<<"$(md_same "$T/pm" "$T/pm-show" "$T/pj2")" || { md_same "$T/pm" "$T/pm-show" "$T/pj2"; cat "$T/pm"; false; }'
 "$ANT" backlog show --plans-md --lang zh-TW > "$T/pm-tw" 2>&1
 check "plans-md: --lang zh-TW labels the header in zh-TW, the rows unchanged" \
-  'sed -n 1p "$T/pm-tw" | grep -qxF "| # | 計畫 | 未完成 | 今天完成 | 現況 |" && cmp -s <(sed -n "3,5p" "$T/pm") <(sed -n "3,5p" "$T/pm-tw") || { cat "$T/pm-tw"; false; }'
-printf 'backlog_lang=zh-CN\n' > .ant/config 2>/dev/null || { mkdir -p .ant && printf 'backlog_lang=zh-CN\n' > .ant/config; }
+  'grep -qxF "| # | 計畫 | 未完成 | 今天完成 | 現況 |" <<<"$(sed -n 1p "$T/pm-tw")" && cmp -s <(sed -n "3,5p" "$T/pm") <(sed -n "3,5p" "$T/pm-tw") || { cat "$T/pm-tw"; false; }'
+mkdir -p .ant && printf 'backlog_lang=zh-CN\n' > .ant/config
 "$ANT" backlog show --plans-md > "$T/pm-cn" 2>&1
 rm -f .ant/config
 check "plans-md: backlog_lang= sets the header language when no --lang" \
-  'sed -n 1p "$T/pm-cn" | grep -qxF "| # | 计划 | 未完成 | 今天完成 | 现况 |" || { cat "$T/pm-cn"; false; }'
+  'grep -qxF "| # | 计划 | 未完成 | 今天完成 | 现况 |" <<<"$(sed -n 1p "$T/pm-cn")" || { cat "$T/pm-cn"; false; }'
 "$ANT" backlog show --plans-md --since 2020-01-01 > "$T/pm-since" 2>&1
 check "plans-md: --since names its window in the done header, never today" \
-  'sed -n 1p "$T/pm-since" | grep -qxF "| # | plan | open | done since 2020-01-01 00:00 | status |" || { cat "$T/pm-since"; false; }'
+  'grep -qxF "| # | plan | open | done since 2020-01-01 00:00 | status |" <<<"$(sed -n 1p "$T/pm-since")" || { cat "$T/pm-since"; false; }'
 cd "$R" || exit 2
 "$ANT" backlog show > "$T/pl5" 2>&1
 check "plans: a backlog with no declaration and no tag puts every open entry in default, no drift" \
@@ -1215,6 +1215,9 @@ check "done: show --plans carries the same done, verdict names the window" \
 "$ANT" backlog show > "$T/dc5" 2>&1; rc=$?
 check "done: show prints one DONE line per window" \
   '[ $rc -eq 0 ] && grep -qE "^  DONE since $(date +%Y-%m-%d) 00:00 [+-][0-9]{4}: a 2, b 1, default 1$" "$T/dc5" || { cat "$T/dc5"; false; }'
+"$ANT" backlog show --plans-md > "$T/dc-md" 2>&1; rc=$?
+check "plans-md: done counts git history's deletions too, equal to show's DONE line and show --plans" \
+  '[ $rc -eq 0 ] && grep -qx same <<<"$(md_same "$T/dc-md" "$T/dc5" "$T/dc4")" || { md_same "$T/dc-md" "$T/dc5" "$T/dc4"; cat "$T/dc-md"; false; }'
 "$ANT" backlog tasks --since yesterday > "$T/dc6" 2>&1; rc=$?
 check "done: a --since that is no date and no <n>h is a usage error" '[ $rc -eq 2 ] || { cat "$T/dc6"; false; }'
 # The window's day is the local timezone's: 23:30 UTC on 06-01 is 06-02 in Taipei.
@@ -1240,9 +1243,6 @@ check "done: no git history at all counts in place only, never a traceback" \
 (cd "$T/dcn" && git init -q . && trust "$T/dcn" && "$ANT" backlog tasks) > "$T/dc12" 2>&1; rc=$?
 check "done: a repository with no commit counts in place only and says git failed" \
   '[ $rc -eq 0 ] && grep -qF "\"subject\":\"1. a: 0 open / 1 done\"" "$T/dc12" && last "$T/dc12" | grep -qF "; done in place only -- git log failed" || { cat "$T/dc12"; false; }'
-"$ANT" backlog show --plans-md > "$T/dc-md" 2>&1; rc=$?
-check "plans-md: done counts git history's deletions too, equal to show's DONE line and show --plans" \
-  '[ $rc -eq 0 ] && md_same "$T/dc-md" "$T/dc5" "$T/dc4" | grep -qx same || { md_same "$T/dc-md" "$T/dc5" "$T/dc4"; cat "$T/dc-md"; false; }'
 cd "$R" || exit 2
 
 echo "$pass passed, $fail failed"
