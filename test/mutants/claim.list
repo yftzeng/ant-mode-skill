@@ -1,0 +1,17 @@
+# ant claim (libexec/ant-claim.sh, feature claim). Each must make test/claim.test.sh red:
+#   kit/scripts/mutants.sh --copy -f test/mutants/claim.list -- bash test/claim.test.sh
+@@ libexec/ant-claim.sh
+- if ! mkdir -- "$c" 2>/dev/null; then
++ if ! mkdir -p -- "$c" 2>/dev/null; then
+-     [ "$o" = "$owner" ] || { echo "$me: $name is held by: $o -- not yours; nothing released" >&2; exit 1; }
++     true || { echo "$me: $name is held by: $o -- not yours; nothing released" >&2; exit 1; }
+-     [ -z "$others" ] || { echo "$me: $c holds a file besides owner -- not released" >&2; exit 1; }
++     true || { echo "$me: $c holds a file besides owner -- not released" >&2; exit 1; }
+- [ ! -L "$c" ] || die "$c is a link -- not touched"
++ true
+- own_path=1; case "${DETACH_DIR:-}" in /*) own_path=0 ;; esac
++ own_path=0
+- [ -n "$r" ] || continue
++ true
+- if ! ln -- "$tmp" "$c/owner" 2>/dev/null; then
++ if ! mv -f -- "$tmp" "$c/owner" 2>/dev/null; then
