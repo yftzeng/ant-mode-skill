@@ -135,6 +135,11 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.20.1 的變更
+
+- `ant evidence <name> --tier N --hold-to-land`(預設關閉):自己取得 heavy slot 的一次 run 通過後,把 slot 保留成 land hold,直到 land 腳本呼叫 `ant slot release <name>`(land 成功、失敗或放棄之後)或到了期限:HEAD 的 `.ant/config` 的 `land_hold_minutes=`,1-240,預設 30。其他 change 會像等一個執行中的 run 一樣等這個 hold(`--no-wait`:BUSY,exit 75);持有 hold 的 change 從同一個 repo 的任何 worktree 重跑時會立刻接手自己的 hold,所以 land 移動了 main 之後的重跑不用排在佇列後面。一個 batch 只由它的 top 持有一次。`ant slot show` 印出 slot 的狀態;`ant slot release <name> --force "<why>"` 釋放另一個 change 的 land hold,絕不移除執行中 run 的 lock。超過期限、讀不到期限或期限超過 240 分鐘之後的 hold,由下一個 run 接手。主機上較舊的 ant 會忽略 hold(已知限制)。
+- batch 的 member 現在可以和它上面的 change 共用一份 feature spec,條件是 member 的範圍與它上面到 HEAD 的所有 commit 對那份 spec 都只在 Revisions 段末尾追加行,以真實 diff 判讀(兩邊都是一般 100644 文字檔、沒有 NUL byte、位於 HEAD 與 member base 兩邊的 `features=` 之下)。對共用 spec 的其他修改仍會拒絕這個 batch,所以每個都只追加一行 Revisions 到同一份 spec 的 change,只要跑一次 evidence,而不是各跑一次。
+
 ## 0.20.0 的變更
 
 - `ant claim take|release|show <name>` 寫出 `ant status` 早已在讀的 claim:目錄 `<detach dir>/<name>.d`(DETACH_DIR,否則是主 checkout 的 `<logs_dir>/detach`,所以每個 worktree 看到同一個 claim),裡面是一行的 owner 檔。`mkdir` 是原子的 test-and-set:十二個同時搶,剛好一個成功。`release` 必須用 `--owner` 給出同一行,而且只移除除了 owner 檔外什麼都沒有的 claim(rmdir,絕不 rm -r);`show` 對本機、以 `--pid` 取得且行程已結束的 owner 加上 "owner process gone: ..."。它不等待、不排隊,也不會拆掉過期的 claim。detach 路徑中的連結、離開 repo 的相對 DETACH_DIR 或 `logs_dir=`、不合法的名稱或 owner,都在建立或讀取任何東西之前以 exit 2 拒絕。
