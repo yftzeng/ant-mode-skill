@@ -206,14 +206,15 @@ GATE="${gate_arg:-${conf_gate:-scripts/precommit.sh}}"
 # an uncommitted gate=true would decide every later commit, unseen in the
 # command (S-commit-011). Once HEAD has an .ant/config they must match it:
 # gate= and gate_covered_by= unless --gate names the gate; gate_env=,
-# secret_scan=, secret_scan_found_rc= and commit_msg_ascii= unless .ant/config
-# is one of the named paths, so the commit carries the change that decides it.
+# secret_scan=, secret_scan_found_rc=, commit_msg_ascii=, commit_msg_conventional=
+# and commit_msg_subject_allow= unless .ant/config is one of the named paths, so
+# the commit carries the change that decides it.
 if git cat-file -e HEAD:.ant/config 2>/dev/null; then
   hconf="$(git show HEAD:.ant/config)"
   wconf="$(cat "$ROOT/.ant/config" 2>/dev/null || true)"
   conf_named=0
   grep -qxF .ant/config <<<"$(git ls-files --full-name -- "${paths[@]}" 2>/dev/null)" && conf_named=1
-  for k in gate gate_covered_by batch_land_env gate_env secret_scan secret_scan_found_rc commit_msg_ascii; do
+  for k in gate gate_covered_by batch_land_env gate_env secret_scan secret_scan_found_rc commit_msg_ascii commit_msg_conventional commit_msg_subject_allow; do
     wv="$(sed -n "s/^$k=//p" <<<"$wconf" | head -1)"
     hv="$(sed -n "s/^$k=//p" <<<"$hconf" | head -1)"
     [[ "$wv" == "$hv" ]] && continue
@@ -227,57 +228,87 @@ if git cat-file -e HEAD:.ant/config 2>/dev/null; then
 fi
 
 # S-commit-016: commit_msg_ascii=on refuses a message with any byte but TAB,
-# LF and printable ASCII, before the gate. Only -m and -F are read (each -F
-# file was copied above) and so is each --trailer value spelled in full; a
-# message given any other way, or an option that is not known to carry no
-# text, is refused. The trailers added below are this script's own and are not
-# checked.
-ascii_msg="$( [[ -f "$ROOT/.ant/config" ]] && sed -n 's/^commit_msg_ascii=//p' "$ROOT/.ant/config" | head -1 | sed 's/[[:space:]]*$//' || true)"
+# LF and printable ASCII, before the gate. S-commit-019:
+# commit_msg_conventional=on refuses a subject that is not Conventional
+# Commits, unless it matches commit_msg_subject_allow=. Only -m and -F are read
+# (each -F file was copied above) and so is each --trailer value spelled in
+# full; a message given any other way, or an option that is not known to carry
+# no text, is refused. The trailers added below are this script's own and are
+# not checked.
+msgkey() { [[ -f "$ROOT/.ant/config" ]] && sed -n "s/^$1=//p" "$ROOT/.ant/config" | head -1 | sed 's/[[:space:]]*$//' || true; }
+ascii_msg="$(msgkey commit_msg_ascii)"
+conv_msg="$(msgkey commit_msg_conventional)"
+subj_allow="$(msgkey commit_msg_subject_allow)"
 case "$ascii_msg" in
-  ""|off) ;;
-  on)
-    am=0 i=0 tv=()
-    while (( i < ${#args[@]} )); do
-      a="${args[$i]}"
-      case "$a" in
-        -m|-F) am=1; i=$((i + 2)); continue ;;
-        # Spelled in full only: an abbreviation (--trai) falls to the refusal.
-        --trailer) (( i + 1 < ${#args[@]} )) || { echo "commit.sh: commit_msg_ascii=on: '--trailer' has no value -- give it as --trailer <key: value>" >&2; exit 1; }
-          tv+=("${args[$((i + 1))]}"); i=$((i + 2)); continue ;;
-        --trailer=*) tv+=("${a#--trailer=}") ;;
-        # Only options that carry no message text pass; git takes any
-        # unambiguous abbreviation (--mess=), so a list of what to refuse
-        # would always be short of one. -s/--signoff adds text.
-        --amend|--no-edit|--no-verify|--verify|--quiet|--verbose|--allow-empty|--allow-empty-message|--no-gpg-sign|--gpg-sign|--gpg-sign=*|--cleanup=*|--author=*|--date=*|--reset-author|--status|--no-status|--no-post-rewrite|--only|--include|--all|--no-signoff) ;;
-        -[mFcCtes]*|-[!-]*[mFcCtes]*|--*)
-          echo "commit.sh: commit_msg_ascii=on: '$a' gives the message in a way it cannot read first -- give it as -m <text> or -F <file>" | remind_clean >&2; echo >&2
-          exit 1 ;;
-      esac
-      i=$((i + 1))
-    done
-    (( am )) || { echo "commit.sh: commit_msg_ascii=on: no message given -- give it as -m <text> or -F <file>" >&2; exit 1; }
-    amf="$(mktemp)"
-    i=0
-    while (( i < ${#args[@]} )); do
-      case "${args[$i]}" in
-        -m) printf '%s\n\n' "${args[$((i + 1))]:-}" >> "$amf"; i=$((i + 2)) ;;
-        -F) cat -- "${args[$((i + 1))]}" >> "$amf"; printf '\n' >> "$amf"; i=$((i + 2)) ;;
-        *) i=$((i + 1)) ;;
-      esac
-    done
-    (( ${#tv[@]} )) && printf '%s\n' "${tv[@]}" >> "$amf"
-    # The caller's own words that leave as trailers are message text too.
-    (( fb_set )) && printf 'Floor-override: %s\n' "$floor_because" >> "$amf"
-    (( lb_set )) && printf 'Lens-override: %s\n' "$lens_because" >> "$amf"
-    bad="$(LC_ALL=C grep -an $'[^\t -~]' "$amf" | sed -n 1,5p | LC_ALL=C cat -v || true)"
-    rm -f "$amf"; amf=""
-    if [[ -n "$bad" ]]; then
-      echo "commit.sh: commit_msg_ascii=on: the message has non-ASCII bytes (an em-dash, arrow or curly quote is the usual cause); nothing is committed:" >&2
-      sed 's/^\([0-9]*\):/  line \1: /' <<<"$bad" >&2
-      exit 1
-    fi ;;
+  ""|off|on) ;;
   *) echo "commit.sh: commit_msg_ascii= takes on or off, not '$ascii_msg'" | remind_clean >&2; echo >&2; exit 1 ;;
 esac
+case "$conv_msg" in
+  ""|off|on) ;;
+  *) echo "commit.sh: commit_msg_conventional= takes on or off, not '$conv_msg'" | remind_clean >&2; echo >&2; exit 1 ;;
+esac
+if [[ "$conv_msg" == on && -n "$subj_allow" ]]; then
+  # grep -E exits 2 on an ERE it cannot read, 1 on no match.
+  src=0; grep -qE -- "$subj_allow" <<<"" 2>/dev/null || src=$?
+  (( src < 2 )) || { echo "commit.sh: commit_msg_subject_allow= is not an ERE grep -E can read: '$subj_allow'" | remind_clean >&2; echo >&2; exit 1; }
+fi
+if [[ "$ascii_msg" == on || "$conv_msg" == on ]]; then
+  who="commit_msg_ascii=on"; [[ "$ascii_msg" == on ]] || who="commit_msg_conventional=on"
+  am=0 i=0 tv=()
+  while (( i < ${#args[@]} )); do
+    a="${args[$i]}"
+    case "$a" in
+      -m|-F) am=1; i=$((i + 2)); continue ;;
+      # Spelled in full only: an abbreviation (--trai) falls to the refusal.
+      --trailer) (( i + 1 < ${#args[@]} )) || { echo "commit.sh: $who: '--trailer' has no value -- give it as --trailer <key: value>" >&2; exit 1; }
+        tv+=("${args[$((i + 1))]}"); i=$((i + 2)); continue ;;
+      --trailer=*) tv+=("${a#--trailer=}") ;;
+      # Only options that carry no message text pass; git takes any
+      # unambiguous abbreviation (--mess=), so a list of what to refuse
+      # would always be short of one. -s/--signoff adds text.
+      --amend|--no-edit|--no-verify|--verify|--quiet|--verbose|--allow-empty|--allow-empty-message|--no-gpg-sign|--gpg-sign|--gpg-sign=*|--cleanup=*|--author=*|--date=*|--reset-author|--status|--no-status|--no-post-rewrite|--only|--include|--all|--no-signoff) ;;
+      -[mFcCtes]*|-[!-]*[mFcCtes]*|--*)
+        echo "commit.sh: $who: '$a' gives the message in a way it cannot read first -- give it as -m <text> or -F <file>" | remind_clean >&2; echo >&2
+        exit 1 ;;
+    esac
+    i=$((i + 1))
+  done
+  (( am )) || { echo "commit.sh: $who: no message given -- give it as -m <text> or -F <file>" >&2; exit 1; }
+  amf="$(mktemp)"
+  i=0
+  while (( i < ${#args[@]} )); do
+    case "${args[$i]}" in
+      -m) printf '%s\n\n' "${args[$((i + 1))]:-}" >> "$amf"; i=$((i + 2)) ;;
+      -F) cat -- "${args[$((i + 1))]}" >> "$amf"; printf '\n' >> "$amf"; i=$((i + 2)) ;;
+      *) i=$((i + 1)) ;;
+    esac
+  done
+  # The subject as git keeps it: the first line with a non-blank character,
+  # trailing blanks dropped (git's cleanup); read before the trailers below.
+  msubj="$(LC_ALL=C sed -n '/[^[:space:]]/{s/[[:space:]]*$//;p;q;}' "$amf")"
+  (( ${#tv[@]} )) && printf '%s\n' "${tv[@]}" >> "$amf"
+  # The caller's own words that leave as trailers are message text too.
+  (( fb_set )) && printf 'Floor-override: %s\n' "$floor_because" >> "$amf"
+  (( lb_set )) && printf 'Lens-override: %s\n' "$lens_because" >> "$amf"
+  bad=""
+  [[ "$ascii_msg" == on ]] && bad="$(LC_ALL=C grep -an $'[^\t -~]' "$amf" | sed -n 1,5p | LC_ALL=C cat -v || true)"
+  rm -f "$amf"; amf=""
+  if [[ -n "$bad" ]]; then
+    echo "commit.sh: commit_msg_ascii=on: the message has non-ASCII bytes (an em-dash, arrow or curly quote is the usual cause); nothing is committed:" >&2
+    sed 's/^\([0-9]*\):/  line \1: /' <<<"$bad" >&2
+    exit 1
+  fi
+  if [[ "$conv_msg" == on ]]; then
+    conv_re='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([^()[:space:]]+\))?!?: [^[:space:]]'
+    if ! LC_ALL=C grep -qE -- "$conv_re" <<<"$msubj" && ! { [[ -n "$subj_allow" ]] && grep -qE -- "$subj_allow" <<<"$msubj"; }; then
+      { echo "commit.sh: commit_msg_conventional=on: the subject is not a Conventional Commits subject; nothing is committed:"
+        printf '  subject: %s\n' "$msubj" | LC_ALL=C cat -v
+        echo "  expected: <type>[(<scope>)][!]: <description>, <type> one of build chore ci docs feat fix perf refactor revert style test${subj_allow:+, or a subject matching commit_msg_subject_allow=}"
+      } | remind_clean >&2
+      exit 1
+    fi
+  fi
+fi
 
 subject(){
   local i
