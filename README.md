@@ -164,12 +164,19 @@ point).
 | `skills/ant-mode/references/backlog.md` | ranking the backlog: Domain / Dependence / Impact, Fastest and Optimal, batch cuts, the table and its cost column, the timeline; every repo-specific word a `backlog*` key in `.ant/config` (`ant backlog`) |
 | `skills/antchup/` | the catch-up skill (`/antchup`, "done?"): first a per-plan table (open, done today, status; its numbers from `ant backlog show --plans-md`) and what happens next, then what waits on you, what came of each request, the schedule as a timeline, the calls only you can make; its facts from `ant status`. Adapted from pstack's ketchup, MIT notice in its `NOTICE` |
 | `skills/backlog/` | the backlog skill (`/backlog`, "what next"): runs `references/backlog.md` as a command; the method stays in that one file |
-| `kit/scripts/` | vendored into a repo by `ant init`: commit.sh + hook, logged.sh, detach.sh, mutate-check.sh, mutants.sh, sigpipe-scan.sh, modelcheck.sh, ui-walk.sh, probe.sh, a minimal precommit.sh, and their tests; _backlog_ranking.py and _backlog_dangling_shas.py, the backlog counter and citation check a repo's own lint can run |
+| `kit/scripts/` | vendored into a repo by `ant init`: commit.sh + hook, logged.sh, detach.sh, mutate-check.sh, mutants.sh, sigpipe-scan.sh, gate-stdout.sh, modelcheck.sh, ui-walk.sh, probe.sh, a minimal precommit.sh, and their tests; _backlog_ranking.py and _backlog_dangling_shas.py, the backlog counter and citation check a repo's own lint can run |
 | `ci.sh` | every check this plugin must pass; last line `ant-mode ci: ALL PASS` |
 
 The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
+
+## Changes in 0.20.0
+
+- `ant claim take|release|show <name>` writes the claim `ant status` already reads: the directory `<detach dir>/<name>.d` (DETACH_DIR, else `<logs_dir>/detach` of the main checkout, so every worktree sees one claim) with a one-line owner file. `mkdir` is the atomic test-and-set: of twelve takers at once exactly one wins. `release` needs `--owner` with the same line and removes only a claim holding nothing but its owner file (rmdir, never rm -r); `show` adds "owner process gone: ..." for a `--pid` owner on this host whose process has ended. It never waits, queues or breaks a stale claim. Links in the detach path, a relative DETACH_DIR or `logs_dir=` that leaves the repository, and a bad name or owner are refused, exit 2, before anything is made or read.
+- `.ant/config` `commit_msg_conventional=on` (default off) makes `scripts/commit.sh` refuse, before the gate, a message whose subject is not `<type>[(<scope>)][!]: <description>` with a Conventional Commits type (build chore ci docs feat fix perf refactor revert style test); a scope may hold blanks ("fix(a, b): ..."). `commit_msg_subject_allow=<ERE>` lets a repository's own subject shapes (its merge commits) through. Both keys are committed like `secret_scan=`. Pinned repositories re-vendor the kit (commit.sh).
+- `scripts/gate-stdout.sh <name>` (kit) exits 2 when a gate's stdout is a pipe, so `gate | tail` can no longer read green; `scripts/precommit.sh` calls it first when `.ant/config` has `gate_refuse_pipe=on` (default off). A file, a terminal, `scripts/logged.sh` and `scripts/detach.sh` pass. Pinned repositories re-vendor the kit (gate-stdout.sh, precommit.sh).
+- `kit/scripts/logged.test.sh`: logged.sh's exit status, full log, digest, `--progress` lines and bounded sink are each a test now (specs/features/logged.md).
 
 ## Changes in 0.19.0
 

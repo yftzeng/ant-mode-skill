@@ -129,11 +129,18 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 | `skills/ant-mode/references/backlog.md` | backlog 排序：Domain / Dependence / Impact、Fastest 與 Optimal、批次切點、表格與費用欄、時間線；每個 repo 特有的寫法都是 `.ant/config` 裡的 `backlog*` 鍵（`ant backlog`） |
 | `skills/antchup/` | 進度回報 skill（`/antchup`、「排程?」）：先是各計畫一表（未完成、今天完成、現況；數字來自 `ant backlog show --plans-md`）與接下來的順序，再是什麼在等你、每件交辦的結果、以時間線呈現的排程、只有你能做的決定；事實來自 `ant status`。改編自 pstack 的 ketchup，MIT 授權聲明在其 `NOTICE` |
 | `skills/backlog/` | backlog 排序 skill（`/backlog`、「接下來做什麼」）：把 `references/backlog.md` 變成可直接下的指令；方法只在那一份檔裡 |
-| `kit/scripts/` | 由 `ant init` vendor 進 repo：commit.sh + hook、logged.sh、detach.sh、mutate-check.sh、mutants.sh、sigpipe-scan.sh、modelcheck.sh、ui-walk.sh、probe.sh、一個最小的 precommit.sh，以及它們的測試；_backlog_ranking.py 與 _backlog_dangling_shas.py，repo 自己的 lint 也能執行的 backlog 計數與引用檢查 |
+| `kit/scripts/` | 由 `ant init` vendor 進 repo：commit.sh + hook、logged.sh、detach.sh、mutate-check.sh、mutants.sh、sigpipe-scan.sh、gate-stdout.sh、modelcheck.sh、ui-walk.sh、probe.sh、一個最小的 precommit.sh，以及它們的測試；_backlog_ranking.py 與 _backlog_dangling_shas.py，repo 自己的 lint 也能執行的 backlog 計數與引用檢查 |
 | `ci.sh` | 這個 plugin 必須通過的所有檢查；最後一行為 `ant-mode ci: ALL PASS` |
 
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
+
+## 0.20.0 的變更
+
+- `ant claim take|release|show <name>` 寫出 `ant status` 早已在讀的 claim:目錄 `<detach dir>/<name>.d`(DETACH_DIR,否則是主 checkout 的 `<logs_dir>/detach`,所以每個 worktree 看到同一個 claim),裡面是一行的 owner 檔。`mkdir` 是原子的 test-and-set:十二個同時搶,剛好一個成功。`release` 必須用 `--owner` 給出同一行,而且只移除除了 owner 檔外什麼都沒有的 claim(rmdir,絕不 rm -r);`show` 對本機、以 `--pid` 取得且行程已結束的 owner 加上 "owner process gone: ..."。它不等待、不排隊,也不會拆掉過期的 claim。detach 路徑中的連結、離開 repo 的相對 DETACH_DIR 或 `logs_dir=`、不合法的名稱或 owner,都在建立或讀取任何東西之前以 exit 2 拒絕。
+- `.ant/config` 的 `commit_msg_conventional=on`(預設 off)讓 `scripts/commit.sh` 在 gate 之前拒絕主旨不是 `<type>[(<scope>)][!]: <description>` 的訊息,type 為 Conventional Commits 的類型(build chore ci docs feat fix perf refactor revert style test);scope 可含空白("fix(a, b): ...")。`commit_msg_subject_allow=<ERE>` 放行 repo 自己的主旨格式(例如它的 merge commit)。兩個 key 都像 `secret_scan=` 一樣要先 commit。固定版本的 repo 要重新 vendor kit(commit.sh)。
+- `scripts/gate-stdout.sh <name>`(kit)在 gate 的 stdout 是 pipe 時 exit 2,`gate | tail` 不會再讀成綠燈;`.ant/config` 有 `gate_refuse_pipe=on`(預設 off)時,`scripts/precommit.sh` 會先呼叫它。檔案、終端機、`scripts/logged.sh` 與 `scripts/detach.sh` 都會通過。固定版本的 repo 要重新 vendor kit(gate-stdout.sh、precommit.sh)。
+- `kit/scripts/logged.test.sh`:logged.sh 的 exit status、完整 log、摘要、`--progress` 行與有上限的 sink 現在各有一個測試(specs/features/logged.md)。
 
 ## 0.19.0 的變更
 

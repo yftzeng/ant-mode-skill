@@ -129,11 +129,18 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 | `skills/ant-mode/references/backlog.md` | backlog 排序：Domain / Dependence / Impact、Fastest 与 Optimal、批次切点、表格与费用栏、时间线；每个仓库特有的写法都是 `.ant/config` 里的 `backlog*` 键（`ant backlog`） |
 | `skills/antchup/` | 进度汇报 skill（`/antchup`、「排程?」）：先是各计划一表（未完成、今天完成、现况；数字来自 `ant backlog show --plans-md`）与接下来的顺序，再是什么在等你、每件交办的结果、以时间线呈现的排程、只有你能做的决定；事实来自 `ant status`。改编自 pstack 的 ketchup，MIT 授权声明在其 `NOTICE` |
 | `skills/backlog/` | backlog 排序 skill（`/backlog`、「接下来做什么」）：把 `references/backlog.md` 变成可直接下的指令；方法只在那一份文件里 |
-| `kit/scripts/` | 由 `ant init` vendor 进仓库：commit.sh + hook、logged.sh、detach.sh、mutate-check.sh、mutants.sh、sigpipe-scan.sh、modelcheck.sh、ui-walk.sh、probe.sh、一个最小的 precommit.sh，以及它们的测试；_backlog_ranking.py 与 _backlog_dangling_shas.py，仓库自己的 lint 也能运行的 backlog 计数与引用检查 |
+| `kit/scripts/` | 由 `ant init` vendor 进仓库：commit.sh + hook、logged.sh、detach.sh、mutate-check.sh、mutants.sh、sigpipe-scan.sh、gate-stdout.sh、modelcheck.sh、ui-walk.sh、probe.sh、一个最小的 precommit.sh，以及它们的测试；_backlog_ranking.py 与 _backlog_dangling_shas.py，仓库自己的 lint 也能运行的 backlog 计数与引用检查 |
 | `ci.sh` | 这个 plugin 必须通过的所有检查；最后一行为 `ant-mode ci: ALL PASS` |
 
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
+
+## 0.20.0 的变更
+
+- `ant claim take|release|show <name>` 写出 `ant status` 早已在读的 claim:目录 `<detach dir>/<name>.d`(DETACH_DIR,否则是主 checkout 的 `<logs_dir>/detach`,所以每个 worktree 看到同一个 claim),里面是一行的 owner 文件。`mkdir` 是原子的 test-and-set:十二个同时抢,恰好一个成功。`release` 必须用 `--owner` 给出同一行,而且只移除除了 owner 文件外什么都没有的 claim(rmdir,绝不 rm -r);`show` 对本机、以 `--pid` 取得且进程已结束的 owner 加上 "owner process gone: ..."。它不等待、不排队,也不会拆掉过期的 claim。detach 路径中的链接、离开仓库的相对 DETACH_DIR 或 `logs_dir=`、不合法的名称或 owner,都在创建或读取任何东西之前以 exit 2 拒绝。
+- `.ant/config` 的 `commit_msg_conventional=on`(默认 off)让 `scripts/commit.sh` 在 gate 之前拒绝主题不是 `<type>[(<scope>)][!]: <description>` 的消息,type 为 Conventional Commits 的类型(build chore ci docs feat fix perf refactor revert style test);scope 可含空格("fix(a, b): ...")。`commit_msg_subject_allow=<ERE>` 放行仓库自己的主题格式(例如它的 merge commit)。两个 key 都像 `secret_scan=` 一样要先 commit。固定版本的仓库要重新 vendor kit(commit.sh)。
+- `scripts/gate-stdout.sh <name>`(kit)在 gate 的 stdout 是 pipe 时 exit 2,`gate | tail` 不会再读成绿灯;`.ant/config` 有 `gate_refuse_pipe=on`(默认 off)时,`scripts/precommit.sh` 会先调用它。文件、终端、`scripts/logged.sh` 与 `scripts/detach.sh` 都会通过。固定版本的仓库要重新 vendor kit(gate-stdout.sh、precommit.sh)。
+- `kit/scripts/logged.test.sh`:logged.sh 的 exit status、完整 log、摘要、`--progress` 行与有上限的 sink 现在各有一个测试(specs/features/logged.md)。
 
 ## 0.19.0 的变更
 
