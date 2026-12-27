@@ -18,9 +18,9 @@ LOGGED_DIR="$R/logs"; export LOGGED_DIR
 
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
-bad() { fail=$((fail+1)); printf 'FAIL %s\n     %s\n' "$1" "$2"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n     %s\n' "$1" "$2"; [ -z "${MUTANTS_FAIL_FAST:-}" ] || exit 1; }
 
-# @S-logged-001 the exit status comes back, nothing is lost
+# @S-logged-001 @N-logged-001 the exit status comes back, nothing is lost
 rc=0; out="$("$LOGGED" okjob -- bash -c 'echo hello; exit 0' 2>&1)" || rc=$?
 [ "$rc" = 0 ] && ok "@S-logged-001 a succeeding command returns 0" || bad "@S-logged-001 a succeeding command returns 0" "rc=$rc out=[$out]"
 rc=0; out="$("$LOGGED" badjob -- bash -c 'echo noise; echo boom >&2; exit 42' 2>&1)" || rc=$?
