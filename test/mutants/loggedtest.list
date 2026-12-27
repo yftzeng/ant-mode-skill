@@ -1,0 +1,9 @@
+# loggedtest: each must make kit/scripts/logged.test.sh red.
+@@ kit/scripts/lib-job-output.sh
+-   return "$rc"
++   return 0
+@@ kit/scripts/logged.sh
+- [[ "$name" =~ $JOB_NAME_ERE ]] || {
++ true || {
+- sweep_stale_logs "$LOGGED_DIR" log
++ true
