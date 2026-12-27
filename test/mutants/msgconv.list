@@ -1,0 +1,12 @@
+# msgconv: each must make kit/scripts/commit.test.sh red.
+@@ kit/scripts/commit.sh
+- if [[ "$conv_msg" == on ]]; then
++ if [[ "$conv_msg" == off ]]; then
+- (\([^()]+\))?!?: [^[:space:]]'
++ (\([a-z]+\))?!?: [^[:space:]]'
+- && ! { [[ -n "$subj_allow" ]] && grep -qE -- "$subj_allow" <<<"$msubj"; }; then
++ ; then
+- msubj="$(LC_ALL=C sed -n '/[^[:space:]]/{s/[[:space:]]*$//;p;q;}' "$amf")"
++ msubj="$(LC_ALL=C sed -n '1{s/[[:space:]]*$//;p;q;}' "$amf")"
+- build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)
++ build|chore|ci|docs|feat|perf|refactor|revert|style|test)
