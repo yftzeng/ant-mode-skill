@@ -473,10 +473,102 @@ cp .ant/work/eightb/EVIDENCE.md "$T/ev8b"
 { sed -n '1,/^- source tree /p' "$T/ev8b"; printf '%s\033[31m\n' "$BL"; sed '1,/^- source tree /d' "$T/ev8b"; } > .ant/work/eightb/EVIDENCE.md
 refused "--change: a batch line not in the shape ant evidence writes commits nothing" eightb "batch line is not one ant evidence writes" s8b
 { sed -n '1,/^- source tree /p' "$T/ev8b"; printf '%s\n' "$BL"; sed '1,/^- source tree /d' "$T/ev8b"; } > .ant/work/eightb/EVIDENCE.md
+# Its top's report, as a passing batch leaves it (S-commit-018).
+mkdir -p .ant/work/top8; { printf '# EVIDENCE: top8\n\n- run: 2026-12-26T00:00:00Z, tier 2, x\n- source tree %s (HEAD x)\n- batch: top of 2 (eightb, top8)\n' "$TOPT"
+  printf -- '- batch member: eightb tree %s\n\n| layer | tier | expect | result | rc | time | log |\n|---|---|---|---|---|---|---|\n| suite | 1 | pass | pass | 0 | 0s | x |\n\nverdict: PASS (1 run, 0 not run)\n' "$(sed -n 's/^- source tree \([0-9a-f]*\).*/\1/p' "$T/ev8b")"; } > .ant/work/top8/EVIDENCE.md
 check "--change: a batch member's commit carries Evidence-batch" \
   'scripts/commit.sh --change eightb -q -m "feat: s8b" -- s8b >"$T/o8b" 2>&1 && grep -qxF "Evidence-batch: ${BL#- batch: }" <<<"$(git log -1 --format="%(trailers:only)")" || { cat "$T/o8b"; body; false; }'
 check "--change: a batch member's gate cover names the batch run's tree" \
   'grep -q "gate covered by the batch run on ${TOPT:0:12} (EVIDENCE layer suite)" "$T/o8b" || { cat "$T/o8b"; false; }'
+# @S-commit-018
+# A member's batch line covers the gate only on its top's passing report: on
+# a tree in this repository, in a worktree of it, naming this member; and,
+# where .ant/config names one, inside the land wrapper. Otherwise the gate
+# (false here) runs. The lens repro of the 0.18.0 pin bump is the first case.
+AT=2026-12-26T00:00:00Z
+mbev() {  # <member> -- its EVIDENCE again on the tree as it is now; MT its source tree
+  evidence "$1" PASS "none"; cp ".ant/work/$1/EVIDENCE.md" "$T/ev-$1"
+  MT="$(sed -n 's/^- source tree \([0-9a-f]*\).*/\1/p' "$T/ev-$1")"
+}
+mline() {  # <member> <batch line text>
+  { sed -n '1,/^- source tree /p' "$T/ev-$1"; printf -- '- batch: %s\n' "$2"; sed '1,/^- source tree /d' "$T/ev-$1"; } > ".ant/work/$1/EVIDENCE.md"
+}
+topev() {  # <worktree> <top> <member> -- the top's report; TV_* override one part each
+  local d="$1/.ant/work/$2"; mkdir -p "$d"
+  { printf '# EVIDENCE: %s\n\n- run: %s, tier 2, `ant evidence %s --tier 2 --batch %s`\n- source tree %s (HEAD x)\n' "$2" "${TV_AT:-$AT}" "$2" "$3" "${TV_TREE:-$TT}"
+    printf -- '- batch: %s\n- batch member: %s\n- scenarios: none\n\n' "${TV_LINE:-top of 2 ($3, $2)}" "${TV_MEM:-$3 tree $MT}"
+    printf '| layer | tier | expect | result | rc | time | log |\n|---|---|---|---|---|---|---|\n| suite | 1 | pass | %s | 0 | 0s | logs/x.log |\n\n' "${TV_SUITE:-pass}"
+    [ -z "${TV_NOTES:-}" ] || printf '%s\n\n' "$TV_NOTES"
+    printf 'verdict: %s\n' "${TV_V:-PASS (1 run, 0 not run)}"; } > "$d/EVIDENCE.md"
+}
+notcov() {  # <case> <member> <why ERE> -- not covered: the gate runs (red), nothing committed
+  local before; before="$(count)"
+  if ! scripts/commit.sh --change "$2" -q -m "feat: $2" -- "s$2" >"$T/nc" 2>&1 && [ "$(count)" = "$before" ] \
+     && grep -qE -- "^commit.sh: batch cover not taken -- $3; running the gate" "$T/nc" && grep -q "gate RED" "$T/nc"
+  then ok "$1"; else bad "$1"; sed 's/^/     /' "$T/nc"; fi
+}
+start mb; echo smb > smb; approve mb auto; mbev mb
+TT="$(git rev-parse 'HEAD^{tree}')"
+GOOD="member 1 of 2 (mb, topb) -- layers ran on tree $TT in the run of topb at $AT"
+FAKE=0123456789abcdef0123456789abcdef01234567
+mline mb "member 1 of 2 (mb, topb) -- layers ran on tree $FAKE in the run of topb at $AT"; TV_TREE=$FAKE topev . topb mb
+notcov "batch: a top tree that is not in this repository runs the gate" mb "tree ${FAKE:0:12} is not a tree in this repository"
+rm -rf .ant/work/topb; mline mb "$GOOD"
+notcov "batch: no top report in any worktree runs the gate" mb "no report of topb in a worktree of this repository"
+topev . topb mb
+mline mb "member 1 of 3 (mb, topb) -- layers ran on tree $TT in the run of topb at $AT"
+notcov "batch: member k of n with other than n names runs the gate" mb "member 1 of 3 lists 2 names"
+mline mb "member 2 of 2 (mb, topb) -- layers ran on tree $TT in the run of topb at $AT"
+notcov "batch: member n of n (the top's place) runs the gate" mb "member 2 of 2 is not below 2"
+mline mb "member 1 of 2 (zz, topb) -- layers ran on tree $TT in the run of topb at $AT"
+notcov "batch: a member line naming another change in its place runs the gate" mb "name 1 is zz, not mb"
+mline mb "member 1 of 3 (mb, mb, topb) -- layers ran on tree $TT in the run of topb at $AT"
+notcov "batch: a name listed twice runs the gate" mb "a name is listed twice"
+mline mb "member 1 of 2 (mb, topb) -- layers ran on tree $TT in the run of zz at $AT"
+notcov "batch: a top that is not the last name runs the gate" mb "the last name is topb, not zz"
+mline mb "$GOOD"
+TV_V="FAILED (1 run)" topev . topb mb
+notcov "batch: a top report that is not a PASS runs the gate" mb "topb's report is not a PASS"
+TV_TREE="$MT" topev . topb mb
+notcov "batch: a top report on another tree runs the gate" mb "topb's report ran on tree ${MT:0:12}, not ${TT:0:12}"
+TV_AT=2026-12-25T00:00:00Z topev . topb mb
+notcov "batch: a top report of another run runs the gate" mb "topb's report is not the run at $AT"
+TV_LINE="top of 2 (zz, topb)" topev . topb mb
+notcov "batch: a top report of another batch runs the gate" mb "topb's report is not the top of 2 \(mb, topb\)"
+TV_MEM="mb tree $TT" topev . topb mb
+notcov "batch: a top report naming the member on another tree runs the gate" mb "topb's report does not name mb on tree ${MT:0:12}"
+TV_MEM="zz tree $MT" TV_NOTES="## Notes
+- batch member: mb tree $MT" topev . topb mb
+notcov "batch: a member line quoted in the top's notes does not count" mb "topb's report does not name mb on tree ${MT:0:12}"
+TV_SUITE=fail topev . topb mb
+notcov "batch: a covering layer the top did not pass runs the gate" mb "topb's report did not pass layer suite"
+mkdir -p "$T/linked/topb"; rm -rf .ant/work/topb; topev "$T/linked" topb mb; mv "$T/linked/.ant/work/topb" "$T/linked/topbdir"; ln -s "$T/linked/topbdir" .ant/work/topb
+notcov "batch: a top record directory that is a link runs the gate" mb "no report of topb in a worktree of this repository"
+rm .ant/work/topb; topev . topb mb; mv .ant/work/topb/EVIDENCE.md "$T/topb-ev"; ln -s "$T/topb-ev" .ant/work/topb/EVIDENCE.md
+notcov "batch: a top report that is a link runs the gate" mb "no report of topb in a worktree of this repository"
+rm -rf .ant/work/topb
+# The land marker: named in the committed .ant/config, it must be set.
+printf 'gate=false\ngate_covered_by=suite\nbatch_land_env=ANT_TEST_LAND\n' > .ant/config; git commit -q --no-verify -m "fixture: marker" -- .ant/config
+mbev mb; mline mb "$GOOD"; topev . topb mb
+notcov "batch: with batch_land_env= set and its variable unset, the gate runs" mb "batch_land_env= names ANT_TEST_LAND, which is not set"
+check "batch: with the marker set, a top's passing report covers the gate" \
+  'ANT_TEST_LAND="wt-land-batch x" scripts/commit.sh --change mb -q -m "feat: mb" -- smb >"$T/omb" 2>&1 && git cat-file -e HEAD:smb && grep -q "^commit.sh: gate covered by the batch run on ${TT:0:12} (EVIDENCE layer suite)" "$T/omb" || { cat "$T/omb"; false; }'
+check "batch: a member committed after its gate ran keeps its Evidence-batch trailer" \
+  'grep -qxF "Evidence-batch: $GOOD" <<<"$(git log -1 --format="%(trailers:only)")"'
+rm -rf .ant/work/topb
+printf 'gate=false\ngate_covered_by=suite\n' > .ant/config; git commit -q --no-verify -m "fixture: no marker" -- .ant/config
+# The top's report lives in its own worktree, as a batch land finds it.
+start mc; echo smc > smc; approve mc auto; mbev mc
+git worktree add -q --detach "$T/wt-topc" HEAD
+mline mc "member 1 of 2 (mc, topc) -- layers ran on tree $TT in the run of topc at $AT"; topev "$T/wt-topc" topc mc
+check "batch: a top's passing report in another worktree covers the gate" \
+  'scripts/commit.sh --change mc -q -m "feat: mc" -- smc >"$T/omc" 2>&1 && git cat-file -e HEAD:smc && grep -q "gate covered by the batch run on ${TT:0:12}" "$T/omc" || { cat "$T/omc"; false; }'
+git worktree remove --force "$T/wt-topc"
+start md; echo smd > smd; approve md auto; mbev md
+mline md "member 1 of 2 (md, topd) -- layers ran on tree $TT in the run of topd at $AT"
+d="$T/stranger"; git init -q "$d"; topev "$d" topd md
+notcov "batch: a top report in a repository that is not a worktree of this one does not count" md "no report of topd in a worktree of this repository"
+rm -rf "$d" .ant/work/md smd
 start nine; echo s9 > s9; echo theirs9 > other9; approve nine auto; evidence nine PASS "none"
 check "--change: a committed tree other than the EVIDENCE's runs the gate" \
   '! scripts/commit.sh --change nine -q -m "feat: s9" -- s9 >/dev/null 2>"$T/o9" && grep -q "gate RED" "$T/o9" && ! git cat-file -e HEAD:s9 2>/dev/null'
@@ -622,7 +714,7 @@ check "with --gate it commits, the config change included" \
   'scripts/commit.sh --gate true -q -m "chore: gate" -- .ant/config h1 >/dev/null 2>"$T/h2" && git cat-file -e HEAD:h1 || { cat "$T/h2"; false; }'
 check "the committed gate= is then read as before" \
   'echo h3 > h3 && scripts/commit.sh -q -m "feat: h3" -- h3 >/dev/null 2>&1 && git cat-file -e HEAD:h3'
-for k in gate_covered_by=ci gate_env=LD_PRELOAD secret_scan=true secret_scan_found_rc=7; do
+for k in gate_covered_by=ci batch_land_env=WT_X gate_env=LD_PRELOAD secret_scan=true secret_scan_found_rc=7; do
   printf 'gate=true\n%s\n' "$k" > .ant/config; echo "$k" > h4
   check "an uncommitted ${k%%=*}= is refused" \
     '! scripts/commit.sh -q -m "feat: h4" -- h4 >/dev/null 2>"$T/h4" && ! git cat-file -e HEAD:h4 2>/dev/null && grep -q "uncommitted ${k%%=*}=" "$T/h4"'

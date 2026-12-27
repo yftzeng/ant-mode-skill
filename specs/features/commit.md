@@ -72,10 +72,10 @@ Feature: the commit carries the change
   @S-commit-011
   Scenario: the gate is read from the committed .ant/config
     Given HEAD has an .ant/config
-    And   the working .ant/config sets gate=, gate_covered_by=, gate_env=, secret_scan= or secret_scan_found_rc= other than HEAD's
+    And   the working .ant/config sets gate=, gate_covered_by=, batch_land_env=, gate_env=, secret_scan= or secret_scan_found_rc= other than HEAD's
     When  scripts/commit.sh commits without --gate
     Then  nothing is added, scanned or committed and no gate runs: "commit.sh: .ant/config has an uncommitted <key>= ..." naming the key
-    And   gate= and gate_covered_by= may differ when --gate "<cmd>" names the gate (S-commit-010); gate_env=, secret_scan= and secret_scan_found_rc= only when .ant/config is one of the named paths, so the commit carries the change that decides it
+    And   gate=, gate_covered_by= and batch_land_env= may differ when --gate "<cmd>" names the gate (S-commit-010); gate_env=, secret_scan= and secret_scan_found_rc= only when .ant/config is one of the named paths, so the commit carries the change that decides it
     And   with no .ant/config in HEAD (a repo not yet set up) the working one is read as before
   @S-commit-012
   Scenario: the caller's shell cannot rewrite commit.sh
@@ -126,7 +126,13 @@ Feature: the commit carries the change
     Given scripts/commit.sh --change <name> and an EVIDENCE whose header says "- batch: <text>" (a member's or the top's, S-evidence-047/048)
     Then  the commit carries "Evidence-batch: <text>" when the text has the shape ant evidence writes ("top of <n> (<names>)" or "member <k> of <n> (<names>) -- layers ran on tree <sha> in the run of <name> at <time>"); any other text refuses the commit
     And   a member lands as a change lands from a worktree: its diff applied to a checkout of its base, its record copied beside it, committed by scripts/commit.sh --change
-    And   the gate counts as covered as for any change (the commit's tree is the EVIDENCE's source tree), and for a member the line says "gate covered by the batch run on <top tree>": a member's own tree ran no layer, so the land carries the whole stack, which commit.sh, committing one change, cannot check
+    And   the gate counts as covered as for any change (the commit's tree is the EVIDENCE's source tree), and for a member only as S-commit-018 says; the line then says "gate covered by the batch run on <top tree>": a member's own tree ran no layer, so the land carries the whole stack
+  @S-commit-018
+  Scenario: a batch member skips the gate only on its top's passing report
+    Given scripts/commit.sh --change <member> whose EVIDENCE says "- batch: member <k> of <n> (<names>) -- layers ran on tree <top tree> in the run of <top> at <time>" and would cover the gate (S-commit-005)
+    Then  the gate counts as covered only when all of these hold: <names> lists <n> distinct names, <k> is below <n>, the <k>th name is <member> and the last is <top>; the object <top tree> is a tree in this repository; a worktree of this repository holds .ant/work/<top>/EVIDENCE.md (neither it nor its directory a link) whose last line is a PASS, whose header says "- source tree <top tree>", "- run: <time>,", "- batch: top of <n> (<names>)" and "- batch member: <member> tree <the member's source tree>", and whose first layer table shows each gate_covered_by layer "pass"; and, when HEAD's .ant/config sets batch_land_env=<VAR>, the variable <VAR> is set and not empty (the land wrapper's marker)
+    And   when any of them fails, commit.sh says which ("commit.sh: batch cover not taken -- <why>; running the gate") and runs the gate as for any commit: a red gate commits nothing, a green one commits with the Evidence-batch trailer unchanged
+    And   the marker is a convention, not a credential: any caller can set the variable, so it stops a member committed alone by mistake, not one committed so on purpose (known limit)
 ```
 
 ## Must NOT
@@ -183,3 +189,4 @@ Feature: the commit carries the change
 - 2026-12-26 · ~S-commit-016 · decision: none -- 0.17.0 refused every --trailer, and a consuming repository lands every worktree through commit.sh --trailer "Worktree: <name>", so no land could pass with commit_msg_ascii=on; a full --trailer value is now read as message text. The loser: allow every --trailer unread, which reopens the review r1 M1 route (an ASCII -m next to a non-ASCII trailer)
 - 2026-12-26 · +S-commit-017 · decision: none -- operator (2026-12-26): batch evidence (S-evidence-046..049); a member's commit names the tree its layers ran on, so an intermediate commit is never read as evidenced on its own
 - 2026-12-26 · ~S-commit-017 · decision: none -- review r1 (opus security lens H1 disproved by the land path, now tested; L3): dropping C0 controls let C1 and bidi characters reach the trailer; only the shape ant evidence writes is accepted, anything else refuses (the loser: stripping more character classes, one round at a time)
+- 2026-12-27 · ~S-commit-011 ~S-commit-017 +S-commit-018 · decision: none -- tier 4 review of the 0.18.0 pin bump (opus security lens M F1, sonnet L): a member's batch line alone covered the gate, so commit.sh --change <member> committed a tree no layer ran on, naming a top tree that did not exist, and "member k of n" was not tied to the names listed. The cover now needs the top's PASS report on that tree naming the member, and the land marker where a repo names one (batch_land_env=, committed like gate=); otherwise the gate runs. The losers: refusing such a commit outright (a member landed alone on a green gate is a fair commit, and a refusal would need its own bypass), and never covering a member (every member land runs the full gate, undoing the batch saving the operator asked for on 2026-12-26)
