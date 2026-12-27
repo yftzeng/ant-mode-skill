@@ -815,11 +815,19 @@ batch_blame() {  # <layer>
 # A feature spec that <to> changes from <from> only by appending lines to its
 # Revisions (every other line as it was, the old Revisions lines the first of
 # the new: append-only, as ant spec lint reads it). Read from the real blobs;
-# a file missing on either side, or outside the features directories, is not.
+# a file missing on either side, not a plain text file (mode 100644, no NUL)
+# on both, or outside the features directories of HEAD's config and of
+# <from>'s (the top cannot widen them), is not. Unglobbed: features=* is literal.
 revisions_appended() {  # <from> <to> <path>
-  local d in_specs="" old new n
-  for d in $(features_dirs); do case "$3" in "${d%/}"/*.md) in_specs=1 ;; esac; done
-  [ -n "$in_specs" ] || return 1
+  local s old new n
+  [ "$(set -f; h="" b=""
+    for d in $(features_dirs); do case "$3" in "${d%/}"/*.md) h=1 ;; esac; done
+    for d in $(base_features_dirs "$1"); do case "$3" in "${d%/}"/*.md) b=1 ;; esac; done
+    echo "$h$b")" = 11 ] || return 1
+  for s in "$1" "$2"; do
+    [ "$(git ls-tree "$s" -- "$3" 2>/dev/null | cut -c1-6)" = 100644 ] || return 1
+    [ "$(git cat-file blob "$s:$3" 2>/dev/null | tr -cd '\000' | wc -c | tr -d ' ')" = 0 ] || return 1
+  done
   old="$(git cat-file blob "$1:$3" 2>/dev/null)" && new="$(git cat-file blob "$2:$3" 2>/dev/null)" || return 1
   local rest='/^## / { r = ($0 ~ /^## Revisions/); print; next } !(r && /^- /)'
   [ "$(awk "$rest" <<<"$old")" = "$(awk "$rest" <<<"$new")" ] || return 1
