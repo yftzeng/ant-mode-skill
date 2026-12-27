@@ -24,7 +24,8 @@ git init -q . && git config user.email t@example.invalid && git config user.name
 "$ANT" init >/dev/null 2>&1
 # The one layer counts its runs and says which tree it ran on.
 # Switches: $T/red makes it fail; $T/poke edits member a's records mid-run.
-printf 'suite | 1 | pass | git rev-parse "HEAD^{tree}" >> %s/ran.log; [ ! -e %s/poke ] || echo poke >> %s/.ant/work/a/notes.md; [ ! -e %s/red ]\n' "$T" "$T" "$R" "$T" > .ant/gauntlet.conf
+# $T/redout is what it prints (red lines for S-evidence-050).
+printf 'suite | 1 | pass | git rev-parse "HEAD^{tree}" >> %s/ran.log; [ ! -e %s/poke ] || echo poke >> %s/.ant/work/a/notes.md; [ ! -e %s/redout ] || cat %s/redout; [ ! -e %s/red ]\n' "$T" "$T" "$R" "$T" "$T" "$T" > .ant/gauntlet.conf
 # The audit layer, required only when a manifest changes.
 printf 'deps | 3 | pass | echo AUDIT >> %s/audit.log\n' "$T" >> .ant/gauntlet.conf
 # A land's gate is covered by the evidence's suite layer, as in a consuming repo.
@@ -127,6 +128,9 @@ rm -f "$T/red"
 touch "$T/poke"
 check "pass: a member whose records change during the run fails the top, and no member is rewritten" \
   '! "$ANT" evidence top --tier 1 --batch .ant/work/a,.ant/work/b > "$T/t1" 2>&1 && grep -qF "batch member a changed during the run (its records or its report)" "$T/t1" && cmp -s "$EVA" "$T/eva.ready" && cmp -s "$EVB" "$T/evb.ready" || { cat "$T/t1"; false; }'
+# @S-evidence-050
+check "red: a red with no red layer (a member changed during the run) prints no attribution" \
+  '! grep -q "batch attribution" "$T/t1" && ! grep -q "^## Batch attribution" "$EVT"'
 rm -f "$T/poke" .ant/work/a/notes.md
 n0="$(runs)"
 # @S-evidence-047
@@ -234,5 +238,68 @@ chmod +x "$T/shim2/find"
 check "member: records edited during its own run fail it" \
   '! PATH="$T/shim2:$PATH" "$ANT" evidence e --tier 1 --batch-member > "$T/m5" 2>&1 && [ -e "$T/f2" ] && grep -q "records changed during the run" "$T/m5" || { cat "$T/m5"; false; }'
 
-echo "$pass passed, $fail failed"
+# S-evidence-050/051: a red batch names the change its red lines point at.
+# Members p (src/p.sh, test/p.test.sh) and q (lib/q.py) under top6 (web/t6.js).
+mkpaths() {  # <name> <path>...
+  local n="$1"; shift
+  "$ANT" change new "$n" --outcome "a user sees $n" >/dev/null 2>&1
+  printf 'Outcome: VERIFIED ran %s [outcome %s]\n' "$n" "$(git hash-object ".ant/work/$n/outcome")" > ".ant/work/$n/walk"
+  for f in "$@"; do mkdir -p "$(dirname "$f")"; echo "$n" > "$f"; git add "$f"; done
+  git commit -q --no-verify -m "feat: $n"
+  "$ANT" change approve "$n" --by "approved" >/dev/null 2>&1
+}
+mkpaths p src/p.sh test/p.test.sh
+"$ANT" evidence p --tier 1 --batch-member > "$T/m8" 2>&1
+mkpaths q lib/q.py
+"$ANT" evidence q --tier 1 --batch-member > "$T/m9" 2>&1
+mkpaths top6 web/t6.js
+EVP=.ant/work/p/EVIDENCE.md EVQ=.ant/work/q/EVIDENCE.md EV6=.ant/work/top6/EVIDENCE.md
+cp "$EVP" "$T/evp.ready"; cp "$EVQ" "$T/evq.ready"
+touch "$T/red"
+blame() {  # <title> <expected hint> <red output> -- one red run of top6
+  local t="$1" want="$2"
+  printf '%b' "$3" > "$T/redout"
+  if ! "$ANT" evidence top6 --tier 1 --batch .ant/work/p,.ant/work/q > "$T/b" 2>&1 \
+     && grep -qxF -- "  ! batch attribution: suite: $want" "$T/b" && grep -qxF -- "- suite: $want" "$EV6" \
+     && grep -qx "## Batch attribution" "$EV6" && [ "$(tail -n 1 "$T/b")" = "ant evidence: FAILED (1 layer(s) failed)" ] \
+     && cmp -s "$EVP" "$T/evp.ready" && cmp -s "$EVQ" "$T/evq.ready"; then ok "$t"; else bad "$t"; cat "$T/b"; fi
+}
+# @S-evidence-050
+blame "blame: a red line naming a test a member added names that member" \
+  "likely p (test/p.test.sh)" 'FAIL test/p.test.sh: case 3 (exit 1)\n'
+blame "blame: a bare file name names the member that changed it, in its own range only" \
+  "likely q (lib/q.py)" '  ERROR in q.py: boom\n'
+blame "blame: an absolute path whose tail is a changed path names its member; the top is a change too" \
+  "likely top6 (web/t6.js)" "not ok 4 - $R/web/t6.js renders\n"
+blame "blame: red lines naming two changes name both, bottom first" \
+  "likely one of p, q (p: src/p.sh; q: lib/q.py)" 'FAIL lib/q.py\nFAIL ./src/p.sh.\n'
+blame "blame: a red line naming no changed path is unattributed" \
+  "unattributed (no red line names a path a change in the batch changed)" 'FAIL docs/other.md: lint\nFAIL something broke\n'
+blame "blame: with no path in the red lines, a location line names the member" \
+  "likely q (lib/q.py), from a location line" 'lib/q.py:12: in f\n    raise X\nFAIL the case\n'
+blame "blame: a Python traceback location names the member" \
+  "likely p (src/p.sh), from a location line" '  File "src/p.sh", line 3, in <module>\nFAIL t\n'
+blame "blame: the shown path is git's, not the log's text" \
+  "likely p (src/p.sh)" 'FAIL ./src/p.sh: token=hunter2\n'
+check "blame: no log text reaches the attribution lines" \
+  '! grep "batch attribution" "$T/b" | grep -q hunter2 && ! sed -n "/^## Batch attribution/,/^## /p" "$EV6" | grep -q hunter2'
+# @S-evidence-051
+# Seeded: p's own runs.tsv saw this line red, then green, on one tree.
+TX=1111111111111111111111111111111111111111
+printf '%s\tr1/1\tsuite\tFAIL\t1\t3\t1\tFAIL test/p.test.sh: case 7 (exit 1)\n%s\tr2/2\tsuite\tpass\t0\t3\t0\t\n' "$TX" "$TX" > .ant/work/p/runs.tsv
+blame "flaky: a red line seen red then green on one tree blames no member" \
+  "flaky-or-unattributed (1 red line(s) were red, then green, on one tree in an earlier run)" 'FAIL test/p.test.sh: case 7 (exit 2)\n'
+blame "flaky: the same test with another message is still not blamed, nor its location lines read" \
+  "flaky-or-unattributed (1 red line(s) were red, then green, on one tree in an earlier run)" 'lib/q.py:9: in g\nFAIL test/p.test.sh: other text\n'
+blame "flaky: another red line naming a member still names it" \
+  "likely q (lib/q.py)" 'FAIL test/p.test.sh: case 7 (exit 1)\nFAIL lib/q.py\n'
+printf '%s\tr1/1\tsuite\tFAIL\t1\t3\t1\tFAIL test/p.test.sh: case 7 (exit 1)\n' "$TX" > .ant/work/p/runs.tsv
+blame "flaky: a line only ever red (no green on its tree) is not flaky" \
+  "likely p (test/p.test.sh)" 'FAIL test/p.test.sh: case 7 (exit 1)\n'
+printf '%s\tr1/1\tother\tFAIL\t1\t3\t1\tFAIL test/p.test.sh: case 7 (exit 1)\n%s\tr2/2\tother\tpass\t0\t3\t0\t\n' "$TX" "$TX" > .ant/work/p/runs.tsv
+blame "flaky: a flip in another layer is not this layer's" \
+  "likely p (test/p.test.sh)" 'FAIL test/p.test.sh: case 7 (exit 1)\n'
+rm -f "$T/red" "$T/redout" .ant/work/p/runs.tsv
+
+echo "$pass passed, $fail failed\"
 [ "$fail" -eq 0 ]
