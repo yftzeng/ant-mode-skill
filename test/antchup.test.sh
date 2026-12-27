@@ -347,8 +347,19 @@ kill "$JOB" 2>/dev/null; wait "$JOB" 2>/dev/null; JOB=""
 # @S-antchup-014
 CU="$HOME_DIR/skills/antchup/SKILL.md"; AM="$HOME_DIR/skills/ant-mode/SKILL.md"; BREF="$HOME_DIR/skills/ant-mode/references/backlog.md"
 check "plans first: antchup gathers the plans from ant backlog show" 'grep -qF "ant backlog show" "$CU" && grep -qiF "plans" <(grep -F "ant backlog show" "$CU")'
-check "plans first: since your last message and the schedule start with one line per plan in rank order" \
-  'grep -qF "one line per plan in rank order (its state and its next step), then the rest" "$CU" && grep -qF "the plans first" <(sed -n "/^## The schedule plan/,\$p" "$CU")'
+check "plans table first: antchup takes the table from ant backlog show --plans-md, the agent writes only the status cell and a gloss, never a number" \
+  'grep -qF "ant backlog show --plans-md" "$CU" && grep -qF "never type a number" "$CU" && grep -qF "the status cell" "$CU"'
+CU_WANT="1. **The per-plan table**
+2. **What happens next, in order**
+3. **One line: what waits on the user**
+4. **Since your last message**
+5. **The schedule**
+6. **Action items**
+7. **One line: work you can still do yourself**"
+check "plans table first: the reply starts with the table, then what happens next, then the earlier sections in their order" \
+  '[ "$(sed -n "/^## Reply/,/^## The schedule plan/p" "$CU" | grep -oE "^[0-9]+\. \*\*[^*]+\*\*")" = "$CU_WANT" ] || { sed -n "/^## Reply/,/^## The schedule plan/p" "$CU" | grep -oE "^[0-9]+\. \*\*[^*]+\*\*"; false; }'
+check "plans table first: since your last message no longer repeats the per-plan lines; the schedule still starts with the plans" \
+  '! grep -qF "the plans first, one line per plan" "$CU" && grep -qF "not the per-plan lines the table holds" "$CU" && grep -qF "the plans first" <(sed -n "/^## The schedule plan/,\$p" "$CU")'
 check "one source: the rule table has the progress row, the mirror only, enforced by ant status and judgment" \
   'grep -qF "| Progress lives in the records the repo checks (plans, backlog, \`ant status\`); a session task list only as \`ant backlog tasks\`, verbatim | \`ant status\` (stale mirror); judgment |" <<<"$(sed -n "/<!-- rules:start -->/,/<!-- rules:end -->/p" "$AM")"'
 # @S-antchup-015

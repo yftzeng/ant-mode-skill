@@ -1014,10 +1014,65 @@ r={p[\"name\"]:p for p in map(json.loads, sys.stdin)}
 assert (r[\"billing\"][\"open\"],r[\"billing\"][\"done\"])==(1,2), r
 assert (r[\"onprem\"][\"state\"],r[\"onprem\"][\"open\"],r[\"onprem\"][\"done\"],r[\"onprem\"][\"next\"])==(\"clear\",0,2,None), r
 "'
+# @S-backlog-023
+# md_same <md> <show> <plans>: the table's rows equal show --plans (order, rank,
+# open, done) and show's own lines (#<rank> <name>: <n> open, DONE since), the
+# status cell empty, every row exactly 5 cells split on unescaped pipes.
+md_same() {
+  python3 - "$1" "$2" "$3" <<'PY'
+import json, re, sys
+md, show, pl = (open(f, encoding="utf-8").read().split("\n") for f in sys.argv[1:])
+def split(l):
+    out, cur, i = [], "", 0
+    while i < len(l):
+        ch = l[i]
+        if ch == "\\" and i + 1 < len(l):
+            cur += l[i:i + 2]; i += 2; continue
+        if ch == "|":
+            out.append(cur); cur = ""
+        else:
+            cur += ch
+        i += 1
+    out.append(cur)
+    return [c.strip() for c in out[1:-1]]
+rows = [split(l) for l in md if l.startswith("|")][2:]
+assert all(len(r) == 5 for r in rows), rows
+plans = [json.loads(l[5:]) for l in pl if l.startswith("PLAN ")]
+assert [r[1] for r in rows] == [p["name"] for p in plans], (rows, plans)
+op = {m.group(2): int(m.group(3)) for l in show for m in [re.match(r"^    (#\d+ )?(\S+): (\d+) open", l)] if m}
+dl = [l for l in show if l.startswith("  DONE since ")]
+dn = {} if not dl or dl[0].endswith(": none") else {k: int(v) for k, v in (x.rsplit(" ", 1) for x in dl[0].split(": ", 1)[1].split(", "))}
+for r, p in zip(rows, plans):
+    want = [str(p["rank"]) if p["rank"] is not None else "-", p["name"], str(p["open"]), str(p["done"]), ""]
+    assert r == want, (r, want)
+    assert op[p["name"]] == p["open"] and dn.get(p["name"], 0) == p["done"], (p, op, dn)
+print("same")
+PY
+}
+"$ANT" backlog show --plans-md > "$T/pm" 2>&1; rc=$?
+"$ANT" backlog show > "$T/pm-show" 2>&1
+check "plans-md: a header, a delimiter, one row per declared plan + default, nothing else before the verdict" \
+  '[ $rc -eq 0 ] && [ "$(grep -c "^| " "$T/pm")" -eq 5 ] && [ "$(grep -vc "^|" "$T/pm")" -eq 1 ] && sed -n 1p "$T/pm" | grep -qxF "| # | plan | open | done today | status |" && sed -n 2p "$T/pm" | grep -qE "^\|(-+|:?-+:?)(\|:?-+:?)+\|$" && last "$T/pm" | grep -q "^ant backlog: " || { cat "$T/pm"; false; }'
+check "plans-md: #, plan, open and done equal show --plans and show; the status cell is empty" \
+  'md_same "$T/pm" "$T/pm-show" "$T/pj2" | grep -qx same || { md_same "$T/pm" "$T/pm-show" "$T/pj2"; cat "$T/pm"; false; }'
+"$ANT" backlog show --plans-md --lang zh-TW > "$T/pm-tw" 2>&1
+check "plans-md: --lang zh-TW labels the header in zh-TW, the rows unchanged" \
+  'sed -n 1p "$T/pm-tw" | grep -qxF "| # | 計畫 | 未完成 | 今天完成 | 現況 |" && cmp -s <(sed -n "3,5p" "$T/pm") <(sed -n "3,5p" "$T/pm-tw") || { cat "$T/pm-tw"; false; }'
+printf 'backlog_lang=zh-CN\n' > .ant/config 2>/dev/null || { mkdir -p .ant && printf 'backlog_lang=zh-CN\n' > .ant/config; }
+"$ANT" backlog show --plans-md > "$T/pm-cn" 2>&1
+rm -f .ant/config
+check "plans-md: backlog_lang= sets the header language when no --lang" \
+  'sed -n 1p "$T/pm-cn" | grep -qxF "| # | 计划 | 未完成 | 今天完成 | 现况 |" || { cat "$T/pm-cn"; false; }'
+"$ANT" backlog show --plans-md --since 2020-01-01 > "$T/pm-since" 2>&1
+check "plans-md: --since names its window in the done header, never today" \
+  'sed -n 1p "$T/pm-since" | grep -qxF "| # | plan | open | done since 2020-01-01 00:00 | status |" || { cat "$T/pm-since"; false; }'
 cd "$R" || exit 2
 "$ANT" backlog show > "$T/pl5" 2>&1
 check "plans: a backlog with no declaration and no tag puts every open entry in default, no drift" \
   'grep -qE "^  PLANS: none declared -- every open entry is in default" "$T/pl5" && ! grep -q "DRIFT: .*plan" "$T/pl5" || { cat "$T/pl5"; false; }'
+"$ANT" backlog show --plans-md > "$T/pm-none" 2>&1; rc=$?
+check "plans-md: no plan declared prints a one-line notice instead of an empty table, then the verdict" \
+  '! grep -q "^|" "$T/pm-none" && [ "$(wc -l < "$T/pm-none")" -eq 2 ] && grep -qxE "PLANS: none declared -- every open entry is in default \([0-9]+ open, [0-9]+ done\); no table" "$T/pm-none" && last "$T/pm-none" | grep -q "^ant backlog: " || { cat "$T/pm-none"; false; }'
 mkdir -p "$T/pk/.ant" "$T/pk/docs" && cp "$PL/docs/backlog.md" "$T/pk/docs/" && (cd "$T/pk" && git init -q . && git add -A) && trust "$T/pk"
 printf 'backlog_plan_re=`plan:[a-z]+`\n' > "$T/pk/.ant/config"
 (cd "$T/pk" && "$ANT" backlog show) > "$T/pl6" 2>&1; rc=$?
@@ -1025,6 +1080,15 @@ check "plans: a backlog_plan_re= without a group fails with exit 2 naming the ke
 printf 'backlog_plan_decl_re=^- plan (\\S+)\n' > "$T/pk/.ant/config"
 (cd "$T/pk" && "$ANT" backlog show) > "$T/pl7" 2>&1; rc=$?
 check "plans: a backlog_plan_decl_re= without the groups name and rank fails with exit 2 naming the key" '[ $rc -eq 2 ] && grep -qF "backlog_plan_decl_re=" "$T/pl7" || { cat "$T/pl7"; false; }'
+printf 'backlog_plan_decl_re=^- plan `(?P<name>[^`]+)` rank (?P<rank>[0-9]+)\n' > "$T/pk/.ant/config"
+printf -- '- plan `a|b\\c` rank 7\n' >> "$T/pk/docs/backlog.md"
+(cd "$T/pk" && "$ANT" backlog show --plans-md) > "$T/pm-pipe" 2>&1
+check "plans-md: a pipe or backslash in a cell is escaped, so every row keeps its five cells" \
+  'grep -qxF "| 7 | a\\|b\\\\c | 0 | 0 |  |" "$T/pm-pipe" && python3 -c "
+import re,sys
+rows=[l for l in open(sys.argv[1],encoding=\"utf-8\").read().split(\"\n\") if l.startswith(\"|\")]
+assert rows and all(len(re.findall(r\"(?<!\\\\)(?:\\\\\\\\)*\\|\", l))==6 for l in rows), rows
+" "$T/pm-pipe" || { cat "$T/pm-pipe"; false; }'
 
 # @S-backlog-019
 TK="$T/tk"; mkdir -p "$TK/docs"; cd "$TK" || exit 2
@@ -1176,6 +1240,9 @@ check "done: no git history at all counts in place only, never a traceback" \
 (cd "$T/dcn" && git init -q . && trust "$T/dcn" && "$ANT" backlog tasks) > "$T/dc12" 2>&1; rc=$?
 check "done: a repository with no commit counts in place only and says git failed" \
   '[ $rc -eq 0 ] && grep -qF "\"subject\":\"1. a: 0 open / 1 done\"" "$T/dc12" && last "$T/dc12" | grep -qF "; done in place only -- git log failed" || { cat "$T/dc12"; false; }'
+"$ANT" backlog show --plans-md > "$T/dc-md" 2>&1; rc=$?
+check "plans-md: done counts git history's deletions too, equal to show's DONE line and show --plans" \
+  '[ $rc -eq 0 ] && md_same "$T/dc-md" "$T/dc5" "$T/dc4" | grep -qx same || { md_same "$T/dc-md" "$T/dc5" "$T/dc4"; cat "$T/dc-md"; false; }'
 cd "$R" || exit 2
 
 echo "$pass passed, $fail failed"
