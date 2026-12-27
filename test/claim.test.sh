@@ -178,5 +178,51 @@ U="$T/untrusted"; mkdir -p "$U"
 check "untrusted repository, no DETACH_DIR: exit 2 for take, show, release; nothing written" '[ "$(cat "$T/rcu1")$(cat "$T/rcu2")$(cat "$T/rcu3")" = 222 ] && [ ! -e "$U/.ant/work" ]'
 check "untrusted repository with DETACH_DIR: works" '[ "$(cat "$T/rcu4")" = 0 ] && [ -f "$T/ud/u.d/owner" ]'
 
+# a relative DETACH_DIR is the repository's own path: the link and ancestor checks apply (review r2)
+V="$T/victim"; mkdir -p "$V/detach/q.d" "$V/sub"; echo L > "$V/detach/q.d/owner"
+U2="$T/untrusted2"; mkdir -p "$U2"
+( cd "$U2" && git init -q . && git config user.email t@example.invalid && git config user.name t && mkdir -p .ant && : > .ant/config \
+    && ln -s "$V" .ant/work && ln -s "$V" det && git add -A && git commit -q --no-verify -m link ) >/dev/null 2>&1
+( cd "$U2" || exit 2; export DETACH_DIR=.ant/work/detach
+  "$ANT" claim show q > "$T/rel1" 2>&1; echo $? > "$T/rcr1"
+  "$ANT" claim release q --owner L > "$T/rel2" 2>&1; echo $? > "$T/rcr2"
+  "$ANT" claim take n1 --owner A > "$T/rel3" 2>&1; echo $? > "$T/rcr3"
+  DETACH_DIR=det/sub "$ANT" claim take n2 --owner A > "$T/rel4" 2>&1; echo $? > "$T/rcr4" )
+check "relative DETACH_DIR through a committed link: take, show, release exit 2" '[ "$(cat "$T/rcr1")$(cat "$T/rcr2")$(cat "$T/rcr3")$(cat "$T/rcr4")" = 2222 ]'
+check "relative DETACH_DIR through a committed link: target untouched, nothing shown" '[ "$(cat "$V/detach/q.d/owner")" = L ] && [ ! -e "$V/detach/n1.d" ] && [ -z "$(ls -A "$V/sub")" ] && ! grep -q "held by" "$T/rel1"'
+( export DETACH_DIR=rel/d; "$ANT" claim take relok --owner A >/dev/null 2>&1; echo $? > "$T/rcr5" )
+check "relative DETACH_DIR with no link: works, inside the repository" '[ "$(cat "$T/rcr5")" = 0 ] && [ -f "$R/rel/d/relok.d/owner" ]'
+rm -rf "$R/rel"
+
+# an empty root (the main checkout path does not resolve) never matches every path (review r2)
+M="$T/ma
+in"
+mkdir -p "$M"
+( cd "$M" && git init -q . && git config user.email t@example.invalid && git config user.name t && mkdir -p .ant \
+    && printf 'logs_dir=%s\n' "$T/victim2" > .ant/config && echo s > s && git add -A && git commit -q --no-verify -m s \
+    && git worktree add -q "$T/wtn" -b wtnb ) >/dev/null 2>&1
+git config --global --add ant.trustedRepo "$T/wtn"
+( cd "$T/wtn" || exit 2; unset DETACH_DIR; printf 'logs_dir=%s\n' "$T/victim2" > .ant/config
+  "$ANT" claim take esc --owner A > "$T/emp" 2>&1; echo $? > "$T/rce" )
+check "premise: the main checkout path does not resolve from the worktree list" '[ -n "$(cd "$T/wtn" && git worktree list --porcelain | sed -n "1s/^worktree //p")" ] && [ ! -d "$(cd "$T/wtn" && git worktree list --porcelain | sed -n "1s/^worktree //p")" ]'
+check "empty root: take exits 2, nothing written outside" '[ "$(cat "$T/rce")" = 2 ] && [ ! -e "$T/victim2" ]'
+
+# @S-claim-010 the owner write: a late writer never wins, a failed write leaves no claim
+SH="$T/shim"; mkdir -p "$SH"; realmk="$(command -v mkdir)"
+cat > "$SH/mkdir" <<SHIM
+#!/usr/bin/env bash
+"$realmk" "\$@"; rc=\$?
+last="\${*: -1}"
+if [ \$rc = 0 ] && [ "\$1" != -p ] && [ "\${last%.d}" != "\$last" ] && [ -n "\${RACE_OWNER:-}" ]; then printf '%s\n' "\$RACE_OWNER" > "\$last/owner"; fi
+exit \$rc
+SHIM
+chmod +x "$SH/mkdir"
+RACE_OWNER=C PATH="$SH:$PATH" "$ANT" claim take rc1 --owner A > "$T/w1" 2>&1; rc=$?
+check "another's owner file written right after this mkdir: exit 1 as held, its owner kept" '[ "$rc" = 1 ] && grep -q "rc1 is held by: C" "$T/w1" && [ "$(cat "$DETACH_DIR/rc1.d/owner")" = C ] && [ "$(ls -A "$DETACH_DIR/rc1.d")" = owner ]'
+rm -f "$DETACH_DIR/rc1.d/owner"; rmdir "$DETACH_DIR/rc1.d"
+# file size limit 0: the owner file is made, its write fails; output through a pipe (a file would hit the limit too)
+bash -c 'ulimit -f 0; trap "" XFSZ; "$1" claim take wf --owner A; echo "rc=$?"' _ "$ANT" 2>&1 | cat > "$T/w2"
+check "an owner write that fails: exit 2 names the write, no claim left" 'grep -q "^rc=2$" "$T/w2" && grep -q "cannot write the owner file" "$T/w2" && [ ! -e "$DETACH_DIR/wf.d" ]'
+
 echo "claim: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
