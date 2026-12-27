@@ -1,0 +1,43 @@
+# S-commit-018: each check of batch_cover_why must make commit.test.sh red:
+#   kit/scripts/mutants.sh -f test/mutants/batch-gate.list -- bash kit/scripts/commit.test.sh
+@@ kit/scripts/commit.sh
+- (( ${#nl[@]} == n )) || { echo "member $k of $n lists ${#nl[@]} names"; return; }
++ :
+- (( k < n )) || { echo "member $k of $n is not below $n"; return; }
++ :
+- [[ "${nl[$i]}" != "${nl[$j]}" ]] || { echo "a name is listed twice"; return; }
++ :
+- [[ "${nl[$((k - 1))]}" == "$change" ]] || { echo "name $k is ${nl[$((k - 1))]}, not $change"; return; }
++ :
+- [[ "${nl[$((n - 1))]}" == "$top" ]] || { echo "the last name is ${nl[$((n - 1))]}, not $top"; return; }
++ :
+- [[ "$(git cat-file -t "$batch_top" 2>/dev/null)" == tree ]] || { echo "tree ${batch_top:0:12} is not a tree in this repository"; return; }
++ :
+- [[ -d "$d" && ! -L "$d" && -f "$d/EVIDENCE.md" && ! -L "$d/EVIDENCE.md" ]] || continue
++ [[ -f "$d/EVIDENCE.md" ]] || continue
+- if [[ ! "$(tail -n 1 "$d/EVIDENCE.md")" =~ ^verdict:\ PASS\ \(.*\)$ ]]; then why="$top's report is not a PASS"
++ if false; then why="$top's report is not a PASS"
+- elif [[ "$tv" != "$batch_top" ]]; then why="$top's report ran on tree ${tv:0:12}, not ${batch_top:0:12}"
++ elif false; then why="$top's report ran on tree ${tv:0:12}, not ${batch_top:0:12}"
+- elif [[ "$(sed -n '/^- run: /{p;q;}' <<<"$hdr")" != "- run: $at, "* ]]; then why="$top's report is not the run at $at"
++ elif false; then why="$top's report is not the run at $at"
+- elif [[ "$(sed -n '/^- batch: /{p;q;}' <<<"$hdr")" != "- batch: top of $n ($names)" ]]; then why="$top's report is not the top of $n ($names)"
++ elif false; then why="$top's report is not the top of $n ($names)"
+- elif ! grep -qxF -- "- batch member: $change tree $etree" <<<"$hdr"; then why="$top's report does not name $change on tree ${etree:0:12}"
++ elif ! grep -qF -- "- batch member: $change tree $etree" "$d/EVIDENCE.md"; then why="$top's report does not name $change on tree ${etree:0:12}"
+- on && $2 == n && $5 == "pass" { f = 1 } END { exit !f }' "$d/EVIDENCE.md" || { why="$top's report did not pass layer $l"; break; }
++ { f = 1 } END { exit !f }' "$d/EVIDENCE.md" || { why="$top's report did not pass layer $l"; break; }
+- (( any )) || { echo "no report of $top in a worktree of this repository"; return; }
++ (( 1 )) || { echo "no report of $top in a worktree of this repository"; return; }
+- [[ -n "${!mk:-}" ]] || { echo "batch_land_env= names $mk, which is not set"; return; }
++ :
+- [[ -n "$batch_top" && "${b##* in the run of }" == "$vbatch at "* ]] \
++ [[ -n "$batch_top" ]] \
+- for k in gate gate_covered_by batch_land_env gate_env secret_scan secret_scan_found_rc commit_msg_ascii; do
++ for k in gate gate_covered_by gate_env secret_scan secret_scan_found_rc commit_msg_ascii; do
+- [[ "$dp" == "$(cd "$wt" 2>/dev/null && pwd -P)/.ant/work/$top" ]] || continue
++ :
+- if [[ -n "$covered" && ( -n "$batch_top" || -n "$vbatch" ) ]]; then
++ if [[ -n "$covered" && -n "$batch_top" ]]; then
+- vbatch="$(sed -n 's/^PASS (batch \([a-z0-9][a-z0-9-]*\): .*/\1/p' <<<"$verdict")"
++ vbatch=""

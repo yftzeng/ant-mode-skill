@@ -2,7 +2,7 @@
 
 Not done yet. An entry is a shape seen once, not a fact: check it is still true before working on it, and delete it in the change that lands it. Ranked with `ant backlog` (`skills/ant-mode/references/backlog.md`); this file uses the generic layout, so no `backlog*` key is set.
 
-Open items: 67 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 55 / `P4` 0
+Open items: 69 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 57 / `P4` 0
 
 ## Measuring ant-mode itself, and the 0.13.0 leftovers
 
@@ -94,3 +94,8 @@ Open items: 67 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 55 / `P4` 0
 ## ant-mode 改進 (the operator's additions, 2026-12-25)
 
 - `P3` **mutants.sh --copy canary: review LOWs (mutcopy, 2026-12-25)** -- the canary proves only the first listed file and the first case that goes red (a later file read by an absolute path, or a later case mounting the checkout, still passes); 124 (timeout) and 125 count as seen, inside the 1-125 test-failure range; no log tail on a canary exit 2 or 3; the link and inside-the-copy checks run once at list parse, so a suite that turns a listed file in the copy into a link gets the canary and mutant writes followed through it (pre-existing since S-mutants-009; the test command is the operator's own code).
+
+## Batch gate cover (batchgate, 0.18.1)
+
+- `P3` **--by can carry a newline into an EVIDENCE header** -- `ant change approve --by` writes its words into the approval file unchecked (libexec/ant-change.sh), and `ant evidence` copies every `by` line into the header, so a newline in --by can add a header line such as `- batch member: <name> tree <sha>` to a real top's report (batchgate r1 opus L1). Fix: refuse CR and LF in --by as --because does.
+- `P3` **SHA-256 repositories never take an EVIDENCE gate cover** -- commit.sh reads the EVIDENCE source tree as exactly 40 hex digits, so in a SHA-256 repository the committed tree never equals it and the gate always runs (fails closed; batchgate r1 opus N1).

@@ -213,12 +213,12 @@ if git cat-file -e HEAD:.ant/config 2>/dev/null; then
   wconf="$(cat "$ROOT/.ant/config" 2>/dev/null || true)"
   conf_named=0
   grep -qxF .ant/config <<<"$(git ls-files --full-name -- "${paths[@]}" 2>/dev/null)" && conf_named=1
-  for k in gate gate_covered_by gate_env secret_scan secret_scan_found_rc commit_msg_ascii; do
+  for k in gate gate_covered_by batch_land_env gate_env secret_scan secret_scan_found_rc commit_msg_ascii; do
     wv="$(sed -n "s/^$k=//p" <<<"$wconf" | head -1)"
     hv="$(sed -n "s/^$k=//p" <<<"$hconf" | head -1)"
     [[ "$wv" == "$hv" ]] && continue
     case "$k" in
-      gate|gate_covered_by) [[ -n "$gate_arg" ]] && continue; how="commit it with --gate <cmd> naming the gate" ;;
+      gate|gate_covered_by|batch_land_env) [[ -n "$gate_arg" ]] && continue; how="commit it with --gate <cmd> naming the gate" ;;
       *) (( conf_named )) && continue; how="commit it with .ant/config among the named paths" ;;
     esac
     echo "commit.sh: .ant/config has an uncommitted $k= ('$wv', HEAD '$hv') -- it would decide this commit unseen; restore it, or $how" >&2
@@ -773,6 +773,73 @@ Decision: $n"; done <<<"$nones"
       awk -F'|' -v n="$l" '{ for (i = 2; i <= 5; i++) gsub(/^[ \t]+|[ \t]+$/, "", $i) }
         $2 == n && $5 == "pass" { f = 1 } END { exit !f }' <<<"$layers" || covered=""
     done
+  fi
+  # S-commit-018: a member's batch line alone covers nothing -- it is the
+  # member's own file, and a direct commit.sh --change <member> took it for a
+  # run that never happened (0.18.0 pin bump review, F1). The cover stands only
+  # on the top's PASS report for that tree and this member, found in a
+  # worktree of this repository, and inside the land wrapper where
+  # batch_land_env= names its marker. Prints why not, or nothing.
+  batch_cover_why() {
+    local b="${batch#Evidence-batch: member }" k n rest names top at nl=() i j l mk wt d dp hdr tv why="" any=0
+    # Review r1 (opus lens M1): a promoted member's verdict names its top, so a
+    # batch line edited to the top's, or removed, cannot pass for a plain run.
+    if [[ -n "$vbatch" ]]; then
+      [[ -n "$batch_top" && "${b##* in the run of }" == "$vbatch at "* ]] \
+        || { echo "the verdict says batch $vbatch, but its batch line is not a member line of $vbatch"; return; }
+    fi
+    k="${b%% of *}"; rest="${b#* of }"; n="${rest%% (*}"
+    names="${rest#* (}"; names="${names%%) -- layers ran on tree *}"
+    top="${b##* in the run of }"; at="${top##* at }"; top="${top% at *}"
+    IFS=',' read -r -a nl <<<"${names//, /,}"
+    (( ${#nl[@]} == n )) || { echo "member $k of $n lists ${#nl[@]} names"; return; }
+    (( k < n )) || { echo "member $k of $n is not below $n"; return; }
+    for ((i = 0; i < n; i++)); do for ((j = i + 1; j < n; j++)); do
+      [[ "${nl[$i]}" != "${nl[$j]}" ]] || { echo "a name is listed twice"; return; }
+    done; done
+    [[ "${nl[$((k - 1))]}" == "$change" ]] || { echo "name $k is ${nl[$((k - 1))]}, not $change"; return; }
+    [[ "${nl[$((n - 1))]}" == "$top" ]] || { echo "the last name is ${nl[$((n - 1))]}, not $top"; return; }
+    # The object itself: a commit's id would pass as <id>^{tree}.
+    [[ "$(git cat-file -t "$batch_top" 2>/dev/null)" == tree ]] || { echo "tree ${batch_top:0:12} is not a tree in this repository"; return; }
+    while IFS= read -r -d '' wt; do
+      [[ "$wt" == "worktree "* ]] || continue
+      wt="${wt#worktree }"; d="$wt/.ant/work/$top"
+      [[ -d "$d" && ! -L "$d" && -f "$d/EVIDENCE.md" && ! -L "$d/EVIDENCE.md" ]] || continue
+      # A link above the record (.ant or .ant/work) would put it in another repository.
+      dp="$(cd "$d" 2>/dev/null && pwd -P)" || continue
+      [[ "$dp" == "$(cd "$wt" 2>/dev/null && pwd -P)/.ant/work/$top" ]] || continue
+      any=1
+      hdr="$(sed -n '1,/^## /p' "$d/EVIDENCE.md")"
+      tv="$(sed -n 's/^- source tree \([0-9a-f]*\).*/\1/p' <<<"$hdr" | head -1)"
+      if [[ ! "$(tail -n 1 "$d/EVIDENCE.md")" =~ ^verdict:\ PASS\ \(.*\)$ ]]; then why="$top's report is not a PASS"
+      elif [[ "$tv" != "$batch_top" ]]; then why="$top's report ran on tree ${tv:0:12}, not ${batch_top:0:12}"
+      elif [[ "$(sed -n '/^- run: /{p;q;}' <<<"$hdr")" != "- run: $at, "* ]]; then why="$top's report is not the run at $at"
+      elif [[ "$(sed -n '/^- batch: /{p;q;}' <<<"$hdr")" != "- batch: top of $n ($names)" ]]; then why="$top's report is not the top of $n ($names)"
+      elif ! grep -qxF -- "- batch member: $change tree $etree" <<<"$hdr"; then why="$top's report does not name $change on tree ${etree:0:12}"
+      else
+        why=""
+        for l in $cov; do
+          awk -F'|' -v n="$l" '/^\| layer \| tier \|/ { on = 1 } on && /^$/ { exit } on { for (i = 2; i <= 5; i++) gsub(/^[ \t]+|[ \t]+$/, "", $i) }
+            on && $2 == n && $5 == "pass" { f = 1 } END { exit !f }' "$d/EVIDENCE.md" || { why="$top's report did not pass layer $l"; break; }
+        done
+        [[ -n "$why" ]] || break
+      fi
+    done < <(git worktree list --porcelain -z 2>/dev/null)
+    (( any )) || { echo "no report of $top in a worktree of this repository"; return; }
+    [[ -z "$why" ]] || { echo "$why"; return; }
+    mk="$(cconf batch_land_env)"
+    if [[ -n "$mk" ]]; then
+      [[ "$mk" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "batch_land_env= is not a variable name"; return; }
+      [[ -n "${!mk:-}" ]] || { echo "batch_land_env= names $mk, which is not set"; return; }
+    fi
+  }
+  vbatch="$(sed -n 's/^PASS (batch \([a-z0-9][a-z0-9-]*\): .*/\1/p' <<<"$verdict")"
+  if [[ -n "$covered" && ( -n "$batch_top" || -n "$vbatch" ) ]]; then
+    bwhy="$(batch_cover_why)"
+    if [[ -n "$bwhy" ]]; then
+      echo "commit.sh: batch cover not taken -- $bwhy; running the gate"
+      covered=""
+    fi
   fi
   add_trailers "$trailers"
 fi

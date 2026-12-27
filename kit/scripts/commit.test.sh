@@ -576,6 +576,9 @@ start md; echo smd > smd; approve md auto; mbev md
 mline md "member 1 of 2 (md, topd) -- layers ran on tree $TT in the run of topd at $AT"
 d="$T/stranger"; git init -q "$d"; topev "$d" topd md
 notcov "batch: a top report in a repository that is not a worktree of this one does not count" md "no report of topd in a worktree of this repository"
+git worktree add -q --detach "$T/wt-lk" HEAD; mkdir -p "$T/elsewhere"; topev "$T/elsewhere" topd md; rm -rf "$T/wt-lk/.ant"; ln -s "$T/elsewhere/.ant" "$T/wt-lk/.ant"
+notcov "batch: a top report behind a link above its record does not count" md "no report of topd in a worktree of this repository"
+git worktree remove --force "$T/wt-lk"
 rm -rf "$d" .ant/work/md smd
 start nine; echo s9 > s9; echo theirs9 > other9; approve nine auto; evidence nine PASS "none"
 check "--change: a committed tree other than the EVIDENCE's runs the gate" \
