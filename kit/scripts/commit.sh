@@ -299,12 +299,13 @@ if [[ "$ascii_msg" == on || "$conv_msg" == on ]]; then
     exit 1
   fi
   if [[ "$conv_msg" == on ]]; then
-    conv_re='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([^()[:space:]]+\))?!?: [^[:space:]]'
+    conv_re='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([^()]+\))?!?: [^[:space:]]'
     if ! LC_ALL=C grep -qE -- "$conv_re" <<<"$msubj" && ! { [[ -n "$subj_allow" ]] && grep -qE -- "$subj_allow" <<<"$msubj"; }; then
+      # remind_clean drops line breaks too: one call per line.
       { echo "commit.sh: commit_msg_conventional=on: the subject is not a Conventional Commits subject; nothing is committed:"
-        printf '  subject: %s\n' "$msubj" | LC_ALL=C cat -v
+        printf '  subject: %s' "$msubj" | LC_ALL=C cat -v | remind_clean; echo
         echo "  expected: <type>[(<scope>)][!]: <description>, <type> one of build chore ci docs feat fix perf refactor revert style test${subj_allow:+, or a subject matching commit_msg_subject_allow=}"
-      } | remind_clean >&2
+      } >&2
       exit 1
     fi
   fi
