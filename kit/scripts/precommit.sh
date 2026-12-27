@@ -31,6 +31,14 @@ set -uo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$REPO" || { echo "precommit: FAIL (cannot cd to $REPO)"; exit 2; }
 MIN_TESTS=${PRECOMMIT_MIN_TESTS:-1}
+# gate_refuse_pipe=on (opt-in): a gate read through a pipe has the reader's
+# status, not its own (scripts/gate-stdout.sh). Read here, before anything runs.
+grp="$(sed -n 's/^gate_refuse_pipe=//p' .ant/config 2>/dev/null | head -1 | sed 's/[[:space:]]*$//')"
+case "$grp" in
+  on) bash "$REPO/scripts/gate-stdout.sh" precommit || exit $? ;;
+  ""|off) ;;
+  *) echo "precommit: gate_refuse_pipe= takes on or off, not '$grp'" >&2; exit 2 ;;
+esac
 TAIL=${JOB_TAIL_LINES:-15}
 # The kit's one sink root: logs_dir= in .ant/config, default .ant/work/logs
 # (it ignores itself). Read here rather than from lib-job-output.sh, which

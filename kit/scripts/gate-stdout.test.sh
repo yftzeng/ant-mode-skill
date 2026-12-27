@@ -8,7 +8,7 @@ T="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$T" 2>/dev/null || :' EXIT
 pass=0 fail=0
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
-bad() { fail=$((fail+1)); printf 'FAIL %s\n     %s\n' "$1" "$2"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n     %s\n' "$1" "$2"; [ -z "${MUTANTS_FAIL_FAST:-}" ] || exit 1; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected [$2] got [$3]"; fi; }
 
 mkdir -p "$T/r/scripts" "$T/r/.ant"
@@ -23,7 +23,7 @@ echo "fake-gate: ALL GATES PASS"
 X
 chmod +x "$T/gate"
 
-# @S-gate-stdout-001
+# @S-gate-stdout-001 @N-gate-stdout-001
 rm -f "$T/mark"
 "$T/gate" 2> "$T/err1" | cat > "$T/out1"; rc="${PIPESTATUS[0]}"
 if [ "$rc" = 2 ] && [ ! -e "$T/mark" ] && [ ! -s "$T/out1" ] && grep -q 'scripts/logged.sh' "$T/err1" && grep -q 'fake-gate' "$T/err1"
