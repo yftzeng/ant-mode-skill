@@ -2,7 +2,7 @@
 
 Not done yet. An entry is a shape seen once, not a fact: check it is still true before working on it, and delete it in the change that lands it. Ranked with `ant backlog` (`skills/ant-mode/references/backlog.md`); this file uses the generic layout, so no `backlog*` key is set.
 
-Open items: 69 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 57 / `P4` 0
+Open items: 70 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 58 / `P4` 0
 
 ## Measuring ant-mode itself, and the 0.13.0 leftovers
 
@@ -17,6 +17,10 @@ Open items: 69 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 57 / `P4` 0
 ## Security lens named in .ant/config (lensname)
 
 - `P3` **security lens leftovers (lensname)** -- the low findings of the lensname review (rounds 1-5) not fixed in that change: an invisible Lens-override (zero-width or control characters only) clears push-scope's FAILED and passes `scripts/commit.sh --lens-because`, because both test the raw value for a non-space byte (ant-push-scope.sh, commit.sh `lens_because`) -- run strip_unsafe first, then require `[^[:space:]]` (r5 opus L1); a free-form body line such as `Evidence-security: a, b (opus, fresh context)` gives false FAILED names now that body lines are parsed (fails closed; r5 sonnet L1) -- read only the `<tools> (classes: ...)` form; following the printed remedy (`git commit --amend --trailer`) on a merge, and on a message whose last paragraph is prose, is not tested (r5 sonnet L3; walked once on a plain commit); on git before 2.22 `%(trailers:key=...,valueonly)` prints literally, so every Lens-override reads non-empty and the push-scope lens check fails open -- a minimum-git check or refusing output that starts `%(` (r5 opus note; lib.sh already depends on the format); a name hidden after the classes text (`security-review (classes: a), evil (classes: b)`) and a body line with an empty lens clear coverage (r5 opus notes, no widening: a hand-written message can name security-review outright); commit.sh does not refuse `-m`/`-F` text carrying its own `Lens-override:` or `Evidence-` lines (r3 opus, optional; push-scope reads overrides from trailers only); octopus merges are traced, not tested; the zh-CN and zh-TW READMEs do not name `security_lens_names=` (r1 sonnet L3, English only).
+
+## Batch attribution (batchblame)
+
+- `P3` **batch attribution leftovers (batchblame)** -- the low findings of the batchblame review (rounds 1-4) not fixed in that change: `words()` drops trailing dots with `sub(/\.+$/)`, quadratic in a run of dots inside a 512-character word, about 2 s per red layer from a log and 7 s with a forged runs.tsv (r4 opus) -- use the scan from the end; relative words such as `../src/a.py` no longer name `src/a.py`, and an absolute word ending in `/config.py` names a changed root `config.py` (r1/r2 sonnet) -- rank by matched components; flaky matching drops digits and counts a shared path word, so a new red case 8 in a file whose case 7 flipped reads flaky (r1 sonnet); paths with spaces, quotes, tabs or `|` are never named (r1 sonnet, r1 opus) -- match on `git diff -z`; the 4096 cut comes before escape stripping, so a red marker past byte 4096 is unseen (r3 opus); no direct test of the 1000-line caps, a `|` path or strip_unsafe on a path (r2 sonnet).
 
 ## Evidence: the base and the tier floor
 
