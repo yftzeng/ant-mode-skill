@@ -163,10 +163,11 @@ dd="$(abs "$dd")"
 
 # ---- claims
 claims="$(conf status_claims)"
+cdd=""
 found=0
 pats=()
 if [ -n "$claims" ]; then set -f; for pat in $claims; do pats+=("$(abs "$pat")"); done; set +f
-else pats=("$dd/*.d"); fi
+else cdd="$(claim_detach_dir)"; pats=("$cdd/*.d"); fi
 for pat in ${pats[@]+"${pats[@]}"}; do
   # compgen -G: the glob expands, a path with a space stays one path.
   while IFS= read -r c; do
@@ -181,7 +182,7 @@ for pat in ${pats[@]+"${pats[@]}"}; do
     echo "claim  $(printf '%s' "${c#"$ROOT"/}" | clean) held $(age $((now - $(mtime "$c")))) by: $owner"
   done < <(compgen -G "$pat" 2>/dev/null | sort)
 done
-[ "$found" = 1 ] || echo "none   claims -- no claim directory held (${claims:-${dd#"$ROOT"/}/*.d}; status_claims= sets where)"
+[ "$found" = 1 ] || echo "none   claims -- no claim directory held (${claims:-${cdd#"$ROOT"/}/*.d}; status_claims= sets where)"
 
 # ---- detached jobs: files only, never ps or pgrep (they match their own command line)
 if [ -d "$dd" ] && ! safe_dir "$dd"; then

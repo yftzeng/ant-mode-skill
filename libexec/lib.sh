@@ -658,6 +658,15 @@ index_path()    { if conf_has index; then conf index; else echo specs/README.md;
 # The one root every sink writes under, relative to ROOT unless absolute.
 logs_dir()      { local v; v="$(conf logs_dir)"; printf '%s\n' "${v:-.ant/work/logs}"; }
 logs_abs()      { local d; d="$(logs_dir)"; case "$d" in /*) echo "$d" ;; *) echo "$ROOT/$d" ;; esac; }
+# The claim directory (ant claim writes it, ant status reads it): DETACH_DIR,
+# else <logs_dir>/detach of the MAIN checkout, so every worktree sees one.
+claim_main() { local m; m="$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"; printf '%s\n' "${m:-$ROOT}"; }
+claim_detach_dir() {
+  local ld
+  if [ -n "${DETACH_DIR:-}" ]; then case "$DETACH_DIR" in /*) printf '%s\n' "$DETACH_DIR" ;; *) printf '%s\n' "$ROOT/$DETACH_DIR" ;; esac; return 0; fi
+  ld="$(logs_dir)"; case "$ld" in /*) ;; *) ld="$(claim_main)/$ld" ;; esac
+  printf '%s\n' "$ld/detach"
+}
 # A model's vendor, for "a reviewer from another vendor". Families match by
 # prefix, so a versioned name (sonnet-4.5, gpt-6-astra) stays in its family. A
 # name not listed is its own vendor: a third vendor's reviewer is another vendor.

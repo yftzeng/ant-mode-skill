@@ -10,13 +10,13 @@ Feature: claim
     When  ant claim take main-busy --owner "wt-land one pid 7"
     Then  <d>/main-busy.d holds an owner file of that one line, the output ends "ant claim: main-busy taken by: wt-land one pid 7", exit 0, and ant status prints "claim  ... held ... by: wt-land one pid 7"
     And   with no DETACH_DIR the directory is <logs_dir>/detach of the main checkout, from a linked worktree too, so every worktree sees one claim
-    And   without --owner the owner is "<user>@<host> pid <parent pid> <UTC time>"
+    And   without --owner the owner is "<user>@<host> <UTC time>"; with --pid <N> instead of --owner it is "<user>@<host> pid <N> <UTC time>"
   @S-claim-002
   Scenario: a held claim is refused and left as it is
     Given main-busy held by "A"
     When  ant claim take main-busy --owner "B"
     Then  exit 1, "ant claim: main-busy is held by: A (<age>)", the owner file still says A
-    And   the same for a claim directory with no owner file or an empty one: held by "(no owner file)", never taken over
+    And   the same for a claim directory with no owner file or an empty one: shown as held by "(no owner file)", never taken over
   @S-claim-003
   Scenario: only the owner releases, and only a claim it can remove whole
     Given main-busy held by "A"
@@ -28,14 +28,30 @@ Feature: claim
   Scenario: show says who and whether the owner is still there
     When  ant claim show main-busy for a held claim, and for none
     Then  held: "ant claim: main-busy held by: <owner> (<age>)" exit 0; none: "ant claim: main-busy is not held", exit 1
-    And   an owner line "<user>@<host> pid <N> ..." from this host whose pid is not running adds "owner process gone: ant claim release main-busy --owner '<line>'", and a claim with no owner line names its rmdir
+    And   an owner line "<user>@<host> pid <N> ..." (taken with --pid) from this host, by this user, whose pid is not running adds "owner process gone: ant claim release main-busy --owner '<line>'"; a default owner carries no pid and is never judged; a claim with no owner line names its rmdir
   @S-claim-005
   Scenario: two takers at once, one wins
     When  twelve ant claim take main-busy run together, each with its own --owner
     Then  exactly one exits 0 and the owner file holds its owner; the other eleven exit 1
   @S-claim-006
   Scenario: what is refused, exit 2, nothing written
-    Then  a name outside a-z 0-9 _ -, an --owner that is empty, over 200 bytes or holds a byte but printable ASCII, a claim directory or its parent that is a link, a logs_dir= (no DETACH_DIR) that holds .. or lies outside the repository, an unknown subcommand or option, and a missing name
+    Then  a name outside a-z 0-9 _ -, an --owner that is empty, over 200 bytes or holds a byte but printable ASCII, a claim directory or any directory above it that is a link, a logs_dir= (no DETACH_DIR) that holds .. or lies outside the repository, an unknown subcommand or option, and a missing name; the same for take, show and release, before any directory is made or read
+  @S-claim-007
+  Scenario: every worktree sees the claim
+    Given ant claim take main-busy run in a linked worktree, no DETACH_DIR
+    When  ant status runs in that worktree
+    Then  it prints "claim ... main-busy.d held ... by: <owner>" (one helper names the directory for both commands)
+  @S-claim-008
+  Scenario: an ownerless claim is never released by a typed placeholder
+    Given a claim directory with no owner line
+    When  ant claim release main-busy --owner "(no owner file)" (or take with an --owner starting with "(")
+    Then  exit 2 for the owner text, exit 1 for release of an ownerless claim; the directory stays
+    And   release of a directory taken but not yet written, then a second take, ends with exactly one winner
+  @S-claim-009
+  Scenario: a claim in an untrusted repository
+    Given a repository not listed in ant.trustedRepo, no DETACH_DIR
+    When  ant claim take|show|release
+    Then  exit 2, nothing read from .ant/config and nothing written (as ant status); with DETACH_DIR set it works
 ```
 
 ## Must NOT
@@ -47,3 +63,4 @@ Feature: claim
 - 2026-12-27 · +S-claim-001 +S-claim-002 +S-claim-003 +S-claim-004 +S-claim-005 +S-claim-006 +N-claim-001 +N-claim-002 · decision: none -- ant status reads claims but no ant command writes one, and a consuming repository carries its own mkdir-and-token code; tier 3 (concurrency, deletion). The losers: a lock file with flock (not portable to macOS, and a dead holder keeps no file to show), and a waiting take (a wait is a poll; the caller decides to wait or stop)
 - 2026-12-27 · ~S-claim-001 · decision: none -- a claim taken from a linked worktree landed in that worktree's own logs dir, invisible to every other worktree, which is the one thing a mainline claim is for; the main checkout's dir is used
 - 2026-12-27 · ~S-claim-006 · decision: none -- the repository's own logs_dir= text chose where take wrote, and an untrusted clone could aim it at the user's files; it has to stay inside a checkout (DETACH_DIR, the user's environment, is exempt)
+- 2026-12-27 · +S-claim-007 +S-claim-008 +S-claim-009 ~S-claim-001 ~S-claim-002 ~S-claim-004 ~S-claim-006 · decision: none -- review round r1: ant status read the worktree's own dir, not the claim's; "(no owner file)" typed as --owner released an ownerless claim; the default owner's pid was a short-lived shell, so show suggested releasing a live claim (pid is now only recorded when the caller names it); links above the detach dir were followed by show and release and mkdir ran before the check; claim reads logs_dir= so it refuses an untrusted repository as ant status does (the alternative, exempting it because containment limits the damage, still lets a clone choose where a claim lives)
