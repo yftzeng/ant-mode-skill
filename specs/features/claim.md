@@ -1,0 +1,46 @@
+# Feature: claim
+
+`ant claim take|release|show <name>` is the writer of the claim `ant status` already reads (S-antchup-001): the directory `<detach dir>/<name>.d` (DETACH_DIR, else `<logs_dir>/detach`), whose first owner-file line says by whom. `mkdir` is the atomic test-and-set, so two agents taking the mainline at once cannot both succeed. `take` prints the owner line it wrote; `release` removes the claim only when it is given that same line. It does not wait, queue or break a stale claim: a claim whose taker died is shown with the command a person runs. Who relies on it: agents landing on one mainline.
+
+```gherkin
+Feature: claim
+  @S-claim-001
+  Scenario: take writes the claim ant status reads
+    Given no claim "main-busy" and DETACH_DIR=<d>
+    When  ant claim take main-busy --owner "wt-land one pid 7"
+    Then  <d>/main-busy.d holds an owner file of that one line, the output ends "ant claim: main-busy taken by: wt-land one pid 7", exit 0, and ant status prints "claim  ... held ... by: wt-land one pid 7"
+    And   without --owner the owner is "<user>@<host> pid <parent pid> <UTC time>"
+  @S-claim-002
+  Scenario: a held claim is refused and left as it is
+    Given main-busy held by "A"
+    When  ant claim take main-busy --owner "B"
+    Then  exit 1, "ant claim: main-busy is held by: A (<age>)", the owner file still says A
+    And   the same for a claim directory with no owner file or an empty one: held by "(no owner file)", never taken over
+  @S-claim-003
+  Scenario: only the owner releases, and only a claim it can remove whole
+    Given main-busy held by "A"
+    When  ant claim release main-busy --owner "B"
+    Then  exit 1, the claim stays; with --owner "A" exit 0 and the directory is gone
+    And   a claim not held, or a directory holding any file but owner, is refused, exit 1, nothing removed (rmdir, never rm -r)
+    And   release without --owner is refused, exit 2
+  @S-claim-004
+  Scenario: show says who and whether the owner is still there
+    When  ant claim show main-busy for a held claim, and for none
+    Then  held: "ant claim: main-busy held by: <owner> (<age>)" exit 0; none: "ant claim: main-busy is not held", exit 1
+    And   an owner line "<user>@<host> pid <N> ..." from this host whose pid is not running adds "owner process gone: ant claim release main-busy --owner '<line>'", and a claim with no owner line names its rmdir
+  @S-claim-005
+  Scenario: two takers at once, one wins
+    When  twelve ant claim take main-busy run together, each with its own --owner
+    Then  exactly one exits 0 and the owner file holds its owner; the other eleven exit 1
+  @S-claim-006
+  Scenario: what is refused, exit 2, nothing written
+    Then  a name outside a-z 0-9 _ -, an --owner that is empty, over 200 bytes or holds a byte but printable ASCII, a claim directory or its parent that is a link, an unknown subcommand or option, and a missing name
+```
+
+## Must NOT
+- @N-claim-001 take never replaces an existing claim directory, whatever it holds
+- @N-claim-002 release never removes a claim whose owner line it was not given, and never removes anything inside the repository but the claim's own owner file and directory
+
+## Revisions
+- 2026-12-27 · created · decision: none -- antchup describes how ant status reads a claim; no feature covers writing one
+- 2026-12-27 · +S-claim-001 +S-claim-002 +S-claim-003 +S-claim-004 +S-claim-005 +S-claim-006 +N-claim-001 +N-claim-002 · decision: none -- ant status reads claims but no ant command writes one, and a consuming repository carries its own mkdir-and-token code; tier 3 (concurrency, deletion). The losers: a lock file with flock (not portable to macOS, and a dead holder keeps no file to show), and a waiting take (a wait is a poll; the caller decides to wait or stop)

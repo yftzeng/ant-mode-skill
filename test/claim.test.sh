@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# ant claim take|release|show: the writer of the claim ant status reads.
+set -uo pipefail
+HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ANT="$HOME_DIR/bin/ant"
+T="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "$T" 2>/dev/null || :' EXIT
+pass=0 fail=0
+ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n' "$1"; [ -z "${MUTANTS_FAIL_FAST:-}" ] || exit 1; }
+# shellcheck disable=SC2016
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+R="$T/repo"; mkdir -p "$R"
+( cd "$R" && git init -q . && git config user.email t@example.invalid && git config user.name t \
+    && mkdir -p .ant && : > .ant/config && echo seed > seed && git add seed .ant && git commit -q --no-verify -m seed ) >/dev/null 2>&1
+cd "$R" || exit 2
+export DETACH_DIR="$T/d"
+C="$DETACH_DIR/main-busy.d"
+last() { tail -n 1 "$1"; }
+
+# @S-claim-001
+"$ANT" claim take main-busy --owner "wt-land one pid 7" > "$T/o1" 2>&1; rc=$?
+check "take: exit 0, one owner line, verdict last" '[ "$rc" = 0 ] && [ "$(cat "$C/owner")" = "wt-land one pid 7" ] && [ "$(last "$T/o1")" = "ant claim: main-busy taken by: wt-land one pid 7" ]'
+check "take: ant status reads it" '"$ANT" status 2>/dev/null | grep -q "^claim .*main-busy.d held .* by: wt-land one pid 7"'
+rm -f "$C/owner"; rmdir "$C"
+"$ANT" claim take other > "$T/o1b" 2>&1
+check "take without --owner: user@host pid N time" 'grep -Eq "^[^ ]+@[^ ]+ pid [0-9]+ [0-9T:Z-]+$" "$DETACH_DIR/other.d/owner"'
+rm -f "$DETACH_DIR/other.d/owner"; rmdir "$DETACH_DIR/other.d"
+
+# @S-claim-002
+"$ANT" claim take main-busy --owner A >/dev/null 2>&1
+"$ANT" claim take main-busy --owner B > "$T/o2" 2>&1; rc=$?
+check "held: refused with the holder, owner unchanged" '[ "$rc" = 1 ] && grep -q "main-busy is held by: A (" "$T/o2" && [ "$(cat "$C/owner")" = A ]'
+rm -f "$C/owner"; "$ANT" claim take main-busy --owner B > "$T/o2b" 2>&1; rc=$?
+check "held with no owner file: never taken over" '[ "$rc" = 1 ] && grep -q "(no owner file)" "$T/o2b" && [ ! -e "$C/owner" ]'
+rmdir "$C"; mkdir "$C"; : > "$C/owner"
+"$ANT" claim take main-busy --owner B > "$T/o2c" 2>&1; rc=$?
+check "held with an empty owner file: never taken over" '[ "$rc" = 1 ] && grep -q "(no owner file)" "$T/o2c" && [ ! -s "$C/owner" ]'
+rm -f "$C/owner"; rmdir "$C"
+
+# @S-claim-003
+"$ANT" claim take main-busy --owner A >/dev/null 2>&1
+"$ANT" claim release main-busy --owner B > "$T/o3" 2>&1; rc=$?
+check "release by another owner: refused, claim stays" '[ "$rc" = 1 ] && [ "$(cat "$C/owner")" = A ]'
+echo x > "$C/extra"
+"$ANT" claim release main-busy --owner A > "$T/o3b" 2>&1; rc=$?
+check "release of a directory holding another file: refused, nothing removed" '[ "$rc" = 1 ] && [ -f "$C/extra" ] && [ -f "$C/owner" ]'
+rm -f "$C/extra"
+"$ANT" claim release main-busy > "$T/o3c" 2>&1; rc=$?
+check "release without --owner: exit 2, claim stays" '[ "$rc" = 2 ] && [ -d "$C" ]'
+"$ANT" claim release main-busy --owner A > "$T/o3d" 2>&1; rc=$?
+check "release by the owner: gone, exit 0" '[ "$rc" = 0 ] && [ ! -e "$C" ]'
+"$ANT" claim release main-busy --owner A > "$T/o3e" 2>&1; rc=$?
+check "release of a claim not held: exit 1" '[ "$rc" = 1 ] && grep -q "not held" "$T/o3e"'
+
+# @S-claim-004
+"$ANT" claim show main-busy > "$T/o4" 2>&1; rc=$?
+check "show: not held, exit 1" '[ "$rc" = 1 ] && [ "$(last "$T/o4")" = "ant claim: main-busy is not held" ]'
+"$ANT" claim take main-busy --owner "alice@box pid 1 2026-01-01T00:00:00Z" >/dev/null 2>&1
+"$ANT" claim show main-busy > "$T/o4b" 2>&1; rc=$?
+check "show: held, owner and age, exit 0" '[ "$rc" = 0 ] && grep -q "^ant claim: main-busy held by: alice@box pid 1" "$T/o4b"'
+rm -f "$C/owner"; rmdir "$C"
+me="$(whoami)@$(hostname) pid 2147480000 2026-01-01T00:00:00Z"
+"$ANT" claim take main-busy --owner "$me" >/dev/null 2>&1
+"$ANT" claim show main-busy > "$T/o4c" 2>&1
+check "show: a dead pid on this host names the release command" 'grep -q "owner process gone: ant claim release main-busy --owner" "$T/o4c"'
+live="$(whoami)@$(hostname) pid $$ 2026-01-01T00:00:00Z"
+rm -f "$C/owner"; printf '%s\n' "$live" > "$C/owner"
+"$ANT" claim show main-busy > "$T/o4d" 2>&1
+check "show: a running pid adds nothing" '! grep -q "owner process gone" "$T/o4d"'
+rm -f "$C/owner"; "$ANT" claim show main-busy > "$T/o4e" 2>&1
+check "show: no owner line names the rmdir" 'grep -q "rmdir " "$T/o4e"'
+rmdir "$C"
+
+# @S-claim-005
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do ( "$ANT" claim take main-busy --owner "T$i" >/dev/null 2>&1; echo $? > "$T/rc$i" ) & done
+wait
+wins="$(cat "$T"/rc? "$T"/rc?? 2>/dev/null | grep -c '^0$')"; losers="$(cat "$T"/rc? "$T"/rc?? 2>/dev/null | grep -c '^1$')"
+check "race: exactly one of twelve wins, eleven exit 1" '[ "$wins" = 1 ] && [ "$losers" = 11 ]'
+check "race: the owner file is the winner's" 'grep -Eq "^T[0-9]+$" "$C/owner" && [ "$(wc -l < "$C/owner")" = 1 ]'
+rm -f "$C/owner"; rmdir "$C"
+
+# @S-claim-006
+refused() { # <label> <args...>
+  local l="$1"; shift
+  "$ANT" claim "$@" >/dev/null 2>&1; local rc=$?
+  check "refused, exit 2, nothing written: $l" '[ "$rc" = 2 ] && [ -z "$(ls -A "$DETACH_DIR" 2>/dev/null)" ]'
+}
+refused "name with a slash" take a/b
+refused "name with uppercase" take Bad
+refused "no name" take
+refused "empty owner" take x --owner ""
+refused "owner over 200 bytes" take x --owner "$(printf 'a%.0s' $(seq 1 201))"
+refused "owner with a control byte" take x --owner "$(printf 'a\001b')"
+refused "owner with a newline" take x --owner "$(printf 'a\nb')"
+refused "owner with non-ASCII" take x --owner "caf$(printf '\303\251')"
+refused "unknown option" take x --force
+refused "unknown subcommand" steal x
+mkdir -p "$T/elsewhere"; ln -s "$T/elsewhere" "$DETACH_DIR/lnk.d" 2>/dev/null || { mkdir -p "$DETACH_DIR"; ln -s "$T/elsewhere" "$DETACH_DIR/lnk.d"; }
+"$ANT" claim take lnk --owner A >/dev/null 2>&1; rc=$?
+check "a claim directory that is a link: exit 2, target untouched" '[ "$rc" = 2 ] && [ -z "$(ls -A "$T/elsewhere")" ]'
+rm -f "$DETACH_DIR/lnk.d"
+rm -rf "$DETACH_DIR"; mkdir -p "$T/realdir"; ln -s "$T/realdir" "$DETACH_DIR"
+"$ANT" claim take x --owner A >/dev/null 2>&1; rc=$?
+check "a detach directory that is a link: exit 2, target untouched" '[ "$rc" = 2 ] && [ -z "$(ls -A "$T/realdir")" ]'
+rm -f "$DETACH_DIR"
+
+echo "claim: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
