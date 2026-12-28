@@ -559,11 +559,19 @@ notcov "batch: a member line of another top than the verdict's runs the gate" mb
 printf 'gate=false\ngate_covered_by=suite\nbatch_land_env=ANT_TEST_LAND\n' > .ant/config; git commit -q --no-verify -m "fixture: marker" -- .ant/config
 mbev mb; mline mb "$GOOD"; topev . topb mb
 notcov "batch: with batch_land_env= set and its variable unset, the gate runs" mb "batch_land_env= names ANT_TEST_LAND, which is not set"
-check "batch: with the marker set, a top's passing report covers the gate" \
+# pin181 L2: the marker is the owner line of the main-busy claim the land holds.
+MBC="$(git rev-parse --show-toplevel)/.ant/work/logs/detach/main-busy.d"
+export ANT_TEST_LAND="wt-land-batch x"
+notcov "batch: a marker set with no main-busy claim held runs the gate" mb "ANT_TEST_LAND is not the owner of the main-busy claim"
+mkdir -p "$MBC"; printf 'someone else\n' > "$MBC/owner"
+notcov "batch: a marker that is not the main-busy owner line runs the gate" mb "ANT_TEST_LAND is not the owner of the main-busy claim"
+unset ANT_TEST_LAND
+printf 'wt-land-batch x\n' > "$MBC/owner"
+check "batch: with the marker set to the claim's owner, a top's passing report covers the gate" \
   'ANT_TEST_LAND="wt-land-batch x" scripts/commit.sh --change mb -q -m "feat: mb" -- smb >"$T/omb" 2>&1 && git cat-file -e HEAD:smb && grep -q "^commit.sh: gate covered by the batch run on ${TT:0:12} (EVIDENCE layer suite)" "$T/omb" || { cat "$T/omb"; false; }'
 check "batch: a covered member keeps its Evidence-batch trailer" \
   'grep -qxF "Evidence-batch: $GOOD" <<<"$(git log -1 --format="%(trailers:only)")"'
-rm -rf .ant/work/topb
+rm -rf .ant/work/topb "$MBC"
 printf 'gate=false\ngate_covered_by=suite\n' > .ant/config; git commit -q --no-verify -m "fixture: no marker" -- .ant/config
 # The top's report lives in its own worktree, as a batch land finds it.
 start mc; echo smc > smc; approve mc auto; mbev mc
@@ -730,6 +738,11 @@ for k in gate_covered_by=ci batch_land_env=WT_X gate_env=LD_PRELOAD secret_scan=
   check "an uncommitted ${k%%=*}= is refused" \
     '! scripts/commit.sh -q -m "feat: h4" -- h4 >/dev/null 2>"$T/h4" && ! git cat-file -e HEAD:h4 2>/dev/null && grep -q "uncommitted ${k%%=*}=" "$T/h4"'
 done
+# pin181 L3: the values come from a file; the refusal prints them clean.
+printf 'gate=true\ngate_env=A\033[31mB\xe2\x80\xaeC\n' > .ant/config; echo hx > h4
+ESC=$'\033' RLO=$'\xe2\x80\xae'
+check "an uncommitted key's refusal prints its value without control or bidi characters" \
+  '! scripts/commit.sh -q -m "feat: h4" -- h4 >/dev/null 2>"$T/h4x" && grep -q "uncommitted gate_env= (.A\[31mBC., HEAD" "$T/h4x" && ! LC_ALL=C grep -qF -e "$ESC" -e "$RLO" "$T/h4x" || { cat -v "$T/h4x"; false; }'
 for k in gate_env=LD_PRELOAD secret_scan=true; do
   printf 'gate=true\n%s\n' "$k" > .ant/config; echo "$k" > h4
   check "with --gate an uncommitted ${k%%=*}= is still refused" \
