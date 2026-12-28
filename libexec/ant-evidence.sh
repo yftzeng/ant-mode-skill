@@ -373,7 +373,8 @@ rm -rf "$logs"; mkdir -p "$logs"
 # file nobody edits by hand, and the tree it records carries the index its
 # specs produce. (An operator, 2026-11-19, after the third run in one
 # day failed its specs layer on a stale index and had to start over.)
-bash "$ANT_HOME/libexec/ant-spec.sh" index >/dev/null 2>&1 || true
+# A batch top refuses a failed write (S-evidence-047); any other run goes on.
+idx_rc=0; bash "$ANT_HOME/libexec/ant-spec.sh" index >/dev/null 2>&1 || idx_rc=$?
 before="$(source_tree)" || { echo "ant evidence: FAILED (cannot read the source state)"; exit 1; }
 rows="" ran=0 skipped=0 bad=0 recorded=0 b_wait=0 na="" unavail="" subst="" prop_rows=""
 # S-evidence-024: one line per layer run, appended and never overwritten, so a
@@ -864,6 +865,11 @@ if [ "$batch_member" = 1 ] || [ "$batch_set" = 1 ]; then
   if [ "$batch_member" = 1 ]; then
     [ "$before" = "$head_tree" ] || batch_fail "a batch member's tree is a commit's tree -- commit everything of $name first"
   else
+    # spec_index_at exempts the members' copies of the index: HEAD's must be
+    # the one this run wrote. (A git-ignored feature file still feeds it: known limit.)
+    b_idx="$(index_path)"
+    [ "$idx_rc" = 0 ] && { [ -z "$b_idx" ] || git diff --quiet HEAD -- ":(literal)$b_idx" 2>/dev/null; } \
+      || batch_fail "the spec index is not the one the stacked specs produce (ant spec index failed, or rewrote it) -- run ant spec index and commit the index"
     [ "$before" = "$head_tree" ] || batch_fail "the batch top's tree is a commit's tree -- commit everything of $name first"
   fi
 fi

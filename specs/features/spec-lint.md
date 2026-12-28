@@ -21,6 +21,7 @@ Feature: feature specs are lintable
   Scenario: the index is generated and kept current
     When  ant spec index
     Then  the index lists each feature, its scenarios, tests and decisions; lint fails when it is missing or stale
+    And   an index it cannot write fails it ("ant spec index: FAILED (cannot write <path>)", exit 1)
   @S-spec-lint-006
   Scenario: the plugin's own repository lints its own specs
     Given the repository is the plugin itself (ANT_HOME is its root)
@@ -42,3 +43,4 @@ Feature: feature specs are lintable
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
 - 2026-11-28 · +S-spec-lint-006 · decision: none -- ant-mode-skill had no .ant/config, so nothing linted its specs; with one, the kit marker hid its own kit tests and 23 scenarios read as untested
 - 2026-12-01 · +S-spec-lint-007 · decision: none -- property-based testing was a row in the reference that nothing enforced; mutation has suggest, lint and evidence, and an invariant named in a failure model deserves at least the same (salvaged from an earlier in-repo branch)
+- 2026-12-29 · ~S-spec-lint-005 · decision: none -- review r1 of batchidx: ant spec index printed "wrote" and exited 0 when it could not write the index, so ant evidence could not tell a failed write from a current index; it now exits 1

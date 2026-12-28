@@ -144,7 +144,7 @@ case "$cmd" in
     idx="$(index_path)"
     if [ "$cmd" = index ]; then
       [ -n "$idx" ] || { echo "ant spec index: index= is empty in .ant/config -- no index kept"; rm -f "$scan" "$tests_ids"; exit 0; }
-      mkdir -p "$(dirname "$idx")"; render_index > "$idx"
+      { mkdir -p "$(dirname "$idx")" && render_index > "$idx"; } || { rm -f "$scan" "$tests_ids"; echo "ant spec index: FAILED (cannot write $idx)"; exit 1; }
       rm -f "$scan" "$tests_ids"
       echo "ant spec index: wrote $idx"; exit 0
     fi

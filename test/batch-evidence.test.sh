@@ -334,8 +334,9 @@ check "index: the top's tree carries the index regenerated for the stacked tree 
 member ya 'addfeat iya'
 mkedit top24 'addfeat iyt'
 printf 'hand edit\n' >> specs/README.md; git add specs/README.md; git commit -q --no-verify -m "index: hand edit"
+# fix1 (review r1, sonnet L1 + opus L2): named for what it is, before the tree check.
 check "index: a top whose committed index is not the one its specs produce is refused before any layer" \
-  'n1="$(runs)"; ! "$ANT" evidence top24 --tier 1 --batch .ant/work/ya > "$T/t12" 2>&1 && grep -q "the batch top.s tree is a commit.s tree" "$T/t12" && [ "$(runs)" = "$n1" ] || { cat "$T/t12"; false; }'
+  'n1="$(runs)"; ! "$ANT" evidence top24 --tier 1 --batch .ant/work/ya > "$T/t12" 2>&1 && grep -q "the spec index is not the one the stacked specs produce" "$T/t12" && [ "$(runs)" = "$n1" ] || { cat "$T/t12"; false; }'
 git checkout -q -- specs/README.md
 member za 'addfeat iza'
 mkedit top25 'addfeat izt; ln -sfn "$T/idx-target" "$T/lnk" && mv -f "$T/lnk" specs/README.md; git add specs/README.md'
@@ -349,7 +350,32 @@ member va 'addfeat iva'
 mkedit top27 "sed -i.bak 's|^index=.*|index=docs/idx2.md|' .ant/config && rm -f .ant/config.bak; printf 'hand edit\\n' >> specs/README.md"
 git add docs/idx2.md; git commit -q --no-verify -m "index: the new index= path"
 refused_above "index: the old index, once the top moves index= away from it, is a plain file again" top27 .ant/work/va va specs/README.md
-unstack .ant/config
+# fix1: unstack would put back HEAD~1's config, top27's own (index=docs/idx2.md).
+sed -i.bak 's|^index=.*|index=specs/README.md|' .ant/config && rm -f .ant/config.bak
+git add .ant/config; git commit -q --no-verify -m "index= back"
+grep -qx 'index=specs/README.md' .ant/config || bad "index: the fixture's index= is specs/README.md again"
+# fix1 (review r1, sonnet L1 + opus L2): an index the run cannot write leaves
+# HEAD's stale copy unproven; the batch is refused, not let through.
+member ua 'addfeat iua'
+mkedit top28 'addfeat iut'
+printf 'hand edit\n' >> specs/README.md; git add specs/README.md; git commit -q --no-verify -m "index: hand edit"
+chmod 444 specs/README.md
+check "index: a top whose spec index cannot be written is refused before any layer" \
+  'n1="$(runs)"; ! "$ANT" evidence top28 --tier 1 --batch .ant/work/ua > "$T/t13" 2>&1 && grep -q "the spec index is not the one the stacked specs produce" "$T/t13" && [ "$(runs)" = "$n1" ] || { cat "$T/t13"; false; }'
+chmod 644 specs/README.md
+"$ANT" spec index >/dev/null 2>&1; git add specs/README.md; git commit -q --no-verify -m "index: regenerated"
+# fix1 (review r1, opus L1): a from-point config with no index= line means
+# specs/README.md, so an index= the top adds is no index for the member below.
+cp .ant/config "$T/cfg0"
+sed -i.bak '/^index=/d' .ant/config && rm -f .ant/config.bak; git add .ant/config; git commit -q --no-verify -m "no index= line"
+member ta 'mkdir -p docs; echo ta > docs/other.md; git add docs/other.md'
+mkedit top29 "printf 'index=docs/other.md\\n' >> .ant/config"
+refused_above "index: an index= the top adds where the member's config had none is not the index for the member" top29 .ant/work/ta ta docs/other.md
+cp "$T/cfg0" .ant/config; git add .ant/config; git commit -q --no-verify -m "index= back"
+# fix1 (review r1, sonnet L2): the member's own copy must be a regular file too.
+member oa 'addfeat ioa; ln -sfn "$T/idx-target2" "$T/lnk" && mv -f "$T/lnk" specs/README.md; git add specs/README.md'
+mkedit top30 'rm -f specs/README.md; addfeat iot'
+refused_above "index: an index that is a symlink in the member's tree is refused" top30 .ant/work/oa oa specs/README.md
 
 # Review r2 (opus lens L4c): a member's records edited during its own run fail it.
 # A find on PATH edits the notes on the digest's second walk lookup (the first is the start's).

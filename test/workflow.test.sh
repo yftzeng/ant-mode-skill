@@ -131,6 +131,10 @@ printf '# @S-rate-limit-003\n' > tests/third.test.sh
 check "spec lint: a stale index fails" '! "$ANT" spec lint > "$T/ix" 2>&1 && grep -q "specs/README.md is stale" "$T/ix"'
 "$ANT" spec index >/dev/null 2>&1
 check "spec lint: and passes once regenerated" '"$ANT" spec lint >/dev/null 2>&1'
+chmod 444 specs/README.md
+check "spec index: an index it cannot write fails it" \
+  '! "$ANT" spec index > "$T/iw" 2>&1 && grep -q "ant spec index: FAILED (cannot write specs/README.md)" "$T/iw"'
+chmod 644 specs/README.md
 # @N-spec-lint-001
 check "spec lint: files without Gherkin in the features dir are prose specs, not linted" \
   'printf "# Old prose spec\\n\\nF-001 something\\n" > specs/features/legacy.md && "$ANT" spec lint >/dev/null 2>&1'
