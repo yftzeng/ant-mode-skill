@@ -199,7 +199,40 @@ echo more >> "$W/libexec/lib.sh"
 run z; check "a worktree whose payload differs: passed over, named with its hash" '[ "$(rc)" = 126 ] && grep -q "$W.*this repo pins $HK" "$T/err" && ! grep -q RAN "$T/out"'
 echo ': lib' > "$W/libexec/lib.sh"
 run z; check "restored: the worktree runs again" '[ "$(rc)" = 0 ] && grep -qx "RAN $K z" "$T/out"'
+# A parent another user can write lets them swap the tree between the hash and the run.
+P="$T/shared"; mkdir "$P"; chmod 777 "$P"; G -C "$K" worktree move "$W" "$P/wt"
+run z; check "a worktree under a world-writable parent: passed over, the parent named with its fix" \
+  '[ "$(rc)" = 126 ] && ! grep -q RAN "$T/out" && grep -q "$P/wt (worktree of $K):.*parent $P .*chmod go-w $P" "$T/err"'
+chmod 775 "$P"
+run z; check "a worktree under a group-writable parent: passed over" '[ "$(rc)" = 126 ] && ! grep -q RAN "$T/out"'
+chmod 1777 "$P"
+run z; check "a worktree under a sticky world-writable parent runs" '[ "$(rc)" = 0 ] && grep -qx "RAN $K z" "$T/out"'
+chmod 777 "$P"
+# A registered path with a newline is skipped, so its unregistered sibling never runs.
+G -C "$K" worktree add -q --detach "$T/nl"$'\n' "$old" 2>/dev/null; chmod -R go-w "$T/nl"$'\n'
+mkdir "$T/nl"; G -C "$K" archive "$old" | tar -x -C "$T/nl"; chmod -R go-w "$T/nl"
+run z; check "a registered path holding a newline is skipped, its sibling never runs" \
+  '[ "$(rc)" = 126 ] && ! grep -q RAN "$T/out" && ! grep -q "running the pinned" "$T/err"'
+G -C "$K" worktree remove --force "$T/nl"$'\n'; rm -rf "$T/nl"
+# Worktrees at other versions fold into one line, before any owner or hash check.
+G -C "$K" worktree add -q --detach "$T/v4" HEAD; G -C "$K" worktree add -q --detach "$T/v4b" HEAD; chmod -R go-w "$T/v4" "$T/v4b"
+chmod g+w "$T/v4b/libexec/lib.sh"
+run z; check "worktrees at other versions fold into one line" \
+  '[ "$(rc)" = 126 ] && grep -q "2 other worktrees of $K at other versions" "$T/err" && ! grep -q "$T/v4" "$T/err"'
+G -C "$K" worktree remove --force "$T/v4"; G -C "$K" worktree remove --force "$T/v4b"
+G -C "$K" worktree move "$P/wt" "$W"; chmod 700 "$P"
+run z; check "moved back: the worktree runs again" '[ "$(rc)" = 0 ] && grep -qx "RAN $K z" "$T/out"'
+mkdir "$T/pinned"; G -C "$K" archive "$old" | tar -x -C "$T/pinned"
 rm -rf "$K" "$W"
+# A clone with no .git of its own: git never walks up to a parent repository,
+# and the refusal names no git command for it.
+G -C "$HOME" init -q; echo x > "$HOME/dot"; G -C "$HOME" add dot; G -C "$HOME" commit -qm dot
+mktree "$K" 1.2.4
+G -C "$HOME" worktree add -q --detach "$T/dotwt" HEAD; rm -f "$T/dotwt/dot"; cp -a "$T/pinned"/. "$T/dotwt"/; chmod -R go-w "$T/dotwt"
+run z; check "a clone with no .git: a parent repository's worktree is never tried" \
+  '[ "$(rc)" = 126 ] && ! grep -q RAN "$T/out" && ! grep -q "$T/dotwt" "$T/err"'
+check "a clone with no .git: the refusal names no git worktree command" '! grep -q "worktree add" "$T/err"'
+rm -rf "$K" "$T/dotwt" "$HOME/.git" "$HOME/dot" "$T/pinned"
 
 if [ "$nskip" -gt 0 ]; then echo "$pass passed, $fail failed, $nskip SKIPPED ($skipped)"; else echo "$pass passed, $fail failed"; fi
 [ "$fail" -eq 0 ]
