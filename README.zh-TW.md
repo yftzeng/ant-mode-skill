@@ -135,6 +135,10 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.20.2 的變更
+
+- kit 的 `gate-stdout.test.sh` 不再需要 `scripts/precommit.sh`:`ant doctor` 要求每個 repository vendor 這支測試,但只在 `precommit.sh` 是 gate 時才要求它;0.20.1 的測試無條件複製它,所以 gate 是別的指令(`gate=make precommit`)的 repository 會出現 "cp: cannot stat .../scripts/precommit.sh" 和 5 個失敗案例而變紅。現在測試只在旁邊有 `precommit.sh` 時才跑 S-gate-stdout-003 的案例,否則印一行 `SKIP @S-gate-stdout-003 (5 cases): ...`;`gate-stdout.sh` 的 S-gate-stdout-001/-002 檢查在任何地方都會跑。
+
 ## 0.20.1 的變更
 
 - `ant evidence <name> --tier N --hold-to-land`(預設關閉):自己取得 heavy slot 的一次 run 通過後,把 slot 保留成 land hold,直到 land 腳本呼叫 `ant slot release <name>`(land 成功、失敗或放棄之後)或到了期限:HEAD 的 `.ant/config` 的 `land_hold_minutes=`,1-240,預設 30。其他 change 會像等一個執行中的 run 一樣等這個 hold(`--no-wait`:BUSY,exit 75);持有 hold 的 change 從同一個 repo 的任何 worktree 重跑時會立刻接手自己的 hold,所以 land 移動了 main 之後的重跑不用排在佇列後面。一個 batch 只由它的 top 持有一次。`ant slot show` 印出 slot 的狀態;`ant slot release <name> --force "<why>"` 釋放另一個 change 的 land hold,絕不移除執行中 run 的 lock。超過期限、讀不到期限或期限超過 240 分鐘之後的 hold,由下一個 run 接手。主機上較舊的 ant 會忽略 hold(已知限制)。

@@ -171,6 +171,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.2
+
+- The kit's `gate-stdout.test.sh` no longer needs `scripts/precommit.sh`: `ant doctor` asks every repository to vendor the test but asks for `precommit.sh` only where it is the gate, and 0.20.1's test copied it unconditionally, so a repository whose gate is another command (`gate=make precommit`) went red with "cp: cannot stat .../scripts/precommit.sh" and 5 failed cases. The test now runs its S-gate-stdout-003 cases only beside a `precommit.sh` and otherwise prints one line, `SKIP @S-gate-stdout-003 (5 cases): ...`; the S-gate-stdout-001/-002 checks of `gate-stdout.sh` run everywhere.
+
 ## Changes in 0.20.1
 
 - `ant evidence <name> --tier N --hold-to-land` (off by default): a pass of a run that took the heavy slot keeps it as a land hold until the land script calls `ant slot release <name>` (after a land, a failed land or a land given up) or the deadline passes: `land_hold_minutes=` in HEAD's `.ant/config`, 1-240, default 30. Another change waits for the hold as for a live run (`--no-wait`: BUSY, exit 75); a rerun of the holding change from any worktree of the same repository takes its own hold over at once, so a land that moved main reruns without waiting behind the queue. A batch holds once, by its top. `ant slot show` prints the slot's state; `ant slot release <name> --force "<why>"` releases another change's land hold, never a live run's lock. A hold past its deadline, with no readable deadline, or more than 240 minutes ahead is taken over by the next run. An older ant on the host ignores holds (known limit).
