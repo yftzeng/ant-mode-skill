@@ -493,9 +493,7 @@ def real_work(text: str, today: date, cfg: Config | None = None) -> set[int]:
     lines = text.split("\n")
     out: set[int] = set()
     for ln, body in _bodies(text, c):
-        # A heading ends the entry: the next section's title is not its text.
-        cut = next((k for k, raw in enumerate(body) if k and HEAD.match(raw)), len(body))
-        if c.trust and any(c.trust.search(raw) for raw in body[:cut]):
+        if c.trust and any(c.trust.search(raw) for raw in body):
             out.add(ln)
             continue
         m = c.item.match(lines[ln - 1])
@@ -826,14 +824,19 @@ def _item_body(lines: list[str], start_ln: int, next_ln: int | None) -> str:
 
 
 def _bodies(text: str, c: Config):
-    """(line number, body lines) of every open entry."""
+    """(line number, body lines) of every open entry, up to the next heading."""
     lines = text.split("\n")
     starts = [i + 1 for i, line in enumerate(lines) if c.item.match(line)]
     # The next entry's line by a lookup: a list search per entry was quadratic
     # in the entries (review B r11: 100k entries held show for half a minute).
     after = dict(zip(starts, [*starts[1:], None]))
     for ln, _pri, _head in open_items(text, c):
-        yield ln, _item_body(lines, ln, after[ln]).split("\n")
+        body = _item_body(lines, ln, after[ln]).split("\n")
+        # A heading ends the entry: the next section's text is not its own, so
+        # no reader (trust word, time gate, deploy claim) pins it on the entry
+        # above (review lowplan r1 F1).
+        cut = next((k for k, raw in enumerate(body) if k and HEAD.match(raw)), len(body))
+        yield ln, body[:cut]
 
 
 def _claims_undeployed(line: str, c: Config) -> bool:

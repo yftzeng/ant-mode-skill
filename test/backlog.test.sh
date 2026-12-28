@@ -1304,6 +1304,13 @@ git add -A && git commit -q --no-verify -m lp1b
 "$ANT" backlog show --plans > "$T/lp4b" 2>&1
 check "low: a heading after an entry is not part of it, so a trust word in the heading keeps nothing real" \
   'grep -q "^PLAN {\"name\":\"head\",.*\"low\":true,\"display\":\"head_low\"}" "$T/lp4b" || { cat "$T/lp4b"; false; }'
+# Review lowplan r1 F1: a clock line under the NEXT heading is not the entry's time gate.
+LPH="$T/lph"; mkdir -p "$LPH/docs"
+(cd "$LPH" && git init -q . && git config user.email t@example.invalid && git config user.name t && trust "$LPH" &&
+ printf -- '# Backlog\n\n- plan `b` rank 2\n\n### Section two\n\n- `P1` **real b** `plan:b` -- y\n\n### Notes\n\nRelease freeze \xe2\x8f\xb0 until 2099-01-01.\n' > docs/backlog.md &&
+ git add -A && git commit -q --no-verify -m lph && "$ANT" backlog show --plans && "$ANT" backlog show) > "$T/lph1" 2>&1; rc=$?
+check "low: a clock line with a future date under the next heading neither gates the entry above it nor makes its plan LOW-only" \
+  '[ $rc -eq 0 ] && grep -q "^PLAN {\"name\":\"b\",.*\"low\":false,\"display\":\"b\"}" "$T/lph1" && grep -qF "TIME-GATED: 0" "$T/lph1" && ! grep -qF "b_low" "$T/lph1" || { cat "$T/lph1"; false; }'
 sed -i -e 's/^- `P1` \*\*refund floor\*\*/- `P1` (fixed) **refund floor**/' -e 's/^- `P1` \*\*authz/- `P1` (fixed) **authz/' -e 's/^- `P2` \*\*mixed real\*\*/- `P2` (fixed) **mixed real**/' -e 's/^- `P2` \*\*importer bug\*\*/- `P2` (fixed) **importer bug**/' docs/backlog.md
 git add -A && git commit -q --no-verify -m lp2
 "$ANT" backlog tasks > "$T/lp5" 2>&1; rc=$?
