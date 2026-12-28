@@ -740,6 +740,7 @@ for k in gate_covered_by=ci batch_land_env=WT_X gate_env=LD_PRELOAD secret_scan=
 done
 # pin181 L3: the values come from a file; the refusal prints them clean.
 printf 'gate=true\ngate_env=A\033[31mB\xe2\x80\xaeC\n' > .ant/config; echo hx > h4
+# shellcheck disable=SC2034  # read in the check string below
 ESC=$'\033' RLO=$'\xe2\x80\xae'
 check "an uncommitted key's refusal prints its value without control or bidi characters" \
   '! scripts/commit.sh -q -m "feat: h4" -- h4 >/dev/null 2>"$T/h4x" && grep -q "uncommitted gate_env= (.A\[31mBC., HEAD" "$T/h4x" && ! LC_ALL=C grep -qF -e "$ESC" -e "$RLO" "$T/h4x" || { cat -v "$T/h4x"; false; }'

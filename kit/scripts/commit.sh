@@ -222,7 +222,8 @@ if git cat-file -e HEAD:.ant/config 2>/dev/null; then
       gate|gate_covered_by|batch_land_env) [[ -n "$gate_arg" ]] && continue; how="commit it with --gate <cmd> naming the gate" ;;
       *) (( conf_named )) && continue; how="commit it with .ant/config among the named paths" ;;
     esac
-    echo "commit.sh: .ant/config has an uncommitted $k= ('$wv', HEAD '$hv') -- it would decide this commit unseen; restore it, or $how" >&2
+    # The values come from a file: printed clean, as the reminders are (pin181 L3).
+    echo "commit.sh: .ant/config has an uncommitted $k= ('$(remind_clean <<<"$wv")', HEAD '$(remind_clean <<<"$hv")') -- it would decide this commit unseen; restore it, or $how" >&2
     exit 1
   done
 fi
@@ -863,6 +864,16 @@ Decision: $n"; done <<<"$nones"
     if [[ -n "$mk" ]]; then
       [[ "$mk" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "batch_land_env= is not a variable name"; return; }
       [[ -n "${!mk:-}" ]] || { echo "batch_land_env= names $mk, which is not set"; return; }
+      # Any caller can set a variable (pin181 L2): the marker counts only as
+      # the owner line of the main-busy claim the land wrapper holds, in the
+      # main checkout's <logs_dir>/detach, where ant claim and the wrapper take it.
+      local mm mc
+      mm="$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
+      mc="$(cconf logs_dir)"; mc="${mc:-.ant/work/logs}"
+      [[ "$mc" == /* ]] || mc="${mm:-$ROOT}/$mc"
+      mc="$mc/detach/main-busy.d/owner"
+      [[ -f "$mc" && ! -L "$mc" && "$(head -n 1 "$mc" 2>/dev/null)" == "${!mk}" ]] \
+        || { echo "$mk is not the owner of the main-busy claim"; return; }
     fi
   }
   vbatch="$(sed -n 's/^PASS (batch \([a-z0-9][a-z0-9-]*\): .*/\1/p' <<<"$verdict")"
