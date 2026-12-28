@@ -1038,14 +1038,14 @@ def split(l):
 rows = [split(l) for l in md if l.startswith("|")][2:]
 assert all(len(r) == 5 for r in rows), rows
 plans = [json.loads(l[5:]) for l in pl if l.startswith("PLAN ")]
-assert [r[1] for r in rows] == [p["name"] for p in plans], (rows, plans)
+assert [r[1] for r in rows] == [p["display"] for p in plans], (rows, plans)
 op = {m.group(2): int(m.group(3)) for l in show for m in [re.match(r"^    (#\d+ )?(\S+): (\d+) open", l)] if m}
 dl = [l for l in show if l.startswith("  DONE since ")]
 dn = {} if not dl or dl[0].endswith(": none") else {k: int(v) for k, v in (x.rsplit(" ", 1) for x in dl[0].split(": ", 1)[1].split(", "))}
 for r, p in zip(rows, plans):
-    want = [str(p["rank"]) if p["rank"] is not None else "-", p["name"], str(p["open"]), str(p["done"]), ""]
+    want = [str(p["rank"]) if p["rank"] is not None else "-", p["display"], str(p["open"]), str(p["done"]), ""]
     assert r == want, (r, want)
-    assert op[p["name"]] == p["open"] and dn.get(p["name"], 0) == p["done"], (p, op, dn)
+    assert op[p["display"]] == p["open"] and dn.get(p["name"], 0) == p["done"], (p, op, dn)
 print("same")
 PY
 }
@@ -1123,7 +1123,7 @@ check "tasks: DIGEST of the TASK lines, then the verdict naming it, nothing else
 "$ANT" backlog tasks > "$T/tk2" 2>&1
 check "tasks: the same backlog gives the same digest" 'cmp -s "$T/tk1" "$T/tk2"'
 sed -i 's/^- `P1` \*\*refund floor\*\*/- `P1` (fixed) **refund floor**/' docs/backlog.md
-printf -- '- `P3` **untagged** -- in default\n' >> docs/backlog.md
+printf -- '- `P2` **untagged** -- in default\n' >> docs/backlog.md
 git add -A && git commit -q --no-verify -m tk2
 "$ANT" backlog tasks > "$T/tk3" 2>&1; rc=$?
 cat > "$T/tk-want3" <<'WANT'
@@ -1243,6 +1243,87 @@ check "done: no git history at all counts in place only, never a traceback" \
 (cd "$T/dcn" && git init -q . && trust "$T/dcn" && "$ANT" backlog tasks) > "$T/dc12" 2>&1; rc=$?
 check "done: a repository with no commit counts in place only and says git failed" \
   '[ $rc -eq 0 ] && grep -qF "\"subject\":\"1. a: 0 open / 1 done\"" "$T/dc12" && last "$T/dc12" | grep -qF "; done in place only -- git log failed" || { cat "$T/dc12"; false; }'
+# @S-backlog-024
+LP="$T/lp"; mkdir -p "$LP/docs"; cd "$LP" || exit 2
+git init -q . && git config user.email t@example.invalid && git config user.name t
+trust "$LP"
+cat > docs/backlog.md <<'LOWS'
+# Backlog
+
+- plan `real` rank 1
+- plan `adv` rank 2 -- docs/plans/adv.md
+- plan `bill` rank 3
+- plan `gate` rank 4
+- plan `trust` rank 5
+- plan `mixed` rank 6
+- plan `cite` rank 7
+
+- `P1` **refund floor** `plan:real` -- real work
+- `P1` **advlow 審查 LOW** `plan:adv` -- leftovers of the review
+- `P2` **adv review LOW r2** `plan:adv` -- more leftovers
+- `P3` **format only backend** `plan:bill` -- low priority
+- `P1` **vendor fix** `plan:gate` -- ⏰ not before 2099-01-01
+- `P1` **authz 審查 LOW** `plan:trust` -- crosses the trust boundary
+- `P3` **small one** `plan:mixed` -- low
+- `P2` **mixed real** `plan:mixed` -- real
+- `P2` **importer bug** `plan:cite` -- found in the 審查 LOW of r1, a real bug
+- `P4` **untagged low** -- in default
+LOWS
+git add -A && git commit -q --no-verify -m lp
+"$ANT" backlog show --plans > "$T/lp1" 2>&1; rc=$?
+check "low: --plans gives low and display per plan: a review LOW title, P3/P4 and a time gate are not real work; a trust mention, a mixed plan and a LOW cited in a body are" \
+  '[ $rc -eq 0 ] && grep "^PLAN" "$T/lp1" | sed "s/^PLAN //" | python3 -c "
+import json,sys
+r=[json.loads(l) for l in sys.stdin]
+got=[(p[\"name\"],p[\"rank\"],p[\"low\"],p[\"display\"]) for p in r]
+want=[(\"real\",1,False,\"real\"),(\"adv\",2,True,\"adv_low\"),(\"bill\",3,True,\"bill_low\"),(\"gate\",4,True,\"gate_low\"),(\"trust\",5,False,\"trust\"),(\"mixed\",6,False,\"mixed\"),(\"cite\",7,False,\"cite\"),(\"default\",None,True,\"default_low\")]
+assert got==want, got
+assert r[1][\"file\"]==\"docs/plans/adv.md\" and r[1][\"open\"]==2, r[1]
+" || { cat "$T/lp1"; false; }'
+"$ANT" backlog show > "$T/lp2" 2>&1; rc=$?
+check "low: show lists a LOW-only plan by its display name and names them on one LOW-ONLY line" \
+  '[ $rc -eq 0 ] && grep -qE "^    #2 adv_low: 2 open .* -- docs/plans/adv.md" "$T/lp2" && grep -qE "^    #1 real: 1 open" "$T/lp2" && grep -qE "^    default_low: 1 open" "$T/lp2" && grep -qE "^  LOW-ONLY: adv_low, bill_low, gate_low, default_low -- " "$T/lp2" || { cat "$T/lp2"; false; }'
+"$ANT" backlog show --plans-md > "$T/lp3" 2>&1; rc=$?
+check "low: --plans-md names a LOW-only plan by its display name, rank unchanged" \
+  '[ $rc -eq 0 ] && grep -qxF "| 2 | adv_low | 2 | 0 |  |" "$T/lp3" && grep -qxF "| - | default_low | 1 | 0 |  |" "$T/lp3" && grep -qx same <<<"$(md_same "$T/lp3" "$T/lp2" "$T/lp1")" || { cat "$T/lp3"; false; }'
+"$ANT" backlog tasks > "$T/lp4" 2>&1; rc=$?
+cat > "$T/lp-want" <<'WANT'
+TASK {"plan":"real","subject":"1. real: 1 open / 0 done","status":"in_progress","description":"**refund floor** -- real work"}
+TASK {"plan":"trust","subject":"5. trust: 1 open / 0 done","status":"pending","description":"**authz 審查 LOW** -- crosses the trust boundary"}
+TASK {"plan":"mixed","subject":"6. mixed: 2 open / 0 done","status":"pending","description":"**mixed real** -- real"}
+TASK {"plan":"cite","subject":"7. cite: 1 open / 0 done","status":"pending","description":"**importer bug** -- found in the 審查 LOW of r1, a real bug"}
+TASK {"plan":"adv","subject":"2. adv_low: 2 open / 0 done","status":"pending","description":"**advlow 審查 LOW** -- leftovers of the review"}
+TASK {"plan":"bill","subject":"3. bill_low: 1 open / 0 done","status":"pending","description":"**format only backend** -- low priority"}
+TASK {"plan":"gate","subject":"4. gate_low: 1 open / 0 done","status":"pending","description":"**vendor fix** -- ⏰ not before 2099-01-01"}
+TASK {"plan":"default","subject":"default_low: 1 open / 0 done","status":"pending","description":"**untagged low** -- in default"}
+WANT
+check "low: tasks orders LOW-only plans after the real-work plans and before the undeclared default, display name in the subject, declared rank kept" \
+  '[ $rc -eq 0 ] && diff <(grep "^TASK " "$T/lp4") "$T/lp-want" || { cat "$T/lp4"; false; }'
+sed -i -e 's/^- `P1` \*\*refund floor\*\*/- `P1` (fixed) **refund floor**/' -e 's/^- `P1` \*\*authz/- `P1` (fixed) **authz/' -e 's/^- `P2` \*\*mixed real\*\*/- `P2` (fixed) **mixed real**/' -e 's/^- `P2` \*\*importer bug\*\*/- `P2` (fixed) **importer bug**/' docs/backlog.md
+git add -A && git commit -q --no-verify -m lp2
+"$ANT" backlog tasks > "$T/lp5" 2>&1; rc=$?
+check "low: when every open plan is LOW-only, the first of them in task order is in_progress" \
+  '[ $rc -eq 0 ] && grep -qxF "TASK {\"plan\":\"adv\",\"subject\":\"2. adv_low: 2 open / 0 done\",\"status\":\"in_progress\",\"description\":\"**advlow \\u5be9\\u67e5 LOW** -- leftovers of the review\"}" "$T/lp5" && [ "$(grep -c "\"status\":\"in_progress\"" "$T/lp5")" -eq 1 ] || { cat "$T/lp5"; false; }'
+printf -- '- `P1` **adv real** `plan:adv` -- real work again\n' >> docs/backlog.md
+git add -A && git commit -q --no-verify -m lp3
+"$ANT" backlog show --plans > "$T/lp6" 2>&1
+"$ANT" backlog tasks > "$T/lp7" 2>&1
+check "low: one real entry takes the suffix away and the plan back to its rank place" \
+  'grep -q "^PLAN {\"name\":\"adv\",.*\"low\":false,\"display\":\"adv\"}" "$T/lp6" && grep -qF "\"subject\":\"2. adv: 3 open / 0 done\",\"status\":\"in_progress\"" "$T/lp7" || { cat "$T/lp6" "$T/lp7"; false; }'
+check "low: the declared name and tags are never rewritten" 'grep -qxF -- "- plan \`adv\` rank 2 -- docs/plans/adv.md" docs/backlog.md && [ -z "$(git status --porcelain)" ]'
+mkdir -p .ant && printf 'backlog_low_pri=P4\nbacklog_low_re=\n' > .ant/config
+"$ANT" backlog show --plans > "$T/lp8" 2>&1; rc=$?
+check "low: backlog_low_pri= and an empty backlog_low_re= set what counts as LOW" \
+  '[ $rc -eq 0 ] && grep -q "^PLAN {\"name\":\"bill\",.*\"low\":false" "$T/lp8" && grep -q "^PLAN {\"name\":\"default\",.*\"low\":true,\"display\":\"default_low\"}" "$T/lp8" || { cat "$T/lp8"; false; }'
+printf 'backlog_trust_re=vendor\n' > .ant/config
+"$ANT" backlog show --plans > "$T/lp9" 2>&1
+check "low: backlog_trust_re= names the trust marker" 'grep -q "^PLAN {\"name\":\"gate\",.*\"low\":false" "$T/lp9" || { cat "$T/lp9"; false; }'
+for kv in 'backlog_low_re=(' 'backlog_trust_re=(' 'backlog_low_pri=P9'; do
+  printf '%s\n' "$kv" > .ant/config
+  "$ANT" backlog show > "$T/lp10" 2>&1; rc=$?
+  check "low: a bad ${kv%%=*}= fails with exit 2 naming the key" '[ $rc -eq 2 ] && grep -qF "${kv%%=*}=" "$T/lp10" || { cat "$T/lp10"; false; }'
+done
+rm -f .ant/config
 cd "$R" || exit 2
 
 echo "$pass passed, $fail failed"
