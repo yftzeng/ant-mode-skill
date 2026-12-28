@@ -208,6 +208,11 @@ run z; check "a worktree under a group-writable parent: passed over" '[ "$(rc)" 
 chmod 1777 "$P"
 run z; check "a worktree under a sticky world-writable parent runs" '[ "$(rc)" = 0 ] && grep -qx "RAN $K z" "$T/out"'
 chmod 777 "$P"
+# Every parent up to / is checked, not only the nearest one.
+mkdir "$P/d"; chmod 755 "$P/d"; G -C "$K" worktree move "$P/wt" "$P/d/wt"
+run z; check "a worktree two levels under a world-writable directory: passed over, that directory named" \
+  '[ "$(rc)" = 126 ] && ! grep -q RAN "$T/out" && grep -q "$P/d/wt (worktree of $K):.*parent $P .*chmod go-w $P" "$T/err"'
+G -C "$K" worktree move "$P/d/wt" "$P/wt"; rmdir "$P/d"
 # A registered path with a newline is skipped, so its unregistered sibling never runs.
 G -C "$K" worktree add -q --detach "$T/nl"$'\n' "$old" 2>/dev/null; chmod -R go-w "$T/nl"$'\n'
 mkdir "$T/nl"; G -C "$K" archive "$old" | tar -x -C "$T/nl"; chmod -R go-w "$T/nl"
@@ -232,6 +237,10 @@ G -C "$HOME" worktree add -q --detach "$T/dotwt" HEAD; rm -f "$T/dotwt/dot"; cp 
 run z; check "a clone with no .git: a parent repository's worktree is never tried" \
   '[ "$(rc)" = 126 ] && ! grep -q RAN "$T/out" && ! grep -q "$T/dotwt" "$T/err"'
 check "a clone with no .git: the refusal names no git worktree command" '! grep -q "worktree add" "$T/err"'
+# An empty .git: the ceiling still stops git at the clone, short of the parent repository.
+mkdir "$K/.git"
+run z; check "a clone with an empty .git: a parent repository's worktree is never tried" \
+  '[ "$(rc)" = 126 ] && ! grep -q RAN "$T/out" && ! grep -q "$T/dotwt" "$T/err"'
 rm -rf "$K" "$T/dotwt" "$HOME/.git" "$HOME/dot" "$T/pinned"
 
 if [ "$nskip" -gt 0 ]; then echo "$pass passed, $fail failed, $nskip SKIPPED ($skipped)"; else echo "$pass passed, $fail failed"; fi
