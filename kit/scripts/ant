@@ -9,7 +9,8 @@
 # ant_mode_tree= the hash of its payload (ANT_PAYLOAD below), so the ant that
 # decides evidence changes only through a commit here that moves the pin.
 # Candidates, first pinned one wins: $ANT_HOME (the ant run that called this
-# one), the installed plugin ant-mode@ant-mode, ~/ant-mode-skill (a clone).
+# one), the installed plugin ant-mode@ant-mode, ~/ant-mode-skill (a clone),
+# then the clone's other git worktrees (S-pin-010).
 # $ANT_MODE_HOME overrides the search and may differ from the pin (said on
 # stderr). Exit 127: no ant-mode found. Exit 126: found, none pinned, or no pin
 # in .ant/config. Never a silent pass. Spec: specs/features/pin.md (ant-mode).
@@ -136,7 +137,44 @@ mismatch() {  # <dir>
   [ "$t" = "$want_tree" ] || echo "its payload ($ANT_PAYLOAD) hashes ${t:-<cannot be computed>}, this repo pins $want_tree"
 }
 
-home="" from="" refused=""
+# Why <dir> may not run though its hash might match; empty when it may: its
+# root or a payload entry is owned by another user, or group- or
+# world-writable, so someone else could change it between the hash and the run.
+foreign() {  # <dir>
+  local p me m=()
+  me="$(id -u)" || { echo "this user's id cannot be read"; return; }
+  while IFS= read -r p; do m+=("$p"); done < <(payload_in "$1")
+  if ! p="$(cd "$1" 2>&1 && LC_ALL=C find . -maxdepth 0 \( ! -user "$me" -o -perm -020 -o -perm -002 \) -print 2>&1 \
+        && LC_ALL=C find "${m[@]}" \( ! -user "$me" -o -perm -020 -o -perm -002 \) -print 2>&1)"; then
+    echo "its owner and modes cannot all be read (${p%%$'\n'*})"; return
+  fi
+  p="${p%%$'\n'*}"
+  case "$p" in
+    "") ;;
+    .) echo "its root is owned by another user or writable by group or others (chmod -R go-w)" ;;
+    *) echo "it holds $p, owned by another user or writable by group or others (chmod -R go-w)" ;;
+  esac
+}
+
+# The worktrees <clone>'s git metadata registers, NUL-separated; none when the
+# clone is not this user's (git's own safe.directory rule) or git cannot say.
+# No config but the clone's reaches git.
+clone_worktrees() {  # <clone>
+  local g me r
+  me="$(id -u)" && [ -n "$(cd "$1" 2>/dev/null && LC_ALL=C find . -maxdepth 0 -user "$me" -print 2>/dev/null)" ] || return 0
+  command -v git >/dev/null 2>&1 || return 0
+  g="$(mktemp -d 2>/dev/null)" && [ -d "$g" ] || return 0
+  # -z: a path holding a newline stays one path (git 2.36+; older git lists none).
+  if env -i PATH="$PATH" LC_ALL=C HOME="$g" XDG_CONFIG_HOME="$g/none" GIT_CONFIG_NOSYSTEM=1 \
+       git -c core.fsmonitor=false -C "$1" worktree list --porcelain -z > "$g/list" 2>/dev/null; then
+    while IFS= read -r -d '' r; do
+      case "$r" in "worktree "*) printf '%s\0' "${r#worktree }" ;; esac
+    done < "$g/list"
+  fi
+  rm -rf -- "$g"
+}
+
+home="" from="" refused="" clone=""
 if [ -n "${ANT_MODE_HOME:-}" ]; then
   if ! is_ant_mode "$ANT_MODE_HOME"; then
     echo "scripts/ant: ANT_MODE_HOME=$ANT_MODE_HOME is not an ant-mode tree -- point it at an ant-mode checkout, or unset it" >&2
@@ -156,11 +194,31 @@ else
     if [ -z "$why" ]; then home="$d" from="$label"; break; fi
     refused="$refused  $d ($label): $why"$'\n'
   done
+  # The clone moved past the pin: a worktree of it may still hold the pinned
+  # release (S-pin-010, N-pin-004). Only paths the clone's own git metadata
+  # registers are tried, each resolved, owned by this user with nothing in its
+  # root or payload another user owns or can write; the hash still decides.
+  if [ -z "$home" ] && clone="$(CDPATH='' cd -P -- "$HOME/ant-mode-skill" 2>/dev/null && pwd -P)"; then
+    while IFS= read -r -d '' w; do
+      w="$(CDPATH='' cd -P -- "$w" 2>/dev/null && pwd -P)" || continue
+      [ "$w" != "$clone" ] || continue
+      is_ant_mode "$w" || continue
+      why="$(foreign "$w")"; [ -n "$why" ] || why="$(mismatch "$w")"
+      if [ -z "$why" ]; then
+        home="$w" from="worktree of $clone"
+        # --which says it on stdout, alone: ant pin reads its first line.
+        [ "${1:-}" = "--which" ] || echo "scripts/ant: running the pinned ant-mode from $w, a git worktree of $clone" >&2
+        break
+      fi
+      refused="$refused  $w (worktree of $clone): $why"$'\n'
+    done < <(clone_worktrees "$clone")
+  fi
 fi
 
 if [ -z "$home" ] && [ -n "$refused" ]; then
   { echo "scripts/ant: no ant-mode on this host is the one this repo pins (.ant/config ant_mode_version= / ant_mode_tree=):"
     printf '%s' "$refused"
+    [ -z "$clone" ] || echo "  a worktree of the clone at the pinned release is found with no env var: git -C $clone worktree add --detach <dir> <commit of ant-mode $want>, then chmod -R go-w <dir>"
     echo "  install the pinned ant-mode, or move the pin (scripts/ant --tree-hash <dir>) in a reviewed commit"; } >&2
   exit 126
 fi

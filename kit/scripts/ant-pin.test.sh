@@ -183,7 +183,7 @@ check "the refusal names the worktree command that fixes it" \
 W="$T/wt-old"; G -C "$K" worktree add -q --detach "$W" "$old" 2>/dev/null; chmod -R go-w "$W"
 run z; check "a registered worktree at the pinned commit runs" '[ "$(rc)" = 0 ] && grep -qx "RAN $K z" "$T/out"'
 check "stderr names the worktree once" '[ "$(grep -c "$W" "$T/err")" = 1 ] && grep -q "worktree of $K" "$T/err"'
-run --which; check "--which names it as a worktree of the clone" '[ "$(rc)" = 0 ] && grep -q "^$W/bin/ant (worktree of $K, ant-mode 1.2.3)" "$T/out"'
+run --which; check "--which names it as a worktree of the clone, on stdout alone" '[ "$(rc)" = 0 ] && grep -q "^$W/bin/ant (worktree of $K, ant-mode 1.2.3)" "$T/out" && [ ! -s "$T/err" ]'
 ANT_MODE_HOME="$K" run z; check "ANT_MODE_HOME still overrides the worktree search" '[ "$(rc)" = 0 ] && grep -qx NEW "$T/out"'
 chmod g+w "$W/libexec/lib.sh"
 run z; check "a group-writable payload file in the worktree: passed over, named" '[ "$(rc)" = 126 ] && grep -q "$W" "$T/err" && grep -q "libexec/lib.sh" "$T/err" && ! grep -q RAN "$T/out"'

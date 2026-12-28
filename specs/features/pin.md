@@ -63,7 +63,7 @@ Feature: pin
   Scenario: a registered git worktree of the clone stands in when the clone has moved past the pin
     Given $ANT_MODE_HOME unset, no default candidate pinned, and ~/ant-mode-skill a git repository owned by the user running scripts/ant
     When  scripts/ant runs
-    Then  it lists the clone's worktrees from the clone's own git metadata (git worktree list), resolves each with cd -P, and runs the first that is an ant-mode tree, owned by that user with nothing in its root or payload owned by another user or group- or world-writable, and whose VERSION and payload hash match the pin; stderr names it once, and --which names it as a worktree of the clone
+    Then  it lists the clone's worktrees from the clone's own git metadata (git worktree list), resolves each with cd -P, and runs the first that is an ant-mode tree, owned by that user with nothing in its root or payload owned by another user or group- or world-writable, and whose VERSION and payload hash match the pin; stderr names it once, and --which names it as a worktree of the clone on stdout alone (ant pin reads its first line)
     And   a worktree that fails any of these is passed over and named with why in the exit 126 refusal, which ends with the command that makes one: git -C <clone> worktree add --detach <dir> <commit of the pinned release>, then chmod -R go-w <dir>
     And   no directory but those the clone's git metadata registers is tried, and a clone owned by another user is not read
 ```
