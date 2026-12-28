@@ -171,6 +171,11 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.4
+
+- `scripts/commit.sh` takes a batch land's gate cover only when the `batch_land_env=` marker equals the first line of the `main-busy.d/owner` claim in the main checkout's `<logs_dir>/detach`, that line has the land wrapper's shape `wt-land-batch pid <pid> ...`, and `<pid>` is a running ancestor of the commit. A claim taken by hand, one left by a killed land, a linked `main-busy.d` or owner file, or an uncommitted `logs_dir=` (it is read from HEAD's `.ant/config`) no longer covers the gate; the gate runs instead. A refused uncommitted config key prints its values without control or bidi characters.
+- `ci.sh` unsets `LOGGED_DIR` and `DETACH_DIR` before the probe and suites, so it gives the same verdict under `logged.sh` or `detach.sh` as a plain run.
+
 ## Changes in 0.20.3
 
 - The kit's `scripts/ant` launcher no longer stops every consumer when `~/ant-mode-skill` moves past the pinned release: with `ANT_MODE_HOME` unset and no default candidate pinned, it also tries the clone's registered git worktrees (from the clone's own `git worktree list`, with no global or system git config), and runs the first one whose VERSION and payload hash match the pin. A worktree is passed over when its root or payload is owned by another user or group- or world-writable, when any parent up to `/` is owned by a user other than you or root or is group- or world-writable without the sticky bit, or when its path holds a newline; worktrees at another VERSION are counted in one line. A clone with no or a broken `.git` never lists a parent repository's worktrees. The exit 126 refusal ends with the command that makes one: `git -C <clone> worktree add --detach <dir> <commit of the pinned release>`, then `chmod -R go-w <dir>`. Note: on a host with umask 0002, `git worktree add` leaves group-writable files and parents, which are refused until `chmod go-w`.

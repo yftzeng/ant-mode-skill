@@ -135,6 +135,11 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.20.4 的變更
+
+- `scripts/commit.sh` 只在以下條件都成立時才接受 batch land 的 gate cover:`batch_land_env=` 標記等於 main checkout 的 `<logs_dir>/detach` 下 `main-busy.d/owner` 的第一行、該行是 land wrapper 的格式 `wt-land-batch pid <pid> ...`、且 `<pid>` 是這次 commit 正在執行的上層程序。手動取得的 claim、被終止的 land 留下的 claim、連結形式的 `main-busy.d` 或 owner 檔、或未 commit 的 `logs_dir=`(改從 HEAD 的 `.ant/config` 讀取)都不再 cover gate,改為執行 gate。被拒絕的未 commit 設定 key 印出的值不含控制字元或 bidi 字元。
+- `ci.sh` 在 probe 與各 suite 前 unset `LOGGED_DIR` 與 `DETACH_DIR`,在 `logged.sh` 或 `detach.sh` 下執行與直接執行得到相同結果。
+
 ## 0.20.3 的變更
 
 - kit 的 `scripts/ant` launcher 不會再因 `~/ant-mode-skill` 前進超過 pin 住的版本而讓所有 consumer 停擺:在沒有設 `ANT_MODE_HOME`、預設候選都不符 pin 時,它也會試 clone 已登記的 git worktree(取自 clone 自己的 `git worktree list`,不讀全域或系統 git 設定),執行第一個 VERSION 與 payload hash 都符合 pin 的。worktree 若根目錄或 payload 屬於其他使用者或 group/others 可寫、到 `/` 為止任一上層目錄屬於你與 root 以外的使用者或在沒有 sticky bit 下 group/others 可寫、或路徑含換行,就會略過;其他 VERSION 的 worktree 合併成一行計數。沒有 `.git` 或 `.git` 壞掉的 clone 絕不會列出上層 repository 的 worktree。exit 126 的拒絕訊息最後會給出建立方式:`git -C <clone> worktree add --detach <dir> <pin 住版本的 commit>`,再 `chmod -R go-w <dir>`。注意:umask 0002 的主機上 `git worktree add` 會留下 group 可寫的檔案與上層目錄,要 `chmod go-w` 後才會被接受。
