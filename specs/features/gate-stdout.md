@@ -18,6 +18,11 @@ Feature: gate stdout
     Given a repository with scripts/precommit.sh and .ant/config gate_refuse_pipe=on
     When  scripts/precommit.sh runs with stdout in a pipe
     Then  exit 2 and no test ran; with the key absent or off it runs as before; any other value is refused, exit 2, naming the key
+  @S-gate-stdout-004
+  Scenario: a repository whose gate is not scripts/precommit.sh runs the rest of the test
+    Given a copy of the kit's gate-stdout.test.sh beside gate-stdout.sh, logged.sh, detach.sh and lib-job-output.sh, with no precommit.sh there (doctor does not ask such a repository to vendor it)
+    When  gate-stdout.test.sh runs
+    Then  exit 0, the S-gate-stdout-001 and -002 cases pass, the S-gate-stdout-003 cases are not run, and one line starting "SKIP @S-gate-stdout-003" says precommit.sh is absent
 ```
 
 ## Must NOT
@@ -26,3 +31,4 @@ Feature: gate stdout
 ## Revisions
 - 2026-12-27 · created · decision: none -- no feature covers a gate that refuses a piped stdout; commit and sigpipe-scan are about other mechanisms
 - 2026-12-27 · +S-gate-stdout-001 +S-gate-stdout-002 +S-gate-stdout-003 +N-gate-stdout-001 · decision: none -- a consuming repository had the rule as prose twice before an agent piped a gate into tail on 2026-12-17; the check moves into the kit. The losers: refusing in commit.sh (it already redirects the gate to a file, so it never sees a pipe), and a mandatory check (a repo that wants to read the gate on a terminal-less CI pipe would break; opt-in key)
+- 2026-12-28 · +S-gate-stdout-004 · decision: none -- the 0.20.1 test copied scripts/precommit.sh unconditionally, but doctor requires gate-stdout.test.sh in every repo and precommit.sh only where it is the gate, so a repo with gate=make precommit went red (5 failed). The test skips its precommit cases when precommit.sh is absent; the loser, doctor skipping gate-stdout.test.sh with precommit.sh, would drop the -001/-002 checks of the guard such a repo calls from its own gate
