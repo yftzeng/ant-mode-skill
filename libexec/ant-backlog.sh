@@ -36,7 +36,8 @@
 #          still in the file, plus S-backlog-022's entries deleted in git
 #          history in the window: --since YYYY-MM-DD[THH:MM]|<n>h, default
 #          today 00:00 local time; a shallow clone or no git counts in place
-#          only and the verdict says why), next {line, pri, text} or null, file}, rank
+#          only and the verdict says why), next {line, pri, text} or null, file, low, display
+#          (S-backlog-024: <name>_low when no open entry is real work)}, rank
 #          order, default last; then the verdict (an untrusted repository's
 #          notice line comes first: read the PLAN lines by their prefix).
 #          --plans-md (S-backlog-023) prints the same plans as one Markdown
@@ -106,6 +107,11 @@
 #                               "`plan:billing,onprem`"); none = the plan default
 #   backlog_plan_decl_re=       a plan declaration: groups name, rank, file (default
 #                               "- plan `billing` rank 1 -- docs/plans/billing.md")
+#   backlog_low_re=             an entry title that is not real work (default "審查 LOW|review LOW")
+#   backlog_low_pri=            priorities that are not real work (default "P3 P4")
+#   backlog_trust_re=           an entry line that keeps it real work (default trust boundary,
+#                               tier 4, 信任邊界); S-backlog-024: a plan with open entries and
+#                               none of them real work shows as <name>_low, picked last
 set -uo pipefail
 # shellcheck source=./lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"

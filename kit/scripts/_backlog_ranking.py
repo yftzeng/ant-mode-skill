@@ -101,6 +101,15 @@ KEYS: list[tuple[str, str, str]] = [
      r"^\s*[-*] plan `(?P<name>[a-z0-9][a-z0-9._-]{0,39})` rank (?P<rank>\d{1,4})(?: -- (?P<file>\S+))?",
      "a plan declaration line: named groups name and rank, optional file "
      "(the plan's own document, named and never opened)"),
+    ("backlog_low_re", r"審查 LOW|\breview LOW\b",
+     "S-backlog-024: an open entry whose bold title (else its text) matches is "
+     "not real work (empty: no title is)"),
+    ("backlog_low_pri", "P3 P4",
+     "S-backlog-024: priorities whose open entries are not real work, space "
+     "separated (empty: none; a default one not on the scale is ignored)"),
+    ("backlog_trust_re", r"(?i)trust[ -]boundary|\btier[ -]?4\b|信任邊界",
+     "S-backlog-024: an entry with a line that matches is real work, whatever "
+     "else it is (empty: none)"),
 ]
 DEFAULTS = {k: v for k, v, _ in KEYS}
 KINDS = ("count", "bands", "top")
@@ -187,6 +196,13 @@ class Config:
         self.plan_decl = _rx("backlog_plan_decl_re", v["backlog_plan_decl_re"])
         if not {"name", "rank"} <= set(self.plan_decl.groupindex):
             raise ConfigError("backlog_plan_decl_re= needs the named groups name and rank")
+        self.low = _rx("backlog_low_re", v["backlog_low_re"]) if v["backlog_low_re"] else None
+        self.trust = _rx("backlog_trust_re", v["backlog_trust_re"]) if v["backlog_trust_re"] else None
+        low_pri = v["backlog_low_pri"].split()
+        off = [p for p in low_pri if p not in self.priorities]
+        if off and "backlog_low_pri" in given:
+            raise ConfigError(f"backlog_low_pri=: {', '.join(off)} not in backlog_priorities=")
+        self.low_pri = frozenset(p for p in low_pri if p in self.priorities)
 
     def _tables(self, spec: str) -> list[Table]:
         out, seen = [], set()
@@ -434,11 +450,13 @@ def _tags(c: Config, line: str) -> list[str]:
     return names
 
 
-def _progress(text: str, c: Config, known: set[str], bad: list[str]) -> dict[str, dict]:
+def _progress(text: str, c: Config, known: set[str], bad: list[str],
+              real: set[int] | None = None) -> dict[str, dict]:
     """Per known plan: open count per priority, done (closed entries the item
-    pattern still reads) and next (the highest-priority open entry, first in
-    the file). Drift for an open entry's unknown tag goes to bad."""
-    per = {n: {"cnt": {p: 0 for p in c.priorities}, "done": 0, "next": None} for n in known}
+    pattern still reads), next (the highest-priority open entry, first in
+    the file) and real (its open entries whose line is in `real`). Drift for
+    an open entry's unknown tag goes to bad."""
+    per = {n: {"cnt": {p: 0 for p in c.priorities}, "done": 0, "next": None, "real": 0} for n in known}
     rank = {p: i for i, p in enumerate(c.priorities)}
     for ln, line in enumerate(text.split("\n"), 1):
         if HEAD.match(line):
@@ -458,19 +476,47 @@ def _progress(text: str, c: Config, known: set[str], bad: list[str]) -> dict[str
                 v["done"] += 1
             elif pri in v["cnt"]:
                 v["cnt"][pri] += 1
+                v["real"] += ln in (real or ())
                 if v["next"] is None or rank[pri] < rank[v["next"]["pri"]]:
                     rest = c.plan.sub("", m.group(2)).strip()
                     v["next"] = {"line": ln, "pri": pri, "text": re.sub(r"\s+", " ", rest)[:120]}
     return per
 
 
-def plan_progress(text: str, cfg: Config | None = None, extra: dict[str, int] | None = None) -> list[dict]:
+def real_work(text: str, today: date, cfg: Config | None = None) -> set[int]:
+    """S-backlog-024: the lines of the open entries that are real work. Not
+    real work: a bold title (else text) backlog_low_re= matches, a priority in
+    backlog_low_pri=, or a time gate still ahead (time_blocked); a line of the
+    entry backlog_trust_re= matches makes it real work all the same."""
+    c = cfg or active()
+    gated = {ln for ln, _, _ in time_blocked(text, today, c)}
+    lines = text.split("\n")
+    out: set[int] = set()
+    for ln, body in _bodies(text, c):
+        # A heading ends the entry: the next section's title is not its text.
+        cut = next((k for k, raw in enumerate(body) if k and HEAD.match(raw)), len(body))
+        if c.trust and any(c.trust.search(raw) for raw in body[:cut]):
+            out.add(ln)
+            continue
+        m = c.item.match(lines[ln - 1])
+        if ln in gated or m.group(1) in c.low_pri or (c.low and c.low.search(_title(c, m.group(2)))):
+            continue
+        out.add(ln)
+    return out
+
+
+def plan_progress(text: str, cfg: Config | None = None, extra: dict[str, int] | None = None,
+                  today: date | None = None) -> list[dict]:
     """One record per plan, rank order, default last unless declared: name,
-    rank (None for an undeclared default), state, open, done, next, file.
-    extra: per plan, entries done outside the file (history_done), added to done."""
+    rank (None for an undeclared default), state, open, done, next, file, low
+    (open, and none of its open entries is real work: S-backlog-024) and
+    display (the name, "_low" appended when low; the declared name never
+    changes). extra: per plan, entries done outside the file (history_done),
+    added to done. today: for the time gate (default the process's today)."""
     c = cfg or active()
     decl, _, _ = plans(text, c)
-    prog = _progress(text, c, {d["name"] for d in decl} | {DEFAULT_PLAN}, [])
+    real = real_work(text, today or date.today(), c)
+    prog = _progress(text, c, {d["name"] for d in decl} | {DEFAULT_PLAN}, [], real)
     rows = [(d["name"], d["rank"], d["file"]) for d in decl]
     if DEFAULT_PLAN not in {d["name"] for d in decl}:
         rows.append((DEFAULT_PLAN, None, ""))
@@ -478,8 +524,10 @@ def plan_progress(text: str, cfg: Config | None = None, extra: dict[str, int] | 
     for name, rank, f in rows:
         v = prog[name]
         n = sum(v["cnt"].values())
+        low = bool(n) and not v["real"]
         out.append({"name": name, "rank": rank, "state": "open" if n else "clear", "open": n,
-                    "done": v["done"] + (extra or {}).get(name, 0), "next": v["next"], "file": f})
+                    "done": v["done"] + (extra or {}).get(name, 0), "next": v["next"], "file": f,
+                    "low": low, "display": f"{name}_low" if low else name})
     return out
 
 
@@ -607,19 +655,25 @@ def _done_note(start: datetime, why: str) -> str:
     return f"done in place only -- {why}" if why else f"done since {start.strftime('%Y-%m-%d %H:%M %z')}"
 
 
-def _plan_lines(c: Config, text: str) -> list[str]:
+def _plan_lines(c: Config, text: str, today: date | None = None) -> list[str]:
     decl, per, _ = plans(text, c)
     if not decl:
         n = sum(per[DEFAULT_PLAN].values())
         return [f"  PLANS: none declared -- every open entry is in default ({n} open)"]
+    rows = plan_progress(text, c, None, today)
+    shown = {p["name"]: p["display"] for p in rows}
     out = [f"  PLANS: {len(decl)} declared, by rank; an untagged open entry is in default"]
     for d in decl:
         cnt = per[d["name"]]
         tail = f" -- {d['file']}" if d["file"] else ""
-        out.append(f"    #{d['rank']} {d['name']}: {sum(cnt.values())} open ({_tally(c, cnt)}){tail}")
+        out.append(f"    #{d['rank']} {shown[d['name']]}: {sum(cnt.values())} open ({_tally(c, cnt)}){tail}")
     if not any(d["name"] == DEFAULT_PLAN for d in decl):
         cnt = per[DEFAULT_PLAN]
-        out.append(f"    default: {sum(cnt.values())} open ({_tally(c, cnt)})")
+        out.append(f"    {shown[DEFAULT_PLAN]}: {sum(cnt.values())} open ({_tally(c, cnt)})")
+    low = [p["display"] for p in rows if p["low"]]
+    if low:
+        out.append(f"  LOW-ONLY: {', '.join(low)} -- every open entry is a LOW, a low priority or time-gated:"
+                   " pick them after the plans with real work")
     return out
 
 
@@ -1022,11 +1076,12 @@ def _missing(c: Config, name: str, verb: str) -> int:
     return 2
 
 
-def cmd_plans(c: Config, name: str, text: str, extra: dict[str, int] | None = None, note: str = "") -> int:
+def cmd_plans(c: Config, name: str, text: str, extra: dict[str, int] | None = None, note: str = "",
+              today: date | None = None) -> int:
     """S-backlog-018: one "PLAN <json>" line per plan, then the verdict. JSON
     in ASCII: an entry's text can add no line and no terminal escape."""
     import json
-    for p in plan_progress(text, c, extra):
+    for p in plan_progress(text, c, extra, today):
         print("PLAN " + json.dumps(p, ensure_ascii=True, separators=(",", ":")))
     drift = check(text, c)
     cnt = counts(text, c)
@@ -1054,12 +1109,12 @@ def _md_cell(v: object) -> str:
 
 
 def plans_md(text: str, cfg: Config | None = None, extra: dict[str, int] | None = None,
-             lang: str = "en", since: str | None = None) -> list[str]:
+             lang: str = "en", since: str | None = None, today: date | None = None) -> list[str]:
     """S-backlog-023: the per-plan Markdown table, plan_progress's rows and
     numbers; the status cell left empty for the agent. No plan declared: one
     notice line instead. since: the window start when not the default."""
     c = cfg or active()
-    rows = plan_progress(text, c, extra)
+    rows = plan_progress(text, c, extra, today)
     if not plans(text, c)[0]:
         d = rows[-1]
         return [f"PLANS: none declared -- every open entry is in default ({d['open']} open, {d['done']} done); no table"]
@@ -1068,13 +1123,13 @@ def plans_md(text: str, cfg: Config | None = None, extra: dict[str, int] | None 
     out = [f"| # | {plan} | {open_} | {done} | {status} |", "|--:|---|--:|--:|---|"]
     for p in rows:
         rank = "-" if p["rank"] is None else p["rank"]
-        out.append("| " + " | ".join(_md_cell(v) for v in (rank, p["name"], p["open"], p["done"])) + " |  |")
+        out.append("| " + " | ".join(_md_cell(v) for v in (rank, p["display"], p["open"], p["done"])) + " |  |")
     return out
 
 
 def cmd_plans_md(c: Config, name: str, text: str, extra: dict[str, int] | None, note: str,
-                 lang: str, since: str | None) -> int:
-    for ln in plans_md(text, c, extra, lang, since):
+                 lang: str, since: str | None, today: date | None = None) -> int:
+    for ln in plans_md(text, c, extra, lang, since, today):
         print(ln)
     drift = check(text, c)
     cnt = counts(text, c)
@@ -1086,30 +1141,33 @@ def cmd_plans_md(c: Config, name: str, text: str, extra: dict[str, int] | None, 
     return 0
 
 
-def tasks(text: str, cfg: Config | None = None, extra: dict[str, int] | None = None) -> list[dict]:
+def tasks(text: str, cfg: Config | None = None, extra: dict[str, int] | None = None,
+          today: date | None = None) -> list[dict]:
     """S-backlog-019: the session task list, one item per plan, generated so
-    it cannot drift. Status by rule, no judgement: a clear plan is completed,
-    the first open one in plan_progress order is in_progress, later open ones
-    pending. An undeclared default with no entry is left out. extra: done
-    outside the file, per plan (history_done)."""
-    out, first = [], True
-    for p in plan_progress(text, cfg, extra):
-        if p["rank"] is None and not p["open"] and not p["done"]:
-            continue
-        head = f"{p['rank']}. {p['name']}" if p["rank"] is not None else p["name"]
-        if not p["open"]:
-            st = "completed"
-        elif first:
-            st, first = "in_progress", False
-        else:
-            st = "pending"
+    it cannot drift. Order: plan_progress's, every LOW-only declared plan
+    moved after the other declared ones and before an undeclared default
+    (S-backlog-024). Status by rule, no judgement: a clear plan is completed,
+    the first open one that is not LOW-only is in_progress (the first open one
+    when all are), other open ones pending. An undeclared default with no
+    entry is left out. extra: done outside the file, per plan (history_done)."""
+    rows = [p for p in plan_progress(text, cfg, extra, today)
+            if not (p["rank"] is None and not p["open"] and not p["done"])]
+    decl = [p for p in rows if p["rank"] is not None]
+    rows = ([p for p in decl if not p["low"]] + [p for p in decl if p["low"]]
+            + [p for p in rows if p["rank"] is None])
+    busy = [p for p in rows if p["open"]]
+    pick = next((p for p in busy if not p["low"]), busy[0] if busy else None)
+    out = []
+    for p in rows:
+        head = f"{p['rank']}. {p['display']}" if p["rank"] is not None else p["display"]
+        st = "completed" if not p["open"] else "in_progress" if p is pick else "pending"
         out.append({"plan": p["name"], "subject": f"{head}: {p['open']} open / {p['done']} done",
                     "status": st, "description": p["next"]["text"] if p["next"] else "nothing open"})
     return out
 
 
 def task_lines(text: str, cfg: Config | None = None,
-               extra: dict[str, int] | None = None) -> tuple[list[str], str]:
+               extra: dict[str, int] | None = None, today: date | None = None) -> tuple[list[str], str]:
     """The TASK lines and their digest: the first 16 hex of the SHA-256 of
     the lines as they read without extra (done counted in place only), each
     with its newline, so the window never moves it: the file does
@@ -1118,14 +1176,15 @@ def task_lines(text: str, cfg: Config | None = None,
     import json
 
     def render(x: dict[str, int] | None) -> list[str]:
-        return ["TASK " + json.dumps(t, ensure_ascii=True, separators=(",", ":")) for t in tasks(text, cfg, x)]
+        return ["TASK " + json.dumps(t, ensure_ascii=True, separators=(",", ":")) for t in tasks(text, cfg, x, today)]
     base = render(None)
     lines = render(extra) if extra else base
     return lines, hashlib.sha256("".join(ln + "\n" for ln in base).encode()).hexdigest()[:16]
 
 
-def cmd_tasks(c: Config, name: str, text: str, extra: dict[str, int] | None = None, note: str = "") -> int:
-    lines, dg = task_lines(text, c, extra)
+def cmd_tasks(c: Config, name: str, text: str, extra: dict[str, int] | None = None, note: str = "",
+              today: date | None = None) -> int:
+    lines, dg = task_lines(text, c, extra, today)
     for ln in lines:
         print(ln)
     print(f"DIGEST {dg}")
@@ -1151,11 +1210,11 @@ def cmd_facts(c: Config, name: str, pri: list[str], today: date, as_plans: bool 
     note = _done_note(start, why)
     if as_md:
         return cmd_plans_md(c, name, text, extra, note, lang,
-                            start.strftime("%Y-%m-%d %H:%M") if given else None)
+                            start.strftime("%Y-%m-%d %H:%M") if given else None, today)
     if as_plans:
-        return cmd_plans(c, name, text, extra, note)
+        return cmd_plans(c, name, text, extra, note, today)
     if as_tasks:
-        return cmd_tasks(c, name, text, extra, note)
+        return cmd_tasks(c, name, text, extra, note, today)
     lines = text.split("\n")
     cnt = counts(text, c)
     total = sum(cnt.values())
@@ -1166,12 +1225,12 @@ def cmd_facts(c: Config, name: str, pri: list[str], today: date, as_plans: bool 
     d = declared(text, c)
     if not d:
         print("  - no summary line and no ranking table found: nothing to cross-check the counts against")
-    for ln_ in _plan_lines(c, text):
+    for ln_ in _plan_lines(c, text, today):
         print(ln_)
     if why:
         print(f"  DONE: closed in place only -- {why}")
     else:
-        got = [(p["name"], p["done"]) for p in plan_progress(text, c, extra) if p["done"]]
+        got = [(p["name"], p["done"]) for p in plan_progress(text, c, extra, today) if p["done"]]
         print(f"  DONE since {start.strftime('%Y-%m-%d %H:%M %z')}: "
               + (", ".join(f"{n} {k}" for n, k in got) or "none"))
     blocked = time_blocked(text, today, c)

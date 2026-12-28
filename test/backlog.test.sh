@@ -1289,16 +1289,21 @@ check "low: --plans-md names a LOW-only plan by its display name, rank unchanged
 "$ANT" backlog tasks > "$T/lp4" 2>&1; rc=$?
 cat > "$T/lp-want" <<'WANT'
 TASK {"plan":"real","subject":"1. real: 1 open / 0 done","status":"in_progress","description":"**refund floor** -- real work"}
-TASK {"plan":"trust","subject":"5. trust: 1 open / 0 done","status":"pending","description":"**authz 審查 LOW** -- crosses the trust boundary"}
+TASK {"plan":"trust","subject":"5. trust: 1 open / 0 done","status":"pending","description":"**authz \u5be9\u67e5 LOW** -- crosses the trust boundary"}
 TASK {"plan":"mixed","subject":"6. mixed: 2 open / 0 done","status":"pending","description":"**mixed real** -- real"}
-TASK {"plan":"cite","subject":"7. cite: 1 open / 0 done","status":"pending","description":"**importer bug** -- found in the 審查 LOW of r1, a real bug"}
-TASK {"plan":"adv","subject":"2. adv_low: 2 open / 0 done","status":"pending","description":"**advlow 審查 LOW** -- leftovers of the review"}
+TASK {"plan":"cite","subject":"7. cite: 1 open / 0 done","status":"pending","description":"**importer bug** -- found in the \u5be9\u67e5 LOW of r1, a real bug"}
+TASK {"plan":"adv","subject":"2. adv_low: 2 open / 0 done","status":"pending","description":"**advlow \u5be9\u67e5 LOW** -- leftovers of the review"}
 TASK {"plan":"bill","subject":"3. bill_low: 1 open / 0 done","status":"pending","description":"**format only backend** -- low priority"}
-TASK {"plan":"gate","subject":"4. gate_low: 1 open / 0 done","status":"pending","description":"**vendor fix** -- ⏰ not before 2099-01-01"}
+TASK {"plan":"gate","subject":"4. gate_low: 1 open / 0 done","status":"pending","description":"**vendor fix** -- \u23f0 not before 2099-01-01"}
 TASK {"plan":"default","subject":"default_low: 1 open / 0 done","status":"pending","description":"**untagged low** -- in default"}
 WANT
 check "low: tasks orders LOW-only plans after the real-work plans and before the undeclared default, display name in the subject, declared rank kept" \
   '[ $rc -eq 0 ] && diff <(grep "^TASK " "$T/lp4") "$T/lp-want" || { cat "$T/lp4"; false; }'
+printf -- '- plan `head` rank 8\n- `P1` **head 審查 LOW** `plan:head` -- leftovers\n\n### from the tier 4 review\n' >> docs/backlog.md
+git add -A && git commit -q --no-verify -m lp1b
+"$ANT" backlog show --plans > "$T/lp4b" 2>&1
+check "low: a heading after an entry is not part of it, so a trust word in the heading keeps nothing real" \
+  'grep -q "^PLAN {\"name\":\"head\",.*\"low\":true,\"display\":\"head_low\"}" "$T/lp4b" || { cat "$T/lp4b"; false; }'
 sed -i -e 's/^- `P1` \*\*refund floor\*\*/- `P1` (fixed) **refund floor**/' -e 's/^- `P1` \*\*authz/- `P1` (fixed) **authz/' -e 's/^- `P2` \*\*mixed real\*\*/- `P2` (fixed) **mixed real**/' -e 's/^- `P2` \*\*importer bug\*\*/- `P2` (fixed) **importer bug**/' docs/backlog.md
 git add -A && git commit -q --no-verify -m lp2
 "$ANT" backlog tasks > "$T/lp5" 2>&1; rc=$?
