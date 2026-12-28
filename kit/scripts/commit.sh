@@ -867,13 +867,26 @@ Decision: $n"; done <<<"$nones"
       # Any caller can set a variable (pin181 L2): the marker counts only as
       # the owner line of the main-busy claim the land wrapper holds, in the
       # main checkout's <logs_dir>/detach, where ant claim and the wrapper take it.
-      local mm mc
+      # logs_dir= comes from HEAD's config (review r1 M1): an uncommitted one
+      # would move the claim that is read.
+      local mm mc lp
       mm="$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
-      mc="$(cconf logs_dir)"; mc="${mc:-.ant/work/logs}"
+      mc="$(git show HEAD:.ant/config 2>/dev/null | sed -n 's/^logs_dir=//p' | head -1)"; mc="${mc:-.ant/work/logs}"
       [[ "$mc" == /* ]] || mc="${mm:-$ROOT}/$mc"
-      mc="$mc/detach/main-busy.d/owner"
-      [[ -f "$mc" && ! -L "$mc" && "$(head -n 1 "$mc" 2>/dev/null)" == "${!mk}" ]] \
+      mc="$mc/detach/main-busy.d"
+      [[ -d "$mc" && ! -L "$mc" && -f "$mc/owner" && ! -L "$mc/owner" && "$(head -n 1 "$mc/owner" 2>/dev/null)" == "${!mk}" ]] \
         || { echo "$mk is not the owner of the main-busy claim"; return; }
+      # ... and that owner is a batch land running above this commit (review r1
+      # M2): "wt-land-batch pid <pid> ...", <pid> an ancestor of commit.sh, so a
+      # claim taken by hand or left by a killed land does not count.
+      lp="$(sed -n 's/^wt-land-batch pid \([1-9][0-9]*\) .*/\1/p' <<<"${!mk}")"
+      local p=$$ i
+      for ((i = 0; i < 64; i++)); do
+        p="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')"
+        [[ "$p" =~ ^[0-9]+$ ]] && (( p > 1 )) || { p=""; break; }
+        [[ -n "$lp" && "$p" == "$lp" ]] && break
+      done
+      [[ -n "$lp" && "$p" == "$lp" ]] || { echo "the main-busy owner is not a batch land running above this commit"; return; }
     fi
   }
   vbatch="$(sed -n 's/^PASS (batch \([a-z0-9][a-z0-9-]*\): .*/\1/p' <<<"$verdict")"
