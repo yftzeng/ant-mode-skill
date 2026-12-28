@@ -139,9 +139,10 @@ mismatch() {  # <dir>
 
 # Why <dir> may not run though its hash might match; empty when it may: its
 # root or a payload entry is owned by another user, or group- or
-# world-writable, so someone else could change it between the hash and the run.
+# world-writable, or a parent is another's or writable by others without the
+# sticky bit, so someone else could change it between the hash and the run.
 foreign() {  # <dir>
-  local p me m=()
+  local p q me m=()
   me="$(id -u)" || { echo "this user's id cannot be read"; return; }
   while IFS= read -r p; do m+=("$p"); done < <(payload_in "$1")
   if ! p="$(cd "$1" 2>&1 && LC_ALL=C find . -maxdepth 0 \( ! -user "$me" -o -perm -020 -o -perm -002 \) -print 2>&1 \
@@ -151,9 +152,29 @@ foreign() {  # <dir>
   p="${p%%$'\n'*}"
   case "$p" in
     "") ;;
-    .) echo "its root is owned by another user or writable by group or others (chmod -R go-w)" ;;
-    *) echo "it holds $p, owned by another user or writable by group or others (chmod -R go-w)" ;;
+    .) echo "its root is owned by another user or writable by group or others (chmod -R go-w)"; return ;;
+    *) echo "it holds $p, owned by another user or writable by group or others (chmod -R go-w)"; return ;;
   esac
+  # A parent another user owns or can write lets them rename the tree and put
+  # theirs in its place between the hash and the run; a sticky bit stops that.
+  p="$1"
+  while [ "$p" != / ]; do
+    p="$(dirname -- "$p")"
+    if ! q="$(LC_ALL=C find "$p" -maxdepth 0 \( ! -user "$me" ! -user 0 -o \( \( -perm -020 -o -perm -002 \) ! -perm -1000 \) \) -print 2>&1)"; then
+      echo "its parent $p cannot be read (${q%%$'\n'*})"; return
+    fi
+    [ -z "$q" ] || { echo "its parent $p is owned by another user or writable by group or others without the sticky bit (chmod go-w $p)"; return; }
+  done
+}
+
+# <dir> resolved with cd -P, on stdout; fails when it cannot be, or when it
+# holds a newline (command substitution would cut a trailing one: another path).
+resolved() {  # <dir>
+  local r
+  r="$(CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P && echo .)" || return 1
+  r="${r%$'\n.'}"
+  case "$r" in *$'\n'*) return 1 ;; esac
+  printf '%s\n' "$r"
 }
 
 # The worktrees <clone>'s git metadata registers, NUL-separated; none when the
@@ -162,10 +183,12 @@ foreign() {  # <dir>
 clone_worktrees() {  # <clone>
   local g me r
   me="$(id -u)" && [ -n "$(cd "$1" 2>/dev/null && LC_ALL=C find . -maxdepth 0 -user "$me" -print 2>/dev/null)" ] || return 0
+  [ -e "$1/.git" ] || return 0
   command -v git >/dev/null 2>&1 || return 0
   g="$(mktemp -d 2>/dev/null)" && [ -d "$g" ] || return 0
   # -z: a path holding a newline stays one path (git 2.36+; older git lists none).
-  if env -i PATH="$PATH" LC_ALL=C HOME="$g" XDG_CONFIG_HOME="$g/none" GIT_CONFIG_NOSYSTEM=1 \
+  # The ceiling: a clone with a broken .git never lists a parent repository's worktrees.
+  if env -i PATH="$PATH" LC_ALL=C HOME="$g" XDG_CONFIG_HOME="$g/none" GIT_CONFIG_NOSYSTEM=1 GIT_CEILING_DIRECTORIES="$(dirname -- "$1")" \
        git -c core.fsmonitor=false -C "$1" worktree list --porcelain -z > "$g/list" 2>/dev/null; then
     while IFS= read -r -d '' r; do
       case "$r" in "worktree "*) printf '%s\0' "${r#worktree }" ;; esac
@@ -174,7 +197,7 @@ clone_worktrees() {  # <clone>
   rm -rf -- "$g"
 }
 
-home="" from="" refused="" clone=""
+home="" from="" refused="" clone="" others=0
 if [ -n "${ANT_MODE_HOME:-}" ]; then
   if ! is_ant_mode "$ANT_MODE_HOME"; then
     echo "scripts/ant: ANT_MODE_HOME=$ANT_MODE_HOME is not an ant-mode tree -- point it at an ant-mode checkout, or unset it" >&2
@@ -198,11 +221,15 @@ else
   # release (S-pin-010, N-pin-004). Only paths the clone's own git metadata
   # registers are tried, each resolved, owned by this user with nothing in its
   # root or payload another user owns or can write; the hash still decides.
-  if [ -z "$home" ] && clone="$(CDPATH='' cd -P -- "$HOME/ant-mode-skill" 2>/dev/null && pwd -P)"; then
+  # Other versions are counted first, before any find or hash: one line for all.
+  if [ -z "$home" ] && clone="$(resolved "$HOME/ant-mode-skill")"; then
     while IFS= read -r -d '' w; do
-      w="$(CDPATH='' cd -P -- "$w" 2>/dev/null && pwd -P)" || continue
+      w="$(resolved "$w")" || continue
       [ "$w" != "$clone" ] || continue
       is_ant_mode "$w" || continue
+      if [ -f "$w/VERSION" ] && [ ! -L "$w/VERSION" ] && [ "$(head -1 "$w/VERSION" 2>/dev/null | tr -d '[:space:]')" != "$want" ]; then
+        others=$((others+1)); continue
+      fi
       why="$(foreign "$w")"; [ -n "$why" ] || why="$(mismatch "$w")"
       if [ -z "$why" ]; then
         home="$w" from="worktree of $clone"
@@ -212,13 +239,14 @@ else
       fi
       refused="$refused  $w (worktree of $clone): $why"$'\n'
     done < <(clone_worktrees "$clone")
+    [ "$others" = 0 ] || refused="$refused  $others other worktree$([ "$others" = 1 ] || echo s) of $clone at other versions"$'\n'
   fi
 fi
 
 if [ -z "$home" ] && [ -n "$refused" ]; then
   { echo "scripts/ant: no ant-mode on this host is the one this repo pins (.ant/config ant_mode_version= / ant_mode_tree=):"
     printf '%s' "$refused"
-    [ -z "$clone" ] || echo "  a worktree of the clone at the pinned release is found with no env var: git -C $clone worktree add --detach <dir> <commit of ant-mode $want>, then chmod -R go-w <dir>"
+    [ -z "$clone" ] || [ ! -e "$clone/.git" ] || echo "  a worktree of the clone at the pinned release is found with no env var: git -C $clone worktree add --detach <dir> <commit of ant-mode $want>, then chmod -R go-w <dir>"
     echo "  install the pinned ant-mode, or move the pin (scripts/ant --tree-hash <dir>) in a reviewed commit"; } >&2
   exit 126
 fi
