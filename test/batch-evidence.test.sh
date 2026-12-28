@@ -313,6 +313,44 @@ member qa 'apprev docs/notes.md "qa"'
 mkedit top22 "sed -i.bak 's|^features=.*|features=specs/features docs/feat docs|' .ant/config && rm -f .ant/config.bak; apprev docs/notes.md top22"
 refused_above "spec: a features dir the top adds to features= does not cover a member's file" top22 .ant/work/qa qa docs/notes.md
 
+# batchidx (2026-12-29): the spec index (index=) is generated from the feature
+# files, so every member that adds a scenario rewrites it; it is not a moved
+# file. Each member adds its own feature and a test naming its scenario.
+# @S-evidence-047
+addfeat() {  # <slug> -- a feature with one scenario and a test tagging it
+  mkdir -p specs/features test
+  printf '# %s\n\n```gherkin\nFeature: %s\n  @S-%s-001\n  Scenario: one\n    Given x\n```\n\n## Revisions\n\n- 2026-12-29 +S-%s-001\n' "$1" "$1" "$1" "$1" > "specs/features/$1.md"
+  printf '# @S-%s-001\ntrue\n' "$1" > "test/$1.test.sh"
+  git add "specs/features/$1.md" "test/$1.test.sh"
+}
+git show HEAD:specs/README.md > "$T/idx0"
+member xa 'addfeat ixa'
+member xb 'addfeat ixb'
+mkedit top23 'addfeat ixt'
+check "index: members that each add a scenario (and so rewrite the spec index) batch, and the layers run once" \
+  'n1="$(runs)"; "$ANT" evidence top23 --tier 1 --batch .ant/work/xa,.ant/work/xb > "$T/t11" 2>&1 && [ "$(runs)" = $((n1 + 1)) ] && grep -q "^verdict: PASS" .ant/work/xa/EVIDENCE.md && grep -q "^verdict: PASS" .ant/work/xb/EVIDENCE.md || { cat "$T/mm-xa" "$T/mm-xb" "$T/t11"; false; }'
+check "index: the top's tree carries the index regenerated for the stacked tree (all three features)" \
+  '! cmp -s "$T/idx0" specs/README.md && grep -q "| ixa |" specs/README.md && grep -q "| ixb |" specs/README.md && grep -q "| ixt |" specs/README.md && git diff --quiet HEAD -- specs/README.md'
+member ya 'addfeat iya'
+mkedit top24 'addfeat iyt'
+printf 'hand edit\n' >> specs/README.md; git add specs/README.md; git commit -q --no-verify -m "index: hand edit"
+check "index: a top whose committed index is not the one its specs produce is refused before any layer" \
+  'n1="$(runs)"; ! "$ANT" evidence top24 --tier 1 --batch .ant/work/ya > "$T/t12" 2>&1 && grep -q "the batch top.s tree is a commit.s tree" "$T/t12" && [ "$(runs)" = "$n1" ] || { cat "$T/t12"; false; }'
+git checkout -q -- specs/README.md
+member za 'addfeat iza'
+mkedit top25 'addfeat izt; ln -sfn "$T/idx-target" "$T/lnk" && mv -f "$T/lnk" specs/README.md; git add specs/README.md'
+refused_above "index: an index turned into a symlink above a member is refused" top25 .ant/work/za za specs/README.md
+unstack specs/README.md
+member wa 'mkdir -p docs; echo wa > docs/other.md; git add docs/other.md'
+mkedit top26 "sed -i.bak 's|^index=.*|index=docs/other.md|' .ant/config && rm -f .ant/config.bak"
+refused_above "index: a file the top names as index= is not the index for a member below it" top26 .ant/work/wa wa docs/other.md
+unstack .ant/config
+member va 'addfeat iva'
+mkedit top27 "sed -i.bak 's|^index=.*|index=docs/idx2.md|' .ant/config && rm -f .ant/config.bak; printf 'hand edit\\n' >> specs/README.md"
+git add docs/idx2.md; git commit -q --no-verify -m "index: the new index= path"
+refused_above "index: the old index, once the top moves index= away from it, is a plain file again" top27 .ant/work/va va specs/README.md
+unstack .ant/config
+
 # Review r2 (opus lens L4c): a member's records edited during its own run fail it.
 # A find on PATH edits the notes on the digest's second walk lookup (the first is the start's).
 mkchange e

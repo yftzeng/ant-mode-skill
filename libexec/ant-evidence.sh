@@ -835,6 +835,23 @@ revisions_appended() {  # <from> <to> <path>
   n="$(printf '%s' "$old" | grep -c '^')"
   [ "$(printf '%s\n' "$new" | head -n "$n")" = "$old" ]
 }
+# <path> is the spec index (batchidx, S-evidence-047): index= names exactly it
+# in the working .ant/config and in <from>'s (the top cannot widen it), and it
+# is a plain text file in <to> and HEAD. Derived from the feature files and
+# test tags, it is not code; HEAD's copy is current because this run wrote
+# the index before reading the tree and the top's tree is a commit's tree.
+spec_index_at() {  # <from> <to> <path>
+  local idx b t
+  idx="$(index_path)"
+  [ -n "$idx" ] && [ "$idx" = "$3" ] || return 1
+  b="$(git show "$1:.ant/config" 2>/dev/null)" || return 1
+  if grep -q '^index=' <<<"$b"; then b="$(sed -n 's/^index=//p' <<<"$b" | head -n 1)"; else b=specs/README.md; fi
+  [ "$b" = "$3" ] || return 1
+  for t in "$2" HEAD; do
+    [ "$(git ls-tree "$t" -- "$3" 2>/dev/null | cut -c1-6)" = 100644 ] || return 1
+    [ "$(git cat-file blob "$t:$3" 2>/dev/null | tr -cd '\000' | wc -c | tr -d ' ')" = 0 ] || return 1
+  done
+}
 batch_fail() {  # <reason> -- nothing ran
   rm -f "$dir/EVIDENCE.md"
   echo "  ✗ $1"
@@ -901,6 +918,7 @@ if [ "$batch_set" = 1 ]; then
     while IFS= read -r -d '' p; do
       git diff --quiet --ignore-submodules=none "$m_tree" HEAD -- ":(literal)$p" 2>/dev/null \
         || { revisions_appended "$m_from" "$m_tree" "$p" && revisions_appended "$m_tree" HEAD "$p"; } \
+        || spec_index_at "$m_from" "$m_tree" "$p" \
         || { m_moved="$p"; break; }
     done < "$m_list"
     # Nothing between its from-point and its tree: a base recorded after its

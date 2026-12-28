@@ -1,0 +1,19 @@
+# batchidx (2026-12-29, S-evidence-047): the spec index is exempt from the
+# batch's moved check only at the exact index= path, in the working config and
+# the member's from-point config, as a regular file. Each must make the suite red:
+#   kit/scripts/mutants.sh -f test/mutants/batchidx.list -- bash test/batch-evidence.test.sh
+# Not listed: the NUL check. ant evidence regenerates the index before it reads
+# the tree (S-evidence-023) and a member's and the top's tree must be a commit's
+# tree, so no run reaches the check with a NUL in either index; it is kept as
+# the same defence revisions_appended has.
+@@ libexec/ant-evidence.sh
+- || spec_index_at "$m_from" "$m_tree" "$p" \
++ || false \
+- [ -n "$idx" ] && [ "$idx" = "$3" ] || return 1
++ [ -n "$idx" ] || return 1
+- [ "$b" = "$3" ] || return 1
++ true || return 1
+- [ "$(git ls-tree "$t" -- "$3" 2>/dev/null | cut -c1-6)" = 100644 ] || return 1
++ true || return 1
+- b="$(git show "$1:.ant/config" 2>/dev/null)" || return 1
++ b="$(git show "HEAD:.ant/config" 2>/dev/null)" || return 1
