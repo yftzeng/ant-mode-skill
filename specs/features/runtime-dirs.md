@@ -27,6 +27,11 @@ Feature: where ant writes what it runs
     Given a tracked logs/keep.txt
     When  ant init, then a run of detach.sh
     Then  logs/keep.txt is untouched and still tracked, and nothing new appears under logs/
+  @S-runtime-dirs-006
+  Scenario: ci.sh keeps a caller's override away from the suites
+    Given LOGGED_DIR and DETACH_DIR exported by the job that runs bash ci.sh (logged.sh or detach.sh with an override)
+    When  ci.sh runs the platform probe and the suites
+    Then  each runs with both unset, so it gets the verdict of a plain run, and the caller's own job still writes where its override says
 ```
 
 ## Must NOT
@@ -36,3 +41,4 @@ Feature: where ant writes what it runs
 ## Revisions
 - 2026-10-18 · +S-runtime-dirs-001 +S-runtime-dirs-002 +S-runtime-dirs-003 +S-runtime-dirs-004 +S-runtime-dirs-005 · created: no feature said where ant writes (change and evidence say what) · decision: none -- recorded before ant-mode-skill
 - 2026-11-28 · moved with the plugin into its own repository (specs/features); examples and notes that named the authoring repo now name none · decision: none -- the plugin left the repo it was written in, and its specs travel with its code and tests
+- 2026-12-28 · +S-runtime-dirs-006 · decision: none -- ci.sh under logged.sh or detach.sh with LOGGED_DIR or DETACH_DIR exported went red (lib-job-output 4 FAILs, probe.sh rc 1) because the suites inherit the override S-runtime-dirs-003 keeps; ci.sh unsets both for the probe and suites. Loser: make each suite unset them itself (the suites are in kit/, the pin payload, so every consumer's pin would move for a ci.sh-only problem, and the next new suite would need the same line)

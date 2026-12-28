@@ -30,6 +30,12 @@ trap 'die "aborted unexpectedly -- the line above is the reason"' ERR
 # as a file name.
 dirs() { local d; for d in "$@"; do [ -d "$d" ] && printf '%s\n' "$d"; done; return 0; }
 
+# A job that runs this gate through logged.sh or detach.sh with an override
+# exports LOGGED_DIR or DETACH_DIR; the probe and the suites would inherit it
+# and write where they do not look (S-runtime-dirs-006). Unset here, not in
+# each suite: the suites are the pin payload, and the next one would forget.
+unset LOGGED_DIR DETACH_DIR
+
 step "the platform probe -- end to end, not a version string"
 # A hard precondition: if detach.sh cannot work here, the suites below come
 # from a machine that could not have run them.
