@@ -171,6 +171,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.3
+
+- The kit's `scripts/ant` launcher no longer stops every consumer when `~/ant-mode-skill` moves past the pinned release: with `ANT_MODE_HOME` unset and no default candidate pinned, it also tries the clone's registered git worktrees (from the clone's own `git worktree list`, with no global or system git config), and runs the first one whose VERSION and payload hash match the pin. A worktree is passed over when its root or payload is owned by another user or group- or world-writable, when any parent up to `/` is owned by a user other than you or root or is group- or world-writable without the sticky bit, or when its path holds a newline; worktrees at another VERSION are counted in one line. A clone with no or a broken `.git` never lists a parent repository's worktrees. The exit 126 refusal ends with the command that makes one: `git -C <clone> worktree add --detach <dir> <commit of the pinned release>`, then `chmod -R go-w <dir>`. Note: on a host with umask 0002, `git worktree add` leaves group-writable files and parents, which are refused until `chmod go-w`.
+
 ## Changes in 0.20.2
 
 - The kit's `gate-stdout.test.sh` no longer needs `scripts/precommit.sh`: `ant doctor` asks every repository to vendor the test but asks for `precommit.sh` only where it is the gate, and 0.20.1's test copied it unconditionally, so a repository whose gate is another command (`gate=make precommit`) went red with "cp: cannot stat .../scripts/precommit.sh" and 5 failed cases. The test now runs its S-gate-stdout-003 cases only beside a `precommit.sh` and otherwise prints one line, `SKIP @S-gate-stdout-003 (5 cases): ...`; the S-gate-stdout-001/-002 checks of `gate-stdout.sh` run everywhere.

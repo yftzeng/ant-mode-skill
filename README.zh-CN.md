@@ -135,6 +135,10 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.20.3 的变更
+
+- kit 的 `scripts/ant` launcher 不会再因 `~/ant-mode-skill` 前进超过 pin 住的版本而让所有 consumer 停摆:在没有设 `ANT_MODE_HOME`、默认候选都不符 pin 时,它也会试 clone 已登记的 git worktree(取自 clone 自己的 `git worktree list`,不读全局或系统 git 配置),执行第一个 VERSION 与 payload hash 都符合 pin 的。worktree 若根目录或 payload 属于其他用户或 group/others 可写、到 `/` 为止任一上层目录属于你与 root 以外的用户或在没有 sticky bit 时 group/others 可写、或路径含换行,就会跳过;其他 VERSION 的 worktree 合并成一行计数。没有 `.git` 或 `.git` 损坏的 clone 绝不会列出上层 repository 的 worktree。exit 126 的拒绝信息最后会给出创建方式:`git -C <clone> worktree add --detach <dir> <pin 住版本的 commit>`,再 `chmod -R go-w <dir>`。注意:umask 0002 的主机上 `git worktree add` 会留下 group 可写的文件与上层目录,要 `chmod go-w` 后才会被接受。
+
 ## 0.20.2 的变更
 
 - kit 的 `gate-stdout.test.sh` 不再需要 `scripts/precommit.sh`:`ant doctor` 要求每个 repository vendor 这支测试,但只在 `precommit.sh` 是 gate 时才要求它;0.20.1 的测试无条件复制它,所以 gate 是别的命令(`gate=make precommit`)的 repository 会出现 "cp: cannot stat .../scripts/precommit.sh" 和 5 个失败案例而变红。现在测试只在旁边有 `precommit.sh` 时才跑 S-gate-stdout-003 的案例,否则打印一行 `SKIP @S-gate-stdout-003 (5 cases): ...`;`gate-stdout.sh` 的 S-gate-stdout-001/-002 检查在任何地方都会跑。
