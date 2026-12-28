@@ -12,7 +12,7 @@ bad() { fail=$((fail+1)); printf 'FAIL %s\n     %s\n' "$1" "$2"; [ -z "${MUTANTS
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected [$2] got [$3]"; fi; }
 
 mkdir -p "$T/r/scripts" "$T/r/.ant"
-cp "$SRC/gate-stdout.sh" "$SRC/lib-job-output.sh" "$SRC/logged.sh" "$SRC/detach.sh" "$SRC/precommit.sh" "$T/r/scripts/"
+cp "$SRC/gate-stdout.sh" "$SRC/lib-job-output.sh" "$SRC/logged.sh" "$SRC/detach.sh" "$T/r/scripts/"
 G="$T/r/scripts/gate-stdout.sh"
 # A fake gate: the guard first, then a check that leaves a mark.
 cat > "$T/gate" <<X
@@ -51,7 +51,12 @@ if command -v script >/dev/null 2>&1; then
   check "@S-gate-stdout-002 on a terminal it runs" "0 yes" "$rc $([ -e "$T/mark" ] && echo yes)"
 else ok "@S-gate-stdout-002 on a terminal (script(1) absent: not run)"; fi
 
-# @S-gate-stdout-003
+# @S-gate-stdout-003, only beside a precommit.sh: a repository whose gate is
+# another command vendors this test but not precommit.sh (S-gate-stdout-004).
+if [ ! -f "$SRC/precommit.sh" ]; then
+  echo "SKIP @S-gate-stdout-003 (5 cases): no precommit.sh beside this test -- this repository's gate is another command"
+else
+cp "$SRC/precommit.sh" "$T/r/scripts/"
 cat > "$T/r/scripts/one.test.sh" <<'X'
 #!/usr/bin/env bash
 echo "$PWD" > "$MARKFILE"
@@ -73,6 +78,7 @@ else bad "@S-gate-stdout-003 another value is refused naming the key" "$r $(cat 
 printf 'gate_refuse_pipe=on\nlogs_dir=logs\n' > "$T/r/.ant/config"
 ( cd "$T/r" && MARKFILE="$T/mark3" scripts/precommit.sh > "$T/o3" 2>&1 ); rc=$?
 check "@S-gate-stdout-003 key on: precommit to a file runs" "0" "$rc"
+fi
 
 echo "gate-stdout: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
