@@ -560,18 +560,51 @@ printf 'gate=false\ngate_covered_by=suite\nbatch_land_env=ANT_TEST_LAND\n' > .an
 mbev mb; mline mb "$GOOD"; topev . topb mb
 notcov "batch: with batch_land_env= set and its variable unset, the gate runs" mb "batch_land_env= names ANT_TEST_LAND, which is not set"
 # pin181 L2: the marker is the owner line of the main-busy claim the land holds.
+# Review r1 M2: the line must be the land wrapper's ("wt-land-batch pid <pid> ...")
+# and <pid> a running ancestor of commit.sh: here the test shell ($$).
 MBC="$(git rev-parse --show-toplevel)/.ant/work/logs/detach/main-busy.d"
-export ANT_TEST_LAND="wt-land-batch x"
+WLB="wt-land-batch pid $$ x"
+export ANT_TEST_LAND="$WLB"
 notcov "batch: a marker set with no main-busy claim held runs the gate" mb "ANT_TEST_LAND is not the owner of the main-busy claim"
 mkdir -p "$MBC"; printf 'someone else\n' > "$MBC/owner"
 notcov "batch: a marker that is not the main-busy owner line runs the gate" mb "ANT_TEST_LAND is not the owner of the main-busy claim"
+NOLAND="the main-busy owner is not a batch land running above this commit"
+printf 'z\n' > "$MBC/owner"
+ANT_TEST_LAND=z notcov "batch: a claim taken by hand (not a batch land's owner line) runs the gate" mb "$NOLAND"
+sleep 0 & dead=$!; wait "$dead"
+printf 'wt-land-batch pid %s x\n' "$dead" > "$MBC/owner"
+ANT_TEST_LAND="wt-land-batch pid $dead x" notcov "batch: a stale claim of a land no longer running runs the gate" mb "$NOLAND"
+printf 'wt-land-batch pid 1 x\n' > "$MBC/owner"
+ANT_TEST_LAND="wt-land-batch pid 1 x" notcov "batch: a land pid that is not an ancestor of this commit runs the gate" mb "$NOLAND"
+# Review r1 L1/L3: a linked claim directory or owner file is not the claim.
+mkdir -p "$T/mbl"; printf '%s\n' "$WLB" > "$T/mbl/owner"; rm -rf "$MBC"; ln -s "$T/mbl" "$MBC"
+notcov "batch: a main-busy.d that is a link runs the gate" mb "ANT_TEST_LAND is not the owner of the main-busy claim"
+rm "$MBC"; mkdir -p "$MBC"; ln -s "$T/mbl/owner" "$MBC/owner"
+notcov "batch: a main-busy owner that is a link runs the gate" mb "ANT_TEST_LAND is not the owner of the main-busy claim"
+# Review r1 M1: an uncommitted logs_dir= does not move the claim that is read.
+rm -rf "$MBC"; mkdir -p "$T/forge/detach/main-busy.d"; printf '%s\n' "$WLB" > "$T/forge/detach/main-busy.d/owner"
+cp .ant/config "$T/cfg-mk"; printf 'logs_dir=%s\n' "$T/forge" >> .ant/config
+notcov "batch: an uncommitted logs_dir= does not move the claim the marker is checked against" mb "ANT_TEST_LAND is not the owner of the main-busy claim"
+cp "$T/cfg-mk" .ant/config
 unset ANT_TEST_LAND
-printf 'wt-land-batch x\n' > "$MBC/owner"
+mkdir -p "$MBC"; printf '%s\n' "$WLB" > "$MBC/owner"
 check "batch: with the marker set to the claim's owner, a top's passing report covers the gate" \
-  'ANT_TEST_LAND="wt-land-batch x" scripts/commit.sh --change mb -q -m "feat: mb" -- smb >"$T/omb" 2>&1 && git cat-file -e HEAD:smb && grep -q "^commit.sh: gate covered by the batch run on ${TT:0:12} (EVIDENCE layer suite)" "$T/omb" || { cat "$T/omb"; false; }'
+  'ANT_TEST_LAND="$WLB" scripts/commit.sh --change mb -q -m "feat: mb" -- smb >"$T/omb" 2>&1 && git cat-file -e HEAD:smb && grep -q "^commit.sh: gate covered by the batch run on ${TT:0:12} (EVIDENCE layer suite)" "$T/omb" || { cat "$T/omb"; false; }'
 check "batch: a covered member keeps its Evidence-batch trailer" \
   'grep -qxF "Evidence-batch: $GOOD" <<<"$(git log -1 --format="%(trailers:only)")"'
 rm -rf .ant/work/topb "$MBC"
+# Review r1 L3 / sonnet LOW-1: the real path -- a member committed from a linked
+# worktree, logs_dir=logs committed, the claim held in the main checkout.
+printf 'gate=false\ngate_covered_by=suite\nbatch_land_env=ANT_TEST_LAND\nlogs_dir=logs\n' > .ant/config; git commit -q --no-verify -m "fixture: marker, logs_dir" -- .ant/config
+git worktree add -q --detach "$T/wt-ml" HEAD; cd "$T/wt-ml" || exit 2
+start ml; echo sml > sml; approve ml auto; mbev ml; TL="$(git rev-parse 'HEAD^{tree}')"
+mline ml "member 1 of 2 (ml, topl) -- layers ran on tree $TL in the run of topl at $AT"; TT="$TL" topev . topl ml
+mkdir -p logs/detach/main-busy.d; printf '%s\n' "$WLB" > logs/detach/main-busy.d/owner
+ANT_TEST_LAND="$WLB" notcov "batch: a claim in the linked worktree, not the main checkout, runs the gate" ml "ANT_TEST_LAND is not the owner of the main-busy claim"
+rm -rf logs; mkdir -p "$S/logs/detach/main-busy.d"; printf '%s\n' "$WLB" > "$S/logs/detach/main-busy.d/owner"
+check "batch: from a linked worktree, logs_dir=logs and the claim in the main checkout cover the gate" \
+  'ANT_TEST_LAND="$WLB" scripts/commit.sh --change ml -q -m "feat: ml" -- sml >"$T/oml" 2>&1 && git cat-file -e HEAD:sml && grep -q "^commit.sh: gate covered by the batch run on ${TL:0:12}" "$T/oml" || { cat "$T/oml"; false; }'
+cd "$S" || exit 2; git worktree remove --force "$T/wt-ml"; rm -rf "$S/logs"
 printf 'gate=false\ngate_covered_by=suite\n' > .ant/config; git commit -q --no-verify -m "fixture: no marker" -- .ant/config
 # The top's report lives in its own worktree, as a batch land finds it.
 start mc; echo smc > smc; approve mc auto; mbev mc
