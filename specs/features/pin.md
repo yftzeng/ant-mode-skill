@@ -59,12 +59,20 @@ Feature: pin
     Then  ant_mode_version= becomes <dir>'s VERSION and ant_mode_tree= the hash the consumer's scripts/ant --tree-hash prints for <dir>, each line replaced in place (appended when absent), every other line of .ant/config kept
     And   when the default search with the new pin would run no tree (the default tree is still the old release), it is refused with exit 1 and .ant/config is unchanged; the message names the move and ant pin keep-old <dir> to run first
     And   a <dir> that is not an ant-mode tree or cannot be hashed is refused with exit 2, and a .ant/config that is a link or not a regular file is refused with exit 2, as by every ant command; nothing is written in any of these cases
+  @S-pin-010
+  Scenario: a registered git worktree of the clone stands in when the clone has moved past the pin
+    Given $ANT_MODE_HOME unset, no default candidate pinned, and ~/ant-mode-skill a git repository owned by the user running scripts/ant
+    When  scripts/ant runs
+    Then  it lists the clone's worktrees from the clone's own git metadata (git worktree list), resolves each with cd -P, and runs the first that is an ant-mode tree, owned by that user with nothing in its root or payload owned by another user or group- or world-writable, and whose VERSION and payload hash match the pin; stderr names it once, and --which names it as a worktree of the clone
+    And   a worktree that fails any of these is passed over and named with why in the exit 126 refusal, which ends with the command that makes one: git -C <clone> worktree add --detach <dir> <commit of the pinned release>, then chmod -R go-w <dir>
+    And   no directory but those the clone's git metadata registers is tried, and a clone owned by another user is not read
 ```
 
 ## Must NOT
 - @N-pin-001 never a silent pass: when no pinned ant-mode is found the launcher exits non-zero and runs no ant
 - @N-pin-002 a file outside the payload changes neither the hash nor whether a tree is accepted
 - @N-pin-003 ant pin never edits scripts/ant or its candidate search, never commits and never moves an ant-mode tree; it writes only .ant/config (set) and a new <dir> (keep-old)
+- @N-pin-004 the worktree search never runs a tree the hash does not match, a tree another user owns or can write, or a directory the clone's git metadata does not register, and runs only when ANT_MODE_HOME is unset and no default candidate is pinned
 
 ## Revisions
 - 2026-12-06 · created · decision: none -- no feature covers pinning: antchup's init and doctor scenarios are about what a clone may make them read or run, commit's N-commit-002 says the kit calls no plugin; the launcher that runs the pinned ant is a capability of its own
@@ -73,3 +81,4 @@ Feature: pin
 - 2026-12-06 · ~S-pin-005 · decision: none -- review round 2 (opus security lens: on a case-insensitive filesystem with git before 2.40 a .GITATTRIBUTES passed the case-sensitive refusal; a relative PATH entry let a root `git` in the candidate tree print the pinned hash; a FIFO VERSION hung the launcher; sonnet: say ant-mode must ship no root .gitattributes)
 - 2026-12-06 · ~S-pin-005 · decision: none -- review round 3 (sonnet): the filtered PATH reached the pinned ant and so the consumer's gate, where node_modules/.bin and similar relative entries are normal; it now applies only while a tree is checked
 - 2026-12-25 · +S-pin-007 +S-pin-008 +S-pin-009 +N-pin-003 · decision: none -- operator (ant-mode 改進 item 6): a consumer's pin commit was red because suites that scrub the environment find only the default tree (~/ant-mode-skill), while moving that tree first broke the consumer's main until the pin landed; ant pin keep-old, set and show make the one order that worked the only one ant pin allows (keep the old tree, move the default one, set the pin, land with ANT_MODE_HOME=<kept>). Losers: a recipe in the references (prose, no test sees it); keep-old as a git worktree (only a git checkout has one; a copy also serves an installed plugin, and the hash checks it); set without the search check (that is the trap itself); a change to the launcher's search (the pin is a trust boundary)
+- 2026-12-28 · +S-pin-010 +N-pin-004 · decision: none -- incident (pinbreak): advancing ~/ant-mode-skill main moved its checked-out payload, so every consumer call exited 126 until a hand-made worktree plus ANT_MODE_HOME stood in; the launcher now also tries the clone's registered worktrees, gated by owner, mode and the same hash. Losers: scan a fixed directory glob such as ~/ant-mode-skill-* (any path the user can write is not a registration the clone vouches for); keep ANT_MODE_HOME as the only escape (every suite that scrubs the environment loses it, the incident itself); a copy kept by ant pin keep-old (exists, S-pin-008, but needs ANT_MODE_HOME to be found). This deliberately reverses the 12-25 loser "a change to the launcher's search": the hash stays the gate for every tree run, and the search reaches only trees the clone registers, the user owns and no one else can write

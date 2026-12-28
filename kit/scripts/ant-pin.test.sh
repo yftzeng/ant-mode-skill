@@ -167,5 +167,39 @@ if command -v timeout >/dev/null 2>&1 && mv "$A/VERSION" "$T/VERSION.keep" && mk
 else skip "no timeout or mkfifo here"; [ -f "$A/VERSION" ] || mv "$T/VERSION.keep" "$A/VERSION"; fi
 ANT_HOME="$A" run z; check "restored: it runs again" '[ "$(rc)" = 0 ]'
 
+# ---------------------------------------------------------------- a worktree of the clone
+# @S-pin-010 @N-pin-004
+# The clone moved past the pin; a registered worktree of it at the pinned
+# commit runs, with no ANT_MODE_HOME. git here runs with the test's identity only.
+G() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main "$@"; }
+K="$HOME/ant-mode-skill"; rm -rf "$K"; mktree "$K" 1.2.3
+G -C "$K" init -q && G -C "$K" add -A && G -C "$K" commit -qm old
+HK="$(hash "$K")"; old="$(G -C "$K" rev-parse HEAD)"
+echo 1.2.4 > "$K/VERSION"; echo 'echo NEW' > "$K/bin/ant"; G -C "$K" commit -qam new
+pin 1.2.3 "$HK"
+run z; check "the clone moved past the pin, no worktree: exit 126" '[ "$(rc)" = 126 ] && ! grep -q RAN "$T/out"'
+check "the refusal names the worktree command that fixes it" \
+  'grep -q "git -C $K worktree add --detach <dir> <commit of ant-mode 1.2.3>" "$T/err" && grep -q "chmod -R go-w <dir>" "$T/err"'
+W="$T/wt-old"; G -C "$K" worktree add -q --detach "$W" "$old" 2>/dev/null; chmod -R go-w "$W"
+run z; check "a registered worktree at the pinned commit runs" '[ "$(rc)" = 0 ] && grep -qx "RAN $K z" "$T/out"'
+check "stderr names the worktree once" '[ "$(grep -c "$W" "$T/err")" = 1 ] && grep -q "worktree of $K" "$T/err"'
+run --which; check "--which names it as a worktree of the clone" '[ "$(rc)" = 0 ] && grep -q "^$W/bin/ant (worktree of $K, ant-mode 1.2.3)" "$T/out"'
+ANT_MODE_HOME="$K" run z; check "ANT_MODE_HOME still overrides the worktree search" '[ "$(rc)" = 0 ] && grep -qx NEW "$T/out"'
+chmod g+w "$W/libexec/lib.sh"
+run z; check "a group-writable payload file in the worktree: passed over, named" '[ "$(rc)" = 126 ] && grep -q "$W" "$T/err" && grep -q "libexec/lib.sh" "$T/err" && ! grep -q RAN "$T/out"'
+chmod g-w "$W/libexec/lib.sh"; chmod o+w "$W"
+run z; check "a world-writable worktree root: passed over" '[ "$(rc)" = 126 ] && ! grep -q RAN "$T/out"'
+chmod o-w "$W"
+mv "$W" "$T/stray"
+run z; check "an unregistered copy of the pinned tree is never tried" '[ "$(rc)" = 126 ] && ! grep -q RAN "$T/out" && ! grep -q "$T/stray" "$T/err"'
+ln -s "$T/stray" "$W"
+run --which; check "a registered path is resolved with cd -P" '[ "$(rc)" = 0 ] && grep -q "^$T/stray/bin/ant (worktree of $K" "$T/out"'
+rm "$W"; mv "$T/stray" "$W"
+echo more >> "$W/libexec/lib.sh"
+run z; check "a worktree whose payload differs: passed over, named with its hash" '[ "$(rc)" = 126 ] && grep -q "$W.*this repo pins $HK" "$T/err" && ! grep -q RAN "$T/out"'
+echo ': lib' > "$W/libexec/lib.sh"
+run z; check "restored: the worktree runs again" '[ "$(rc)" = 0 ] && grep -qx "RAN $K z" "$T/out"'
+rm -rf "$K" "$W"
+
 if [ "$nskip" -gt 0 ]; then echo "$pass passed, $fail failed, $nskip SKIPPED ($skipped)"; else echo "$pass passed, $fail failed"; fi
 [ "$fail" -eq 0 ]
