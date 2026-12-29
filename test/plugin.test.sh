@@ -157,6 +157,9 @@ check "SKILL.md: the description limits its use to a repository with .ant/config
 check "SKILL.md: has a description" 'sed -n "1,/^---$/p" "$S" | grep -q "^description:"'
 check "SKILL.md: stopping for options is only for designs that differ in something hard to undo" \
   'grep -qF "2+ defensible designs that differ in something hard to undo means stop and offer options (else take the usual default, say so, go on)" <<<"$(sed -n "/<!-- rules:start -->/,/<!-- rules:end -->/p" "$S")"'
+# @S-routing-006
+check "SKILL.md: compaction keeps which references and guides the task opened, and re-reads them" \
+  'sed -n "/^## 9. Compaction/,\$p" "$S" | grep -qF "which references and guides this task opened: read them again before going on"'
 check "SKILL.md: stays within ${SKILL_MAX} bytes" '[ "$(wc -c < "$S")" -le "$SKILL_MAX" ]'
 # Every rule names what enforces it: a script that exists, or "judgment".
 # Rows are `| <rule> | <enforcer> |` between the two markers.

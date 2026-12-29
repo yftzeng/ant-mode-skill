@@ -50,6 +50,12 @@ for a in ant-worker ant-reviewer; do
     '[ -n "$want" ] && [ -f "$f" ] && fm "$f" | grep -qx "name: $a" && fm "$f" | grep -q "^description: ." && [ "$(fm "$f" | sed -n "s/^autoCompactWindow: //p")" = "$want" ]'
   check "agents: $a hands over with ant brief --status" 'grep -q "ant brief --status > <scratchpad>/status-<task>.md" "$f"'
 done
+# @S-usage-guard-050
+F="$P/agents/ant-finder.md"
+check "agents: ant-finder is a haiku agent for where-is-X searches, Read/Grep/Glob/Bash only, compacting at the hand-over point" \
+  '[ -f "$F" ] && fm "$F" | grep -qx "name: ant-finder" && fm "$F" | grep -q "^description: .*WHERE.*path:line" && fm "$F" | grep -q "^description: .*\"no\" or \"none\"" && fm "$F" | grep -qx "model: haiku" && fm "$F" | grep -qx "tools: Read, Grep, Glob, Bash" && [ "$(fm "$F" | sed -n "s/^autoCompactWindow: //p")" = "$want" ]'
+check "agents: ant-finder never states a negative, runs a positive control, names what it did not search, keeps Bash read-only" \
+  '[ -f "$F" ] && grep -qF "Never state a negative as a fact" "$F" && grep -qF "not found by the queries above" "$F" && grep -qF "positive control" "$F" && grep -qF "including the ones that returned 0" "$F" && grep -qF "gitignored and hidden files" "$F" && grep -qF "Bash is read-only" "$F" && grep -qF "process table" "$F"'
 O="$P/skills/ant-mode/references/orchestration.md"
 check "orchestration: one fresh agent per phase, never resume a multi-day agent, a lock or queue wait ends the run" \
   'grep -q "one fresh agent (\`ant-worker\`)" "$O" && grep -q "Never resume a multi-day agent" "$O" && grep -q "A lock or a queue wait ends the run" "$O"'
