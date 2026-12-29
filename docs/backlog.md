@@ -2,7 +2,7 @@
 
 Not done yet. An entry is a shape seen once, not a fact: check it is still true before working on it, and delete it in the change that lands it. Ranked with `ant backlog` (`skills/ant-mode/references/backlog.md`); this file uses the generic layout, so no `backlog*` key is set.
 
-Open items: 74 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 62 / `P4` 0
+Open items: 75 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 63 / `P4` 0
 
 ## Measuring ant-mode itself, and the 0.13.0 leftovers
 
@@ -116,3 +116,7 @@ Open items: 74 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 62 / `P4` 0
 ## Kit detach log dir (2026-12-29)
 
 - `P3` **kit detach.sh writes into a tracked path** -- `kit/scripts/detach.sh` run inside the kit repository resolves its log dir to `kit/.ant/work/logs/detach`, which `.gitignore` does not cover (it lists only the root `.ant/work/`), so a detached `ant evidence` run in the kit refuses with "source changed during the run" as the log grows (seen in the lowplan evidence run 1, 2026-12-29). Gitignore `kit/.ant/work/` or resolve the log dir at the repository root.
+
+## LOW-only plan detection by wording (2026-12-29)
+
+- `P3` **LOW-only detection trusts English wording** -- `ant backlog` (lowplan, 0.20.5) keeps a plan out of `<name>_low` for trust-boundary work only when an entry matches `backlog_trust_re=`, an English keyword pattern by default, so a repository that writes its backlog in another language misses them (docubank: the quota and advisor P1 security roll-ups read as `_low` until its own `backlog_trust_re=` landed). Also treat an entry that carries a tier 3/4 marker, or a P0/P1 priority from a security review, as not LOW whatever its wording; keep `backlog_trust_re=` as the per-repository extension. Operator agreed 2026-12-29.
