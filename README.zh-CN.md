@@ -135,6 +135,10 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.20.8 的变更
+
+- `scripts/ui-walk.sh`:没给 `--base-url` 且 `.ant/config` 有 `walk_up_cmd=` 时,runner 用 repo 自己的命令启动要走查的 app(`<walk_up_cmd> <app>`,stdout 最后一行是 base URL,只接受 `http(s)://<host>[:<port>]`),有 `walk_seed_cmd=` 就运行(打印 `<role>=<文件>` 行,以 `UI_WALK_SEED` 与 `--role` 对应的 `UI_WALK_CREDENTIALS` 交给 walk),走查,并在 up 没失败之后的每个结束路径(含 INT 与 TERM)运行一次 `walk_down_cmd=`。up 或 seed 失败是跑不起来的走查(INCONCLUSIVE);down 失败是清理失败(exit 1)。`<app>` 是 `--app <name>`,否则是 change 名;`--seed <flag>` 传 seed 标志。这些键只在你信任的 repo 运行(`ant.trustedRepo`,与 `ant status` 相同);其他地方在任何东西执行前就拒绝。给了 `--base-url` 或没设这些键,行为不变。钉版的 repo 要重新 vendor `scripts/ui-walk.sh`。
+
 ## 0.20.7 的变更
 
 - `scripts/commit.sh`:`.ant/config` 设 `gate_refuse_pipe=on` 时,stdout 是管道(`| tail`、`| cat`、command substitution)的 commit 会在读 `-F -` 或运行 gate 之前 exit 2,所以不运行 gate 的 `--red` 或 covered commit 不会把管道的状态当成自己的结果交回。重定向到文件、终端、`scripts/logged.sh` 与 `scripts/detach.sh` 照旧 commit;stdin 不检查。这个键的其他值会被拒绝并指名。默认关闭。

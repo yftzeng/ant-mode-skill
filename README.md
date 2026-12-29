@@ -171,6 +171,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.8
+
+- `scripts/ui-walk.sh`: with no `--base-url` and `walk_up_cmd=` in `.ant/config`, the runner starts the walk's app with the repository's own command (`<walk_up_cmd> <app>`, its last stdout line the base URL, `http(s)://<host>[:<port>]` only), runs `walk_seed_cmd=` if set (`<role>=<file>` lines, exposed as `UI_WALK_SEED` and, for `--role`, `UI_WALK_CREDENTIALS`), walks, and runs `walk_down_cmd=` once on every exit after an up that did not fail, INT and TERM included. A failed up or seed is a walk that could not run (INCONCLUSIVE); a failed down is a failed cleanup (exit 1). `<app>` is `--app <name>`, else the change; `--seed <flag>` passes seed flags. The keys run only in a repository you trusted (`ant.trustedRepo`, as `ant status` reads it); elsewhere the run is refused before anything runs. With `--base-url`, or without the keys, nothing changes. Pinned repositories re-vendor `scripts/ui-walk.sh`.
+
 ## Changes in 0.20.7
 
 - `scripts/commit.sh`: with `gate_refuse_pipe=on` in `.ant/config`, a commit whose stdout is a pipe (`| tail`, `| cat`, a command substitution) exits 2 before it reads `-F -` or runs the gate, so a `--red` or covered commit, which runs no gate, cannot hand back the pipe's status as its verdict. A file redirect, a terminal, `scripts/logged.sh` and `scripts/detach.sh` commit as before; stdin is not looked at. Any other value of the key is refused, naming it. Off by default.

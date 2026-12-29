@@ -135,6 +135,10 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.20.8 的變更
+
+- `scripts/ui-walk.sh`:沒給 `--base-url` 且 `.ant/config` 有 `walk_up_cmd=` 時,runner 用 repo 自己的命令啟動要走查的 app(`<walk_up_cmd> <app>`,stdout 最後一行是 base URL,只接受 `http(s)://<host>[:<port>]`),有 `walk_seed_cmd=` 就跑(印 `<role>=<檔案>` 行,以 `UI_WALK_SEED` 與 `--role` 對應的 `UI_WALK_CREDENTIALS` 交給 walk),走查,並在 up 沒失敗之後的每個結束路徑(含 INT 與 TERM)跑一次 `walk_down_cmd=`。up 或 seed 失敗是跑不起來的走查(INCONCLUSIVE);down 失敗是清理失敗(exit 1)。`<app>` 是 `--app <name>`,否則是 change 名;`--seed <flag>` 傳 seed 旗標。這些鍵只在你信任的 repo 跑(`ant.trustedRepo`,與 `ant status` 相同);其他地方在任何東西執行前就拒絕。給了 `--base-url` 或沒設這些鍵,行為不變。釘版的 repo 要重新 vendor `scripts/ui-walk.sh`。
+
 ## 0.20.7 的變更
 
 - `scripts/commit.sh`:`.ant/config` 設 `gate_refuse_pipe=on` 時,stdout 是管線(`| tail`、`| cat`、command substitution)的 commit 會在讀 `-F -` 或跑 gate 之前 exit 2,所以不跑 gate 的 `--red` 或 covered commit 不會把管線的狀態當成自己的結果交回。導向檔案、終端機、`scripts/logged.sh` 與 `scripts/detach.sh` 照舊 commit;stdin 不檢查。這個鍵的其他值會被拒絕並指名。預設關閉。
