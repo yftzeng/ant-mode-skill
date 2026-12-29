@@ -2,7 +2,7 @@
 
 Not done yet. An entry is a shape seen once, not a fact: check it is still true before working on it, and delete it in the change that lands it. Ranked with `ant backlog` (`skills/ant-mode/references/backlog.md`); this file uses the generic layout, so no `backlog*` key is set.
 
-Open items: 73 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 61 / `P4` 0
+Open items: 74 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 62 / `P4` 0
 
 ## Measuring ant-mode itself, and the 0.13.0 leftovers
 
@@ -112,3 +112,7 @@ Open items: 73 -- `P0` 0 / `P1` 0 / `P2` 12 / `P3` 61 / `P4` 0
 
 - `P3` **lowplan r2 leftovers (lowplan)** -- the low findings of the lowplan review round 2: (L1) a column-0 `# comment` inside a code fence in an entry matches the heading pattern and ends the entry early (no effect on docubank today); (L2) no test covers the heading cut for the deploy-claim readers (`stale_deploy_markers`, `unjudgeable_deploy_claims`); (L3) `specs/features/backlog.md` does not say where an entry ends (heading cut, quote-block stop).
 - `P3` **chmod-444 index tests under root (batchidx)** -- batchidx r2: the read-only index tests (`test/workflow.test.sh:134-137`, `test/batch-evidence.test.sh:362-365`) go red or weaken when run as root; guard them with `id -u` like `test/ant.test.sh:535`. NIT: the batch-top refusal message should say "cannot write" apart from "rewrote".
+
+## Kit detach log dir (2026-12-29)
+
+- `P3` **kit detach.sh writes into a tracked path** -- `kit/scripts/detach.sh` run inside the kit repository resolves its log dir to `kit/.ant/work/logs/detach`, which `.gitignore` does not cover (it lists only the root `.ant/work/`), so a detached `ant evidence` run in the kit refuses with "source changed during the run" as the log grows (seen in the lowplan evidence run 1, 2026-12-29). Gitignore `kit/.ant/work/` or resolve the log dir at the repository root.
