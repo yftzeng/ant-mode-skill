@@ -149,11 +149,8 @@ esac
 # .pid is the supervisor's -- something has to outlive the job to write .rc.
 # Before the forward, killing it killed the bookkeeper and left the job
 # orphaned with no .rc: losing the one file everything else in the kit reads.
-# The job reaps its own child on the way out: the forward reaches the job, not
-# its children, so without this every run of this suite leaves a sleep(1)
-# behind with ppid 1 for 30s -- a kit whose fifth structural property is "every
-# sink has a bound from day one" cannot leak a process per run of its own test.
-# It also demonstrates the thing detach.sh's header asks of a job that forks.
+# The job also reaps its own child on the way out; the forward now reaches the
+# whole group as well (S-detach-004), so the child gets TERM twice -- harmless.
 "$D" run sig -- bash -c 'sleep 30 & trap "kill $! 2>/dev/null; exit 9" TERM; wait' >/dev/null 2>&1
 sleep 1
 kill -TERM "$(cat "$ROOT/logs/detach/sig.pid")" 2>/dev/null
@@ -251,9 +248,8 @@ rcx=0; "$D" wait no-such-job-here 5 >/dev/null 2>&1 || rcx=$?
 # The other signal assertion uses a job that traps TERM and picks its own
 # status. This one does not trap anything, which is the ordinary case, and the
 # point is that the supervisor outlives it and records 128+15 instead of the
-# whole thing vanishing. Its child is deliberately left behind -- the forward
-# reaches the job, not its children (see detach.sh) -- so this cleans it up:
-# a test suite that leaks a background process is the very thing being fixed.
+# whole thing vanishing. Its child gets the forward too (the job's group,
+# S-detach-004); the kill below stays as the cleanup of last resort.
 "$D" run notrap -- bash -c 'sleep 30 & echo "gc=$!"; wait' >/dev/null 2>&1
 sleep 1
 kill -TERM "$(cat "$ROOT/logs/detach/notrap.pid")" 2>/dev/null
@@ -591,5 +587,18 @@ rc=0; t0=$SECONDS; "$D" wait selfexit 20 >/dev/null 2>&1 || rc=$?
   || bad "a job that exits by itself has .rc at once, its background child still running" \
         "wait=$rc after $((SECONDS - t0))s"
 _reap_pidfile "$ROOT/selfexit.gc"
+
+# @N-detach-003
+# A child the job moved to a group of its own is not signalled by the
+# supervisor, and does not hold the verdict back: only the job's group is.
+"$D" run othergrp -- bash -c 'set -m; sleep 30 & echo $! > "$0/othergrp.gc"; set +m; wait' "$ROOT" >/dev/null 2>&1
+n=0; while [ ! -s "$ROOT/othergrp.gc" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n+1)); done
+kill -TERM "$(cat "$ROOT/logs/detach/othergrp.pid")" 2>/dev/null
+rc=0; "$D" wait othergrp 20 >/dev/null 2>&1 || rc=$?
+[ "$rc" = 143 ] && _alive_pidfile "$ROOT/othergrp.gc" \
+  && ok "only the job's own process group is signalled: a child in another group is left alone" \
+  || bad "only the job's own process group is signalled: a child in another group is left alone" \
+        "wait=$rc child alive: $(_alive_pidfile "$ROOT/othergrp.gc" && echo yes || echo no)"
+_reap_pidfile "$ROOT/othergrp.gc"
 
 echo; echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

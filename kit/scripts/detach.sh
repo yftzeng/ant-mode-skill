@@ -14,11 +14,19 @@
 # killed the bookkeeper and left the job orphaned with no verdict at all,
 # losing the one file everything else here reads.
 #
-# It reaches the job process, NOT its children: a job that forks leaves those
-# behind (measured -- the verdict is still written, the grandchild lives on).
-# Signalling the process group instead would reach them and take the supervisor
-# with it, losing the .rc, which is the thing this exists to protect. If the job
-# owns children, it is the job that has to forward -- `trap ... TERM` in it.
+# It reaches the job's whole PROCESS GROUP: the job is started as the leader of
+# a group of its own (set -m), so the forward reaches its children too, and the
+# supervisor -- in another group -- survives to write .rc. This used to reach
+# the job process only, on the reasoning that a group signal would take the
+# supervisor with it; that held only while the two shared a group. What it
+# cost (docubank 2026-12-29): `run X -- scripts/logged.sh ... -- ant evidence`
+# got TERM, logged.sh died without forwarding, .rc said 143 and ant evidence
+# ran on for another 15 minutes. After a forwarded signal .rc is written only
+# once no process of that group is left; one still there after
+# DETACH_TERM_GRACE seconds (default 10) is named in the log, and signalling
+# the pid file again forwards again. A job that exits by itself has .rc at
+# once, whatever it left running. A process the job moved to a group or
+# session of its own (a nested detach.sh) is reached only by the job itself.
 # wait exits with the JOB's own status. Everything this script says itself:
 #   2   bad verb, bad name, bad bound, a missing `--`, or no job by that name
 #       -- which now includes a name whose launcher never got it started
@@ -149,20 +157,30 @@ cmd_run() {
   if [ ! -f "$RC" ] && [ -f "$LOG" ] && [ -f "$PIDF" ]; then
     echo "detach: replacing the log of '$name', which died without a status" >&2
   fi
+  local grace="${DETACH_TERM_GRACE:-10}"
+  [[ "$grace" =~ ^[0-9]+$ ]] || {
+    echo "detach: DETACH_TERM_GRACE='$grace' is not a number of seconds" >&2; exit 2; }
   rm -f "$LOG" "$RC" "$RC.tmp" "$PIDF"
   _reset_prefix
   # One copy of the body: two copies of it would drift.
   # rc via temp+rename so a reader never sees half a number. "$@" runs without
   # errexit on purpose: its status is the answer.
   local body='
-    pidf=$1 rcf=$2; shift 2
+    pidf=$1 rcf=$2 grace=$3; shift 3
     # The job goes to the background and the supervisor forwards signals to it,
     # so `kill -TERM $(cat <name>.pid)` does what it reads like. Before this it
     # killed the bookkeeper and left the job orphaned with NO .rc at all --
     # losing the one file everything else in this kit reads.
+    # set -m makes the job the leader of a process group of its own (pgid = its
+    # pid), so the forward reaches all of it; off again at once, so no job
+    # notices land in the log. The pid form is the fallback for a shell where
+    # that group does not exist.
+    set -m
     "$@" &
     job=$!
-    for s in HUP INT TERM; do trap "intr=1; kill -$s $job 2>/dev/null" "$s"; done
+    set +m
+    sent=
+    for s in HUP INT TERM; do trap "intr=1 sent=1; kill -$s -- -$job 2>/dev/null || kill -$s $job 2>/dev/null" "$s"; done
     # The pid file is published only once forwarding is armed. Written before,
     # there is a window where the caller can read it and signal a supervisor
     # whose handlers are not installed yet -- which is the very bug above,
@@ -188,6 +206,18 @@ cmd_run() {
       wait "$job"; rc=$?
       [ -n "$intr" ] || break
     done
+    # After a forwarded signal the verdict waits for the whole group: a .rc
+    # written while part of the job runs on is a verdict for a job not over.
+    if [ -n "$sent" ]; then
+      ticks=0 said=
+      while kill -0 -- "-$job" 2>/dev/null; do
+        if [ -z "$said" ] && [ "$ticks" -ge $((grace * 5)) ]; then
+          echo "detach: the job exited $rc, but its process group $job is still alive after ${grace}s -- no .rc until it is gone; signal the pid file again to forward again"
+          said=1
+        fi
+        sleep 0.2; ticks=$((ticks + 1))
+      done
+    fi
     echo "$rc" > "$rcf.tmp" && mv "$rcf.tmp" "$rcf"
   '
   # `|| lrc=$?` is load-bearing on the first branch: it was a bare call under
@@ -203,18 +233,18 @@ cmd_run() {
   local lrc=0
   if setsid -f true 2>/dev/null; then
     setsid -f ${RESET[@]+"${RESET[@]}"} bash -c "$body" \
-      detach "$PIDF" "$RC" "$@" < /dev/null > "$LOG" 2>&1 || lrc=$?
+      detach "$PIDF" "$RC" "$grace" "$@" < /dev/null > "$LOG" 2>&1 || lrc=$?
   elif command -v setsid >/dev/null 2>&1; then
     # Without -f, setsid(2) refuses for a process group leader. A subshell plus
     # `&` guarantees the caller is not one, which is the whole of what -f adds.
     ( setsid ${RESET[@]+"${RESET[@]}"} bash -c "$body" \
-        detach "$PIDF" "$RC" "$@" < /dev/null > "$LOG" 2>&1 & ) || lrc=$?
+        detach "$PIDF" "$RC" "$grace" "$@" < /dev/null > "$LOG" 2>&1 & ) || lrc=$?
   elif command -v perl >/dev/null 2>&1; then
     # No setsid binary at all (macOS): perl's POSIX::setsid is the same call,
     # under the same rule -- the backgrounded subshell is not a group leader.
     ( perl -MPOSIX -e 'POSIX::setsid() or die "detach: setsid: $!\n"; exec @ARGV or die "detach: exec: $!\n"' \
         ${RESET[@]+"${RESET[@]}"} bash -c "$body" \
-        detach "$PIDF" "$RC" "$@" < /dev/null > "$LOG" 2>&1 & ) || lrc=$?
+        detach "$PIDF" "$RC" "$grace" "$@" < /dev/null > "$LOG" 2>&1 & ) || lrc=$?
   else
     echo "detach: no setsid and no perl here -- nothing can give the job a" >&2
     echo "        session of its own, so a timeout on the caller would kill it." >&2
