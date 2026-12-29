@@ -171,6 +171,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.6
+
+- `scripts/detach.sh`: a HUP, INT or TERM sent to a detached job's pid file now stops the whole job, its children included. The job starts as the leader of its own process group and the supervisor forwards the signal to that group (the pid as a fallback), so a wrapper that dies without forwarding (such as `logged.sh`) no longer leaves its child running. After a forwarded signal `.rc` is written only once the group is empty; a member still alive after `DETACH_TERM_GRACE` seconds (default 10) is named in the job log, and a second signal forwards again. A job that exits by itself has `.rc` at once, as before.
+
 ## Changes in 0.20.5
 
 - `ant evidence --batch` lets the generated spec index through the moved check: when `index=` in the working `.ant/config` and in the member's from-point config name the same path, and it is a regular text file in the member's tree and in HEAD's, members that each add a scenario (and so rewrite the index) batch instead of refusing "changed above it in the stack". Any other path, a link, or an `index=` the top moved is refused as before. `ant spec index` exits 1 when it cannot write the index, and a batch top refuses an index its run could not write or had to rewrite.

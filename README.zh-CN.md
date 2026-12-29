@@ -135,6 +135,10 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.20.6 的变更
+
+- `scripts/detach.sh`:发送到后台作业 pid 文件的 HUP、INT 或 TERM 现在会停止整个作业,连同它的子进程。作业以自己的 process group leader 启动,supervisor 把信号转发给那个 group(pid 为备用),所以不转发就退出的 wrapper(例如 `logged.sh`)不再留下仍在运行的子进程。转发信号后,`.rc` 要等 group 清空才写入;超过 `DETACH_TERM_GRACE` 秒(默认 10)仍存活的成员会写进作业 log,再发一次信号会再转发。自己退出的作业照旧立即有 `.rc`。
+
 ## 0.20.5 的变更
 
 - `ant evidence --batch` 让生成的 spec index 通过 moved 检查:工作中的 `.ant/config` 与成员分叉点配置里的 `index=` 指向同一路径,且它在成员的 tree 与 HEAD 的 tree 里都是普通文本文件时,各自新增 scenario(因而改写 index)的成员可以合成一批,不再被拒绝为「changed above it in the stack」。其他路径、链接、或被顶层改动的 `index=` 照旧拒绝。`ant spec index` 写不进 index 时 exit 1,批次顶层也会拒绝这次运行写不进或必须改写的 index。

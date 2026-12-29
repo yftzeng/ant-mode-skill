@@ -135,6 +135,10 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.20.6 的變更
+
+- `scripts/detach.sh`:送到背景工作 pid 檔的 HUP、INT 或 TERM 現在會停下整個工作,連同它的子程序。工作以自己的 process group leader 啟動,supervisor 把訊號轉送給那個 group(pid 為備援),所以不轉送就結束的 wrapper(例如 `logged.sh`)不再留下仍在執行的子程序。轉送訊號後,`.rc` 要等 group 清空才寫入;過了 `DETACH_TERM_GRACE` 秒(預設 10)仍在的成員會寫進工作 log,再送一次訊號會再轉送。自己結束的工作照舊立刻有 `.rc`。
+
 ## 0.20.5 的變更
 
 - `ant evidence --batch` 讓產生的 spec index 通過 moved 檢查:工作中的 `.ant/config` 與成員分岔點設定裡的 `index=` 指向同一路徑,且它在成員的 tree 與 HEAD 的 tree 裡都是一般文字檔時,各自新增 scenario(因而改寫 index)的成員可以合成一批,不再被拒絕為「changed above it in the stack」。其他路徑、連結、或被頂層改動的 `index=` 照舊拒絕。`ant spec index` 寫不進 index 時 exit 1,批次頂層也會拒絕這次執行寫不進或必須改寫的 index。
