@@ -114,6 +114,111 @@ check "ui-walk: no --role exits 2" 'rc 2'
 "$UW" --change walk --out x --journey login --base-url u --role r -- true > "$T/w" 2>&1; echo $? > "$T/w.rc"
 check "ui-walk: --change and --out together exit 2" 'rc 2'
 
+# @S-evidence-056
+# The repository's own app commands: walk_up_cmd= / walk_seed_cmd= / walk_down_cmd=.
+# Trust is the user's global git config (ant.trustedRepo), a file of this suite's.
+export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1
+: > "$GIT_CONFIG_GLOBAL"
+A="$T/app.calls"
+cat > "$W/up.sh" <<'G'
+#!/bin/sh
+echo "up $*" >> "$FAKE_CALLS"
+echo "starting the app"
+echo "up stderr" >&2
+if read -r x; then echo "stdin: $x" >> "$FAKE_CALLS"; fi
+printf '%s\n' "${FAKE_URL-http://127.0.0.1:3299}"
+exit "${FAKE_UP_RC:-0}"
+G
+cat > "$W/seed.sh" <<'G'
+#!/bin/sh
+echo "seed $*" >> "$FAKE_CALLS"
+echo "seeding" >&2
+echo "admin=$FAKE_CRED_DIR/admin"
+echo "member=$FAKE_CRED_DIR/member"
+exit "${FAKE_SEED_RC:-0}"
+G
+cat > "$W/down.sh" <<'G'
+#!/bin/sh
+echo "down $*" >> "$FAKE_CALLS"
+exit "${FAKE_DOWN_RC:-0}"
+G
+cat > "$W/appwalk.sh" <<'G'
+#!/bin/sh
+echo "walk" >> "$FAKE_CALLS"
+echo "route: /login"
+echo "step: sign in"
+printf '%s|%s|%s\n' "$UI_WALK_BASE_URL" "${UI_WALK_CREDENTIALS-unset}" "${UI_WALK_SEED-unset}" > "$UI_WALK_DIR/env.txt"
+[ -n "${FAKE_TERM_PID-}" ] && { kill -TERM "$FAKE_TERM_PID"; sleep 1; }
+printf 'PNG' > "$UI_WALK_DIR/a.png"
+G
+chmod +x "$W"/*.sh
+export FAKE_CALLS="$A" FAKE_CRED_DIR="$T/creds"
+cp .ant/config "$T/config.keep"
+printf 'walk_up_cmd=%s\nwalk_seed_cmd=%s\nwalk_down_cmd=%s\n' "$W/up.sh" "$W/seed.sh" "$W/down.sh" >> .ant/config
+awalk() {  # <journey> [ui-walk args before --], walker appwalk.sh
+  local j="$1"; shift
+  rm -f "$A"
+  echo typed | "$UW" --change walk --journey "$j" --role member "$@" -- "$W/appwalk.sh" > "$T/w" 2>&1
+  echo $? > "$T/w.rc"
+}
+calls() { [ "$(paste -sd'|' - < "$A" 2>/dev/null)" = "$1" ] || { echo "calls: $(paste -sd'|' - < "$A" 2>/dev/null)"; false; }; }
+nd="$(ls -d .ant/work/walk/ui/* | wc -l)"
+awalk app
+check "ui-walk: walk_up_cmd= in a repository the user has not trusted is refused, exit 2, nothing run or created, naming how to trust it" \
+  'rc 2 && [ ! -e "$A" ] && [ "$(ls -d .ant/work/walk/ui/* | wc -l)" = "$nd" ] && grep -qF "git config --global --add ant.trustedRepo $(cd -P "$R" && pwd -P)" "$T/w" && last "$T/w" | grep -q "^ui-walk: not run (.*not trusted" || { cat "$T/w"; false; }'
+git config --global --add ant.trustedRepo "$(cd -P "$R" && pwd -P)"
+awalk app
+d="$(wdir app)"
+check "ui-walk: trusted, no --base-url: up, seed, the walk, down, in that order, each given the app's name (the change), stdin closed" \
+  'rc 0 && calls "up walk|seed walk|walk|down walk" && last "$T/w" | grep -q "^ui-walk: PASS" || { cat "$T/w"; false; }'
+check "ui-walk: up's last stdout line is the base URL; the walk sees the --role's credentials file and the seed's role lines" \
+  '[ "$(cat "$d/env.txt")" = "http://127.0.0.1:3299|$T/creds/member|$(cd -P "$R" && pwd -P)/$d/seed.out" ] && grep -qx "member=$T/creds/member" "$d/seed.out"'
+check "ui-walk: the app commands' output is in app.log, walk.md names the app and the URL, the journey is VERIFIED" \
+  'grep -q "starting the app" "$d/app.log" && grep -q "up stderr" "$d/app.log" && grep -q "seeding" "$d/app.log" && grep -qx -- "- app: walk (walk_up_cmd)" "$d/walk.md" && grep -qx -- "- base url: http://127.0.0.1:3299" "$d/walk.md" && grep -q "^VERIFIED app -- " .ant/work/walk/walk'
+awalk app --app other --seed logins --seed fair-use-audit
+check "ui-walk: --app names the app; each --seed flag follows the name" 'rc 0 && calls "up other|seed other logins fair-use-audit|walk|down other" || { cat "$T/w"; false; }'
+awalk app --role nobody
+d="$(wdir app)"
+check "ui-walk: a role the seed printed no line for leaves UI_WALK_CREDENTIALS unset" 'rc 0 && cut -d"|" -f2 "$d/env.txt" | grep -qx unset'
+for u in "http://127.0.0.1:3299/x" "ftp://h:1" "http://h:1 rm" "" "http://"; do
+  FAKE_URL="$u" awalk app
+  d="$(wdir app)"
+  check "ui-walk: up's last line '$u' is no base URL: could not run, the walk not run, the app taken down" \
+    'rc 2 && calls "up walk|down walk" && grep -q "^INCONCLUSIVE app -- needs: a walk that runs (walk_up_cmd printed no http(s)://<host>\[:<port>\] as its last stdout line" .ant/work/walk/walk && grep -qx -- "- result: not run (walk_up_cmd printed no http(s)://<host>\[:<port>\] as its last stdout line)" "$d/walk.md" || { cat "$T/w"; false; }'
+done
+FAKE_UP_RC=3 awalk app
+check "ui-walk: an up that exits non-zero could not run; down still runs" \
+  'rc 2 && calls "up walk|down walk" && last "$T/w" | grep -q "^ui-walk: NOT RUN (walk_up_cmd exited 3)" || { cat "$T/w"; false; }'
+FAKE_SEED_RC=4 awalk app
+check "ui-walk: a seed that exits non-zero could not run; the walk not run, down runs" \
+  'rc 2 && calls "up walk|seed walk|down walk" && last "$T/w" | grep -q "^ui-walk: NOT RUN (walk_seed_cmd exited 4)" || { cat "$T/w"; false; }'
+FAKE_DOWN_RC=5 awalk app
+d="$(wdir app)"
+check "ui-walk: a down that exits non-zero is a failed cleanup: exit 1, the last line says so, walk.md records it, the journey stays VERIFIED" \
+  'rc 1 && last "$T/w" | grep -q "^ui-walk: FAILED (cleanup: walk_down_cmd exited 5; the app may still be up: " && grep -qx -- "- cleanup: failed (walk_down_cmd exited 5)" "$d/walk.md" && grep -q "^VERIFIED app -- " .ant/work/walk/walk || { cat "$T/w"; false; }'
+rm -f "$A"
+"$UW" --change walk --journey app --role member -- "$W/appwalk.sh" > "$T/w" 2>&1 &
+upid=$!
+FAKE_TERM_PID=$upid wait "$upid"; echo $? > "$T/w.rc"
+check "ui-walk: a walk whose ui-walk gets TERM still takes the app down" 'calls "up walk|seed walk|walk|down walk" || { cat "$T/w"; false; }'
+awalk app --base-url http://localhost:3000
+check "ui-walk: --base-url given: none of the keys runs" 'rc 0 && calls "walk" || { cat "$T/w"; false; }'
+sed -i.bak '/^walk_down_cmd=/d;/^walk_seed_cmd=/d' .ant/config && rm -f .ant/config.bak
+awalk app
+d="$(wdir app)"
+check "ui-walk: only walk_up_cmd=: up and the walk run, no credentials, a line says the app was left up" \
+  'rc 0 && calls "up walk|walk" && grep -q "walk_down_cmd= is not set: the app walk is left up" "$T/w" && [ "$(cat "$d/env.txt")" = "http://127.0.0.1:3299|unset|unset" ] || { cat "$T/w"; false; }'
+"$UW" --out "$T/night2" --journey app --role member -- "$W/appwalk.sh" > "$T/w" 2>&1; echo $? > "$T/w.rc"
+check "ui-walk: --out with walk_up_cmd= and no --app is refused, exit 2" 'rc 2 && grep -q "\-\-app" "$T/w" && [ ! -e "$T/night2" ]'
+git worktree add -q "$T/lwt" >/dev/null 2>&1; cp .ant/config "$T/lwt/.ant/config"
+rm -f "$A"
+(cd "$T/lwt" && "$UW" --out "$T/night3" --app lwt --journey app --role member -- "$W/appwalk.sh") > "$T/w" 2>&1; echo $? > "$T/w.rc"
+check "ui-walk: a linked worktree is trusted through its trusted main checkout" 'rc 0 && calls "up lwt|walk" || { cat "$T/w"; false; }'
+cp "$T/config.keep" .ant/config
+awalk app --base-url http://localhost:3000
+check "ui-walk: no keys: as before, nothing else runs" 'rc 0 && calls "walk" || { cat "$T/w"; false; }'
+unset GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM
+
 # @S-evidence-032
 ev() { "$ANT" change approve walk >/dev/null 2>&1; "$ANT" evidence walk --tier 1 > "$T/e" 2>&1; }
 rm -rf .ant/work/walk/walk .ant/work/walk/ui
