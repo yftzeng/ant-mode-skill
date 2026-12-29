@@ -166,7 +166,7 @@ kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼
 
 - `ant claim take|release|show <name>` 寫出 `ant status` 早已在讀的 claim:目錄 `<detach dir>/<name>.d`(DETACH_DIR,否則是主 checkout 的 `<logs_dir>/detach`,所以每個 worktree 看到同一個 claim),裡面是一行的 owner 檔。`mkdir` 是原子的 test-and-set:十二個同時搶,剛好一個成功。`release` 必須用 `--owner` 給出同一行,而且只移除除了 owner 檔外什麼都沒有的 claim(rmdir,絕不 rm -r);`show` 對本機、以 `--pid` 取得且行程已結束的 owner 加上 "owner process gone: ..."。它不等待、不排隊,也不會拆掉過期的 claim。detach 路徑中的連結、離開 repo 的相對 DETACH_DIR 或 `logs_dir=`、不合法的名稱或 owner,都在建立或讀取任何東西之前以 exit 2 拒絕。
 - `.ant/config` 的 `commit_msg_conventional=on`(預設 off)讓 `scripts/commit.sh` 在 gate 之前拒絕主旨不是 `<type>[(<scope>)][!]: <description>` 的訊息,type 為 Conventional Commits 的類型(build chore ci docs feat fix perf refactor revert style test);scope 可含空白("fix(a, b): ...")。`commit_msg_subject_allow=<ERE>` 放行 repo 自己的主旨格式(例如它的 merge commit)。兩個 key 都像 `secret_scan=` 一樣要先 commit。固定版本的 repo 要重新 vendor kit(commit.sh)。
-- `scripts/gate-stdout.sh <name>`(kit)在 gate 的 stdout 是 pipe 時 exit 2,`gate | tail` 不會再讀成綠燈;`.ant/config` 有 `gate_refuse_pipe=on`(預設 off)時,`scripts/precommit.sh` 會先呼叫它。檔案、終端機、`scripts/logged.sh` 與 `scripts/detach.sh` 都會通過。固定版本的 repo 要重新 vendor kit(gate-stdout.sh、precommit.sh)。
+- `scripts/gate-stdout.sh <name>`(kit)在 gate 的 stdout 是 pipe 時 exit 2,`gate | tail` 不會再讀成綠燈;`.ant/config` 有 `gate_refuse_pipe=on`(預設 off)時,`scripts/precommit.sh` 會先呼叫它;同一個鍵也讓 `scripts/commit.sh` 在自己的 stdout 是 pipe 時先拒絕,不讀也不提交,`commit.sh --red ... | tail` 也不會讀成綠燈。檔案、終端機、`scripts/logged.sh` 與 `scripts/detach.sh` 都會通過。固定版本的 repo 要重新 vendor kit(gate-stdout.sh、precommit.sh)。
 - `kit/scripts/logged.test.sh`:logged.sh 的 exit status、完整 log、摘要、`--progress` 行與有上限的 sink 現在各有一個測試(specs/features/logged.md)。
 
 ## 0.19.0 的變更

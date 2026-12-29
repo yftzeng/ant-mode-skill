@@ -160,6 +160,26 @@ if [[ -n "$why" ]]; then
   echo "commit.sh: .ant/config is not read: $why; nothing is committed on the defaults in place of its policy" >&2
   exit 1
 fi
+# S-gate-stdout-005: with gate_refuse_pipe=on, commit.sh's own stdout in a
+# pipe is refused before anything is read or run. Its exit status is the
+# verdict -- a --red commit runs no gate, a covered one skips it -- and
+# `commit.sh ... | tail` hands back tail's. A file, a terminal, logged.sh and
+# detach.sh (both give the command a file) pass; a pipe into stdin (-F -) is
+# not looked at. Read from the working copy, as scripts/precommit.sh reads it.
+grp=""
+[[ -f "$cfg" ]] && grp="$(sed -n 's/^gate_refuse_pipe=//p' "$cfg" | head -1 | sed 's/[[:space:]]*$//')"
+case "$grp" in
+  on)
+    if [[ -p /dev/stdout ]]; then
+      {
+        echo "scripts/commit.sh: refused -- stdout is a pipe, so the pipeline's status would be the reader's, not the commit's; nothing committed"
+        echo "  run it with: scripts/logged.sh <name> -- scripts/commit.sh ...   (or redirect to a file: > logs/x.log 2>&1)"
+      } >&2
+      exit 2
+    fi ;;
+  ""|off) ;;
+  *) echo "commit.sh: gate_refuse_pipe= takes on or off, not '$grp'" >&2; exit 2 ;;
+esac
 conf_gate=""
 if [[ -f "$ROOT/.ant/config" ]]; then
   conf_gate="$(sed -n 's/^gate=//p' "$ROOT/.ant/config" | head -1)"

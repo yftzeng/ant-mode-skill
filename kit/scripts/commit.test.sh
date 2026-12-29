@@ -1013,6 +1013,45 @@ check "an uncommitted commit_msg_conventional= or commit_msg_subject_allow= comm
   '! scripts/commit.sh -q -m "Plain" -- x >/dev/null 2>"$T/cv8" && grep -q "uncommitted commit_msg_conventional=" "$T/cv8" && printf "gate=touch gate-ran\ncommit_msg_conventional=on\n" > .ant/config && ! scripts/commit.sh -q -m "feat: q" -- x >/dev/null 2>"$T/cv9" && grep -q "uncommitted commit_msg_subject_allow=" "$T/cv9" && [ "$(an)" = 8 ] && printf "gate=touch gate-ran\ncommit_msg_conventional=off\n" > .ant/config && scripts/commit.sh -q -m "Plain off" -- x .ant/config >/dev/null 2>&1 && [ "$(an)" = 9 ] || { cat "$T/cv8" "$T/cv9"; false; }'
 cd "$R" || exit 2
 
+# @S-gate-stdout-005 -- gate_refuse_pipe=on: commit.sh's own status is the
+# verdict (a --red commit runs no gate), so its stdout in a pipe is refused
+# before anything is read or run; a file, logged.sh, detach.sh and a pipe into
+# stdin commit as before. PIPESTATUS[0] is commit.sh's own rc.
+P=$(mkrepo pipe)
+cp "$SRC/logged.sh" "$SRC/detach.sh" "$SRC/lib-job-output.sh" "$P/scripts/"
+cd "$P" || exit 2
+pn() { git rev-list --count HEAD 2>/dev/null || echo 0; }
+mkdir -p .ant; printf 'gate=touch gate-ran\ngate_refuse_pipe=on\nlogs_dir=%s\n' "$T/pipelogs" > .ant/config
+echo 0 > p; gitc add .ant/config p; gitc commit -q --no-verify -m "chore: pipe repo"
+echo 1 > p
+check "gate_refuse_pipe=on: commit.sh | cat commits nothing, runs no gate, exits 2 naming commit.sh and logged.sh" \
+  'scripts/commit.sh -q -m "feat: p1" -- p 2>"$T/pp1" | cat >/dev/null; rc=${PIPESTATUS[0]}; [ "$rc" = 2 ] && [ "$(pn)" = 1 ] && [ ! -e gate-ran ] && grep -q "scripts/commit.sh" "$T/pp1" && grep -q "scripts/logged.sh" "$T/pp1" || { echo "rc=$rc"; cat "$T/pp1"; false; }'
+check "gate_refuse_pipe=on: a --red commit piped into tail commits nothing, exits 2" \
+  'printf "test: p (red)\n" | scripts/commit.sh --red -q -F - -- p 2>"$T/pp2" | tail -1 >/dev/null; rc=${PIPESTATUS[1]}; [ "$rc" = 2 ] && [ "$(pn)" = 1 ] || { echo "rc=$rc"; cat "$T/pp2"; false; }'
+check "gate_refuse_pipe=on: a command substitution commits nothing, exits 2" \
+  'o="$(scripts/commit.sh -q -m "feat: p3" -- p 2>"$T/pp3")"; rc=$?; [ "$rc" = 2 ] && [ "$(pn)" = 1 ] && [ -z "$o" ] || { echo "rc=$rc"; cat "$T/pp3"; false; }'
+check "gate_refuse_pipe=on: stdout to a file commits, with the message read from a pipe into stdin" \
+  'printf "feat: p4\n" | scripts/commit.sh -q -F - -- p >"$T/pp4" 2>&1 && [ "$(pn)" = 2 ] && [ -e gate-ran ] || { cat "$T/pp4"; false; }'
+echo 2 > p
+check "gate_refuse_pipe=on: under scripts/logged.sh it commits" \
+  'scripts/logged.sh pipecommit -- scripts/commit.sh -q -m "feat: p5" -- p >"$T/pp5" 2>&1 && [ "$(pn)" = 3 ] || { cat "$T/pp5" "$T/pipelogs/logged/pipecommit.log"; false; }'
+echo 3 > p
+check "gate_refuse_pipe=on: under scripts/detach.sh run it commits" \
+  'scripts/detach.sh run pipecommit -- scripts/commit.sh -q -m "feat: p6" -- p >"$T/pp6" 2>&1 && scripts/detach.sh wait pipecommit 60 >>"$T/pp6" 2>&1 && [ "$(pn)" = 4 ] || { cat "$T/pp6"; false; }'
+echo 4 > p
+printf 'gate=touch gate-ran\nlogs_dir=%s\n' "$T/pipelogs" > .ant/config; gitc add .ant/config; gitc commit -q --no-verify -m "chore: key absent"
+check "gate_refuse_pipe absent: commit.sh | cat commits as before" \
+  'scripts/commit.sh -q -m "feat: p7" -- p 2>"$T/pp7" | cat >/dev/null; rc=${PIPESTATUS[0]}; [ "$rc" = 0 ] && [ "$(pn)" = 6 ] || { echo "rc=$rc"; cat "$T/pp7"; false; }'
+echo 5 > p
+printf 'gate=touch gate-ran\ngate_refuse_pipe=off\nlogs_dir=%s\n' "$T/pipelogs" > .ant/config
+check "gate_refuse_pipe=off: commit.sh | cat commits as before" \
+  'scripts/commit.sh -q -m "feat: p8" -- p .ant/config 2>"$T/pp8" | cat >/dev/null; rc=${PIPESTATUS[0]}; [ "$rc" = 0 ] && [ "$(pn)" = 7 ] || { echo "rc=$rc"; cat "$T/pp8"; false; }'
+echo 6 > p
+printf 'gate=touch gate-ran\ngate_refuse_pipe=yes\nlogs_dir=%s\n' "$T/pipelogs" > .ant/config
+check "gate_refuse_pipe=yes (not on or off) commits nothing, exits 2 naming the key" \
+  'scripts/commit.sh -q -m "feat: p9" -- p .ant/config >"$T/pp9" 2>&1; rc=$?; [ "$rc" = 2 ] && [ "$(pn)" = 7 ] && grep -q "gate_refuse_pipe= takes on or off" "$T/pp9" || { echo "rc=$rc"; cat "$T/pp9"; false; }'
+cd "$R" || exit 2
+
 # A skip must never read as a pass: it is on the last line, with its reason.
 if [ "$nskip" -gt 0 ]; then echo "$pass passed, $fail failed, $nskip SKIPPED ($skipped)"; else echo "$pass passed, $fail failed"; fi
 [ "$fail" -eq 0 ]

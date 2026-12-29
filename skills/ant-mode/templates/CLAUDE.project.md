@@ -23,7 +23,7 @@ this team know. Where the two disagree, this file wins.
 ## Commits and branches
 
 - Commit messages: <language, Conventional Commits?> (ASCII only: `commit_msg_ascii=on`; Conventional Commits subjects: `commit_msg_conventional=on`, extra shapes in `commit_msg_subject_allow=<ERE>`; all in .ant/config)
-- Gate output: never piped (`gate_refuse_pipe=on` in .ant/config makes `scripts/precommit.sh` refuse a pipe; a gate of your own calls `scripts/gate-stdout.sh <name>` first)
+- Gate output: never piped (`gate_refuse_pipe=on` in .ant/config makes `scripts/precommit.sh` and `scripts/commit.sh` refuse a pipe; a gate of your own calls `scripts/gate-stdout.sh <name>` first)
 - Never push unless asked. "Commit" means commit only.
 - Branching: <trunk-based on main / a branch and PR per task>
 - <failing test committed first as `(red)`, then the implementation?>
