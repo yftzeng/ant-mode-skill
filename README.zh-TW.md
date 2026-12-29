@@ -135,6 +135,10 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.20.7 的變更
+
+- `scripts/commit.sh`:`.ant/config` 設 `gate_refuse_pipe=on` 時,stdout 是管線(`| tail`、`| cat`、command substitution)的 commit 會在讀 `-F -` 或跑 gate 之前 exit 2,所以不跑 gate 的 `--red` 或 covered commit 不會把管線的狀態當成自己的結果交回。導向檔案、終端機、`scripts/logged.sh` 與 `scripts/detach.sh` 照舊 commit;stdin 不檢查。這個鍵的其他值會被拒絕並指名。預設關閉。
+
 ## 0.20.6 的變更
 
 - `scripts/detach.sh`:送到背景工作 pid 檔的 HUP、INT 或 TERM 現在會停下整個工作,連同它的子程序。工作以自己的 process group leader 啟動,supervisor 把訊號轉送給那個 group(pid 為備援),所以不轉送就結束的 wrapper(例如 `logged.sh`)不再留下仍在執行的子程序。轉送訊號後,`.rc` 要等 group 清空才寫入;過了 `DETACH_TERM_GRACE` 秒(預設 10)仍在的成員會寫進工作 log,再送一次訊號會再轉送。自己結束的工作照舊立刻有 `.rc`。

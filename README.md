@@ -171,6 +171,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.7
+
+- `scripts/commit.sh`: with `gate_refuse_pipe=on` in `.ant/config`, a commit whose stdout is a pipe (`| tail`, `| cat`, a command substitution) exits 2 before it reads `-F -` or runs the gate, so a `--red` or covered commit, which runs no gate, cannot hand back the pipe's status as its verdict. A file redirect, a terminal, `scripts/logged.sh` and `scripts/detach.sh` commit as before; stdin is not looked at. Any other value of the key is refused, naming it. Off by default.
+
 ## Changes in 0.20.6
 
 - `scripts/detach.sh`: a HUP, INT or TERM sent to a detached job's pid file now stops the whole job, its children included. The job starts as the leader of its own process group and the supervisor forwards the signal to that group (the pid as a fallback), so a wrapper that dies without forwarding (such as `logged.sh`) no longer leaves its child running. After a forwarded signal `.rc` is written only once the group is empty; a member still alive after `DETACH_TERM_GRACE` seconds (default 10) is named in the job log, and a second signal forwards again. A job that exits by itself has `.rc` at once, as before.

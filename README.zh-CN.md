@@ -135,6 +135,10 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.20.7 的变更
+
+- `scripts/commit.sh`:`.ant/config` 设 `gate_refuse_pipe=on` 时,stdout 是管道(`| tail`、`| cat`、command substitution)的 commit 会在读 `-F -` 或运行 gate 之前 exit 2,所以不运行 gate 的 `--red` 或 covered commit 不会把管道的状态当成自己的结果交回。重定向到文件、终端、`scripts/logged.sh` 与 `scripts/detach.sh` 照旧 commit;stdin 不检查。这个键的其他值会被拒绝并指名。默认关闭。
+
 ## 0.20.6 的变更
 
 - `scripts/detach.sh`:发送到后台作业 pid 文件的 HUP、INT 或 TERM 现在会停止整个作业,连同它的子进程。作业以自己的 process group leader 启动,supervisor 把信号转发给那个 group(pid 为备用),所以不转发就退出的 wrapper(例如 `logged.sh`)不再留下仍在运行的子进程。转发信号后,`.rc` 要等 group 清空才写入;超过 `DETACH_TERM_GRACE` 秒(默认 10)仍存活的成员会写进作业 log,再发一次信号会再转发。自己退出的作业照旧立即有 `.rc`。
