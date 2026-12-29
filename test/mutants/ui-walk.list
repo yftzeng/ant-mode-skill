@@ -64,3 +64,36 @@
 @@ libexec/ant-records.sh
 - elif wjm="$(sed -n 's/^- journey: //p' "$wm" | head -1)"; [ "$wjm" != "$wj" ]; then
 + elif wjm="$(sed -n 's/^- journey: //p' "$wm" | head -1)"; false; then
+# S-evidence-056 (walkkit): the app keys -- trust, the base URL, seed, down on every exit.
+@@ kit/scripts/ui-walk.sh
+-   walk_trusted || { echo
++   true || { echo
+-     listed "$me" && return 0
++     return 0
+-     [ "$main" != "$me" ] && listed "$main" || return 1
++     [ "$main" != "$me" ] || return 1
+-   elif ! printf '%s\n' "$base_url" | LC_ALL=C grep -Eqx 'https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?'; then
++   elif ! printf '%s\n' "$base_url" | LC_ALL=C grep -Eq 'https?://'; then
+-   if [ "$urc" -ne 0 ]; then app_why=
++   if false; then app_why=
+-     if [ "$src" -ne 0 ]; then app_why=
++     if false; then app_why=
+-     [ "$drc" -eq 0 ] || cleanup=
++     true || cleanup=
+- [ -z "$app_why" ] || { ran=no why="$app_why"; }
++ [ -z "$app_why" ] || { ran=no; }
+-     app_up=""
++     :
+- [ -z "$up_cmd" ] || app_down
++ true || app_down
+-   unset UI_WALK_SEED UI_WALK_CREDENTIALS
++   :
+# Review r1 (walkkit): opus H1, M1; sonnet L1.
+-     [ -z "$urc" ] || [ "$urc" -eq 0 ] || return 0
++     :
+-       [ "$(cd -P "$w" 2>/dev/null && pwd -P)" = "$me" ] && return 0
++       return 0
+- wconf() { [ -f .ant/config ] && [ ! -L .ant/config ] || return 0;
++ wconf() { [ -f .ant/config ] || return 0;
+- [ -z "$app_why" ] || { routes="" steps="" nsteps=0; }
++ :

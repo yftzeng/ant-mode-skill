@@ -98,7 +98,7 @@ Before code, list each touch point as enter -> act -> feedback -> leave, who alr
 2. Reachable: name the path the target role takes to the control.
 3. Permission-honest, where roles exist: the UI shows exactly what the backend grants.
 4. I18n, where the product is localized: every user-visible string in every locale.
-5. Verified: the gate green, the gate for this change green, the outcome walked, and each UI journey walked: VERIFIED, NOT VERIFIED or INCONCLUSIVE in `.ant/work/<name>/walk`, the last two naming what they need (listed debt). A gate that did not run is not green.
+5. Verified: the gate green, the gate for this change green, the outcome walked, and each UI journey walked: VERIFIED, NOT VERIFIED or INCONCLUSIVE in `.ant/work/<name>/walk`, the last two naming what they need (listed debt). A gate that did not run is not green. App: `walk_{up,seed,down}_cmd=`.
 6. Compliance, where it applies: supply chain audit, the audit and accounting view, logs + metrics + traces, and every new signal has a reader.
 7. Synced: spec, glossary and lessons updated when behaviour or terms change.
 

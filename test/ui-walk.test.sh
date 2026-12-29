@@ -163,7 +163,7 @@ awalk() {  # <journey> [ui-walk args before --], walker appwalk.sh
   echo $? > "$T/w.rc"
 }
 # The newest walk of journey app: many walks in one second end -2 ... -10, which ls sorts before -9.
-awdir() { ls -td .ant/work/walk/ui/*-app* 2>/dev/null | head -1; }
+awdir() { ls -td .ant/work/walk/ui/*-app* 2>/dev/null | sed -n 1p; }
 calls() { [ "$(paste -sd'|' - < "$A" 2>/dev/null)" = "$1" ] || { echo "calls: $(paste -sd'|' - < "$A" 2>/dev/null)"; false; }; }
 nd="$(ls -d .ant/work/walk/ui/* | wc -l)"
 awalk app
@@ -182,7 +182,7 @@ awalk app --app other --seed logins --seed fair-use-audit
 check "ui-walk: --app names the app; each --seed flag follows the name" 'rc 0 && calls "up other|seed other logins fair-use-audit|walk|down other" || { cat "$T/w"; false; }'
 UI_WALK_CREDENTIALS=stale awalk app --role nobody
 d="$(awdir)"
-check "ui-walk: a role the seed printed no line for leaves UI_WALK_CREDENTIALS unset" 'rc 0 && cut -d"|" -f2 "$d/env.txt" | grep -qx unset'
+check "ui-walk: a role the seed printed no line for leaves UI_WALK_CREDENTIALS unset" 'rc 0 && [ "$(cut -d"|" -f2 "$d/env.txt")" = unset ]'
 for u in "http://127.0.0.1:3299/x" "ftp://h:1" "http://h:1 rm" "" "http://"; do
   FAKE_URL="$u" awalk app
   d="$(awdir)"
