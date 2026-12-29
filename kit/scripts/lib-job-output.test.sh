@@ -541,4 +541,55 @@ esac
 kill "$(cat "$ROOT/logs/detach/inflight.pid")" 2>/dev/null || true
 "$D" wait inflight 20 >/dev/null 2>&1 || true
 
+# --- a signal to the pid file stops the WHOLE job, through a wrapper ----------
+# docubank 2026-12-29 03:55: `detach.sh run X -- scripts/logged.sh ... -- ant
+# evidence` got TERM, wrote rc 143, and ant evidence lived on and took the heavy
+# slot 15 min later. The forward reached logged.sh only, which dies on TERM and
+# forwards nothing. Each child pid is read from a file the job writes, and only
+# those pids are cleaned up here.
+_alive_pidfile() { [ -s "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+_reap_pidfile() { [ -s "$1" ] && kill -KILL "$(cat "$1")" 2>/dev/null || true; }
+# @S-detach-004
+"$D" run grp -- "$L" grp -- bash -c 'echo $$ > "$0/grp.job"; sleep 30 & echo $! > "$0/grp.gc"; wait' "$ROOT" >/dev/null 2>&1
+n=0; while [ ! -s "$ROOT/grp.gc" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n+1)); done
+kill -TERM "$(cat "$ROOT/logs/detach/grp.pid")" 2>/dev/null
+rc=0; "$D" wait grp 20 >/dev/null 2>&1 || rc=$?
+left=""; _alive_pidfile "$ROOT/grp.job" && left="$left job"; _alive_pidfile "$ROOT/grp.gc" && left="$left child"
+[ "$rc" = 143 ] && [ "$(cat "$ROOT/logs/detach/grp.rc" 2>/dev/null)" = 143 ] && [ -z "$left" ] \
+  && ok "TERM to the pid file stops the whole job through logged.sh, and .rc comes after it" \
+  || bad "TERM to the pid file stops the whole job through logged.sh, and .rc comes after it" \
+        "wait=$rc file=$(cat "$ROOT/logs/detach/grp.rc" 2>/dev/null) still alive:${left:- none}"
+_reap_pidfile "$ROOT/grp.gc"; _reap_pidfile "$ROOT/grp.job"
+
+# @S-detach-005
+# The child ignores TERM; the job itself dies of it. The verdict waits, the log
+# says why, and a second signal (INT, which the child does not ignore) is
+# forwarded to the group again.
+DETACH_TERM_GRACE=1 "$D" run stuck -- bash -c '( trap "" TERM; exec sleep 30 ) & echo $! > "$0/stuck.gc"; wait' "$ROOT" >/dev/null 2>&1
+n=0; while [ ! -s "$ROOT/stuck.gc" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n+1)); done
+sleep 0.3
+kill -TERM "$(cat "$ROOT/logs/detach/stuck.pid")" 2>/dev/null
+rc=0; "$D" wait stuck 3 >/dev/null 2>&1 || rc=$?
+[ "$rc" = 124 ] && [ ! -f "$ROOT/logs/detach/stuck.rc" ] && _alive_pidfile "$ROOT/stuck.gc" \
+  && grep -q "process group .* still alive" "$ROOT/logs/detach/stuck.log" \
+  && ok "a group member that outlives TERM keeps .rc back, and the log says it is still alive" \
+  || bad "a group member that outlives TERM keeps .rc back, and the log says it is still alive" \
+        "wait=$rc rc-file=$(cat "$ROOT/logs/detach/stuck.rc" 2>/dev/null) log=[$(cat "$ROOT/logs/detach/stuck.log" 2>/dev/null)]"
+kill -INT "$(cat "$ROOT/logs/detach/stuck.pid")" 2>/dev/null || true
+rc=0; "$D" wait stuck 20 >/dev/null 2>&1 || rc=$?
+[ "$rc" = 143 ] && ! _alive_pidfile "$ROOT/stuck.gc" \
+  && ok "a second signal is forwarded to the group again, and .rc then holds the job's status" \
+  || bad "a second signal is forwarded to the group again, and .rc then holds the job's status" \
+        "wait=$rc child alive: $(_alive_pidfile "$ROOT/stuck.gc" && echo yes || echo no)"
+_reap_pidfile "$ROOT/stuck.gc"
+
+# @N-detach-002
+"$D" run selfexit -- bash -c 'sleep 30 & echo $! > "$0/selfexit.gc"; exit 3' "$ROOT" >/dev/null 2>&1
+rc=0; t0=$SECONDS; "$D" wait selfexit 20 >/dev/null 2>&1 || rc=$?
+[ "$rc" = 3 ] && [ $((SECONDS - t0)) -lt 5 ] && _alive_pidfile "$ROOT/selfexit.gc" \
+  && ok "a job that exits by itself has .rc at once, its background child still running" \
+  || bad "a job that exits by itself has .rc at once, its background child still running" \
+        "wait=$rc after $((SECONDS - t0))s"
+_reap_pidfile "$ROOT/selfexit.gc"
+
 echo; echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
