@@ -135,6 +135,11 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.20.5 的变更
+
+- `ant evidence --batch` 让生成的 spec index 通过 moved 检查:工作中的 `.ant/config` 与成员分叉点配置里的 `index=` 指向同一路径,且它在成员的 tree 与 HEAD 的 tree 里都是普通文本文件时,各自新增 scenario(因而改写 index)的成员可以合成一批,不再被拒绝为「changed above it in the stack」。其他路径、链接、或被顶层改动的 `index=` 照旧拒绝。`ant spec index` 写不进 index 时 exit 1,批次顶层也会拒绝这次运行写不进或必须改写的 index。
+- `ant backlog`:已声明的 plan 若未完成条目全是 review LOW、低优先级(`backlog_low_pri=`,默认 `P3 P4`)或处于时间闸门中,在 `show`、`--plans-md` 与 task 标题显示为 `<name>_low`(`--plans` 多出 `low` 与 `display`),`ant backlog tasks` 把它排在有实际工作的 plan 之后,声明的排名不变。`backlog_low_re=` 与 `backlog_trust_re=` 可调整匹配;信任边界的条目会让 plan 保持实际工作。每个读取端都在下一个标题处结束一个条目,所以后面标题下的时间标记不再挡住上方的条目。
+
 ## 0.20.4 的变更
 
 - `scripts/commit.sh` 只在以下条件都成立时才接受 batch land 的 gate cover:`batch_land_env=` 标记等于 main checkout 的 `<logs_dir>/detach` 下 `main-busy.d/owner` 的第一行、该行是 land wrapper 的格式 `wt-land-batch pid <pid> ...`、且 `<pid>` 是这次 commit 正在运行的上层进程。手动取得的 claim、被终止的 land 留下的 claim、链接形式的 `main-busy.d` 或 owner 文件、或未 commit 的 `logs_dir=`(改从 HEAD 的 `.ant/config` 读取)都不再 cover gate,改为运行 gate。被拒绝的未 commit 配置 key 打印的值不含控制字符或 bidi 字符。

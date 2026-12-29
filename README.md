@@ -171,6 +171,11 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.5
+
+- `ant evidence --batch` lets the generated spec index through the moved check: when `index=` in the working `.ant/config` and in the member's from-point config name the same path, and it is a regular text file in the member's tree and in HEAD's, members that each add a scenario (and so rewrite the index) batch instead of refusing "changed above it in the stack". Any other path, a link, or an `index=` the top moved is refused as before. `ant spec index` exits 1 when it cannot write the index, and a batch top refuses an index its run could not write or had to rewrite.
+- `ant backlog`: a declared plan whose open entries are all review LOWs, a low priority (`backlog_low_pri=`, default `P3 P4`) or time-gated reads `<name>_low` in `show`, `--plans-md` and the task subject (`--plans` adds `low` and `display`), and `ant backlog tasks` orders it after the plans with real work, keeping its declared rank. `backlog_low_re=` and `backlog_trust_re=` tune the match; a trust-boundary entry keeps a plan real. An entry now ends at the next heading for every reader, so a clock line under a later heading no longer time-gates the entry above it.
+
 ## Changes in 0.20.4
 
 - `scripts/commit.sh` takes a batch land's gate cover only when the `batch_land_env=` marker equals the first line of the `main-busy.d/owner` claim in the main checkout's `<logs_dir>/detach`, that line has the land wrapper's shape `wt-land-batch pid <pid> ...`, and `<pid>` is a running ancestor of the commit. A claim taken by hand, one left by a killed land, a linked `main-busy.d` or owner file, or an uncommitted `logs_dir=` (it is read from HEAD's `.ant/config`) no longer covers the gate; the gate runs instead. A refused uncommitted config key prints its values without control or bidi characters.
