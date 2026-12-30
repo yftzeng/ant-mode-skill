@@ -56,12 +56,17 @@ check "agents: ant-finder is a haiku agent for where-is-X searches, Read/Grep/Gl
   '[ -f "$F" ] && FM="$(fm "$F")" && grep -qx "name: ant-finder" <<<"$FM" && grep -q "^description: .*WHERE.*path:line" <<<"$FM" && grep -q "^description: .*\"no\" or \"none\"" <<<"$FM" && grep -qx "model: haiku" <<<"$FM" && grep -qx "tools: Read, Grep, Glob" <<<"$FM" && [ "$(sed -n "s/^autoCompactWindow: //p" <<<"$FM")" = "$want" ]'
 check "agents: ant-finder never states a negative, runs a positive control, names what it did not search, has no shell" \
   '[ -f "$F" ] && grep -qF "Never state a negative as a fact" "$F" && grep -qF "not found by the queries above" "$F" && grep -qF "positive control" "$F" && grep -qF "including the ones that returned 0" "$F" && grep -qF "gitignored and hidden files" "$F" && grep -qF "You have no shell" "$F" && grep -qF "process table" "$F"'
-# Read-only by its tools, not by its instructions (review M1 of 0.20.9): no
-# tools key but the one line above, no disallow list to widen, and the body
+# Read-only by its tools, not by its instructions (review M1 of 0.20.9): the
+# frontmatter keys are exactly these five, so no key that adds tools back
+# (memory: adds Read, Write and Edit; background:, any later key) and no second
+# tools line slips in (finderfix r1, opus-lens M1 and sonnet L2); every line is
+# one of those keys (no YAML "? key" or indented form), and no "---" inside a
+# value, where Claude Code's frontmatter regex would end early and drop the
+# tools line, inheriting every tool (finderfix r2, opus-lens M1 and L1); and the body
 # names no shell command, so it cannot hand the model a writing form
 # (find -exec, git log --output=, sed -i) that a later Bash entry would run.
-check "agents: ant-finder's frontmatter grants no other tool, and its body names no shell command or writing form" \
-  '[ -f "$F" ] && [ "$(grep -c "^tools:" <<<"$(fm "$F")")" = 1 ] && ! grep -qiE "^(disallowedTools|mcpServers|permissionMode):" <<<"$(fm "$F")" && ! grep -qE "(^|[^[:alnum:]])Bash([^[:alnum:]]|\$)|\`(rg|grep|find|ls|stat|wc|head|tail|sed|awk|git|ps|pgrep|xargs|tee)[ \`]|-exec|--output|sed -i" <<<"$(awk "NR==1&&/^---\$/{f=1;next} f&&/^---\$/{f=0;b=1;next} b" "$F")"'
+check "agents: ant-finder's frontmatter has only name, description, model, tools and autoCompactWindow, and its body names no shell command or writing form" \
+  '[ -f "$F" ] && [ "$(sed -n "s/^\([^[:space:]#][^:]*\):.*/\1/p" <<<"$(fm "$F")" | sort | tr "\n" " ")" = "autoCompactWindow description model name tools " ] && [ -z "$(grep -vE "^(name|description|model|tools|autoCompactWindow): " <<<"$(fm "$F")")" ] && ! grep -qF -- "---" <<<"$(fm "$F")" && ! grep -qE "(^|[^[:alnum:]])Bash([^[:alnum:]]|\$)|\`(rg|grep|find|ls|stat|wc|head|tail|sed|awk|git|ps|pgrep|xargs|tee)[ \`]|-exec|--output|sed -i" <<<"$(awk "NR==1&&/^---\$/{f=1;next} f&&/^---\$/{f=0;b=1;next} b" "$F")"'
 O="$P/skills/ant-mode/references/orchestration.md"
 check "orchestration: one fresh agent per phase, never resume a multi-day agent, a lock or queue wait ends the run" \
   'grep -q "one fresh agent (\`ant-worker\`)" "$O" && grep -q "Never resume a multi-day agent" "$O" && grep -q "A lock or a queue wait ends the run" "$O"'
