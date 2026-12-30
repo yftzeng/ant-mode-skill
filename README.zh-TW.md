@@ -135,6 +135,10 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.20.12 的變更
+
+- `ant wt new|check|test|land|rm <name>`(feature wt,docubank `scripts/wt.sh` 的通用部分):一個變更的短期 worktree,位於 `<parent>/<repo>-wt-<name>`、分支 `<name>`。`new` 從主線建立並執行 `wt_setup_cmd=`;`test` 在其中執行 `wt_test_cmd=`;`check` 列出超過 `wt_max_age_hours=`(預設 24)、有未提交改動、落後主線,或已落地可 rm 的 worktree(只警告);`land` 在 `wt_claim=`(預設 `main-busy`)認領下,透過 `scripts/commit.sh --change <name>` 把分支以一個 commit 放上主線,拒絕不是以主線 HEAD 為基底的分支(從不替你 rebase)、有改動的 worktree 或主 checkout,以及改動 `scripts/commit.sh` 或 pre-commit hook 的分支;commit.sh 沒有提交時把主 checkout 還原。`rm` 刪除 worktree 與分支後執行 `wt_teardown_cmd=`;worktree 有改動,或其分支或 detached HEAD 上有內容不在主線、也不在它的某次落地裡的 commit 時拒絕(什麼都不刪;`--force` 丟棄並列出丟棄了什麼)。submodule `ignore=`、diff driver 與 textconv 都不會遮住工作;git 讀不了歷史時 rm 與 check 會明說(exit 2)。各 key 只在你信任的 repo 裡執行,拆成字詞、不經 shell。kit 腳本沒有變:有釘版的 repo 重新釘版,不必重新 vendor。
+
 ## 0.20.11 的變更
 
 - `ant batch changes | bisect -- <check...>`(feature batch,從 docubank 的 `scripts/batch.sh` 搬來):主線上的完整 gate 紅了時,批次就是最新一個 tree 帶有 `batch_layer=`(預設 `ci`)通過 `ant verdict` 的 commit 之後的 first-parent commit。`changes` 列出它們與 `batch_trailers=` 指定的 trailer(預設 `Change`);`bisect` 在暫用 worktree `<parent>/<repo>-wt-bisect`(自建自刪,或沿用本 repo 已存在的乾淨 worktree 並放回原處)以二分法跑你指定的檢查,指出第一個失敗的 commit 與要跑的 revert。在 HEAD 通過、或在綠色基準也失敗的檢查會被拒絕並印出最後幾行;某次探測讓 worktree 變髒、exit 124 以上(逾時、無法測、沒跑、被殺),或失敗且有一行符合 `batch_noverdict=`,就停下、不指認任何 commit。每個 repo 同時只有一個 bisect(git common dir 裡的鎖,直接拒絕、不等待);呼叫者匯出的 `GIT_DIR` 會被拿掉。只在你信任的 repo 裡執行;不執行 `.ant/config` 裡的任何指令。kit 腳本沒有變:有釘版的 repo 重新釘版,不必重新 vendor。
