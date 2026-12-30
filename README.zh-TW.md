@@ -135,6 +135,10 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.20.11 的變更
+
+- `ant batch changes | bisect -- <check...>`(feature batch,從 docubank 的 `scripts/batch.sh` 搬來):主線上的完整 gate 紅了時,批次就是最新一個 tree 帶有 `batch_layer=`(預設 `ci`)通過 `ant verdict` 的 commit 之後的 first-parent commit。`changes` 列出它們與 `batch_trailers=` 指定的 trailer(預設 `Change`);`bisect` 在暫用 worktree `<parent>/<repo>-wt-bisect`(自建自刪,或沿用本 repo 已存在的乾淨 worktree 並放回原處)以二分法跑你指定的檢查,指出第一個失敗的 commit 與要跑的 revert。在 HEAD 通過、或在綠色基準也失敗的檢查會被拒絕並印出最後幾行;某次探測讓 worktree 變髒、exit 124 以上(逾時、無法測、沒跑、被殺),或失敗且有一行符合 `batch_noverdict=`,就停下、不指認任何 commit。每個 repo 同時只有一個 bisect(git common dir 裡的鎖,直接拒絕、不等待);呼叫者匯出的 `GIT_DIR` 會被拿掉。只在你信任的 repo 裡執行;不執行 `.ant/config` 裡的任何指令。kit 腳本沒有變:有釘版的 repo 重新釘版,不必重新 vendor。
+
 ## 0.20.10 的變更
 
 - `agents/ant-finder.md`:唯讀靠工具,不靠指示。工具只有 Read、Grep 與 Glob,拿掉 Bash(0.20.9 允許的 `find` 與 `git log`,其 `-exec` 與 `--output=` 會寫檔)。它沒有 shell:檔案時間、git 歷史、行程表、測試、建置、資料庫與網路,一律寫出指令交給呼叫者執行。`test/context-diet.test.sh` 把它的 frontmatter 限定為 name、description、model、tools 與 autoCompactWindow 五個鍵(不得有會加上 Write 與 Edit 的 `memory:`),每行一個 `key: value`,值裡不得有 `---`。kit 腳本沒有變:有釘版的 repo 重新釘版,不必重新 vendor。

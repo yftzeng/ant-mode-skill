@@ -171,6 +171,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.11
+
+- `ant batch changes | bisect -- <check...>` (feature batch, moved from docubank's `scripts/batch.sh`): when the full gate on the mainline is red, the batch is the first-parent commits since the newest one whose tree has a passing `ant verdict` of `batch_layer=` (default `ci`). `changes` lists them with the trailers `batch_trailers=` names (default `Change`); `bisect` runs the check you name on them, binary search, in the scratch worktree `<parent>/<repo>-wt-bisect` (made and removed, or an existing clean one of this repository used and put back), and names the first commit it fails on with the revert to run. A check that passes on HEAD or fails on the green base is refused with its last lines; a probe that leaves the worktree dirty, exits 124 or more (timed out, cannot test, not run, killed) or fails with a line matching `batch_noverdict=` stops it with no culprit. One bisect per repository (a lock in the git common directory, refused, never waited on); an exported `GIT_DIR` is dropped. Only in a repository you trusted; it runs no command from `.ant/config`. No kit script changed: pinned repositories re-pin, nothing to re-vendor.
+
 ## Changes in 0.20.10
 
 - `agents/ant-finder.md`: read-only by its tools, not by its instructions. Its tools are Read, Grep and Glob; Bash is gone (0.20.9 allowed `find` and `git log`, whose `-exec` and `--output=` write). It has no shell: a file's age, git history, the process table, tests, builds, databases and the network it names for the caller to run. `test/context-diet.test.sh` holds its frontmatter to exactly name, description, model, tools and autoCompactWindow (no `memory:`, which adds Write and Edit), one `key: value` per line and no `---` inside a value. No kit script changed: pinned repositories re-pin, nothing to re-vendor.

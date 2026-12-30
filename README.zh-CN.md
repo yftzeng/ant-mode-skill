@@ -135,6 +135,10 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.20.11 的变更
+
+- `ant batch changes | bisect -- <check...>`(feature batch,从 docubank 的 `scripts/batch.sh` 搬来):主线上的完整 gate 红了时,批次就是最新一个 tree 带有 `batch_layer=`(默认 `ci`)通过 `ant verdict` 的 commit 之后的 first-parent commit。`changes` 列出它们与 `batch_trailers=` 指定的 trailer(默认 `Change`);`bisect` 在临时 worktree `<parent>/<repo>-wt-bisect`(自建自删,或沿用本仓库已存在的干净 worktree 并放回原处)以二分法跑你指定的检查,指出第一个失败的 commit 与要跑的 revert。在 HEAD 通过、或在绿色基准也失败的检查会被拒绝并打印最后几行;某次探测让 worktree 变脏、exit 124 以上(超时、无法测、没跑、被杀),或失败且有一行符合 `batch_noverdict=`,就停下、不指认任何 commit。每个仓库同时只有一个 bisect(git common dir 里的锁,直接拒绝、不等待);调用者导出的 `GIT_DIR` 会被去掉。只在你信任的仓库里执行;不执行 `.ant/config` 里的任何命令。kit 脚本没有变:有钉版的仓库重新钉版,不必重新 vendor。
+
 ## 0.20.10 的变更
 
 - `agents/ant-finder.md`:只读靠工具,不靠指示。工具只有 Read、Grep 与 Glob,去掉 Bash(0.20.9 允许的 `find` 与 `git log`,其 `-exec` 与 `--output=` 会写文件)。它没有 shell:文件时间、git 历史、进程表、测试、构建、数据库与网络,一律写出命令交给调用者执行。`test/context-diet.test.sh` 把它的 frontmatter 限定为 name、description、model、tools 与 autoCompactWindow 五个键(不得有会加上 Write 与 Edit 的 `memory:`),每行一个 `key: value`,值里不得有 `---`。kit 脚本没有变:有钉版的仓库重新钉版,不必重新 vendor。
