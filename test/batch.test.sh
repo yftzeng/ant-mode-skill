@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# ant batch changes | bisect (feature: batch), in a scratch repository whose
+# green full run is an ant verdict record. No network.
+set -uo pipefail
+HOME_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ANT="$HOME_DIR/bin/ant"
+T="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "$T" 2>/dev/null || :' EXIT
+pass=0 fail=0
+ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }
+bad() { fail=$((fail+1)); printf 'FAIL %s\n     %s\n' "$1" "${2:-}"; [ -z "${MUTANTS_FAIL_FAST:-}" ] || exit 1; }
+export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+: > "$GIT_CONFIG_GLOBAL"
+unset BATCH_LIMIT
+R="$T/repo"; WT="$T/repo-wt-bisect"; mkdir -p "$R/.ant"
+cd "$R" || exit 2
+git init -q -b main . && printf '.ant/work/\n' > .gitignore && : > .ant/config && git add -A && git commit -qm base
+git config --global --add ant.trustedRepo "$R"
+B() { "$ANT" batch "$@"; }
+commit() { echo "$1" > "f$1"; [ -z "${2:-}" ] || echo "$2" > bad; git add -A; git commit -qm "change $1" -m "Change: c$1"$'\n'"Worktree: w$1"; }
+green() { "$ANT" verdict record "${1:-ci}" "$(git rev-parse 'HEAD^{tree}')" --rc 0 --cmd "make ci" > /dev/null; }
+# The check's log is a temporary file: under TMPDIR, which must be empty again.
+export TMPDIR="$T/tmp"; mkdir -p "$TMPDIR"
+leftover() { [ -e "$WT" ] || [ -n "$(ls -A "$TMPDIR")" ]; }
+CHECK=(sh -c '! test -f bad')
+
+# @S-batch-002 -- no green base: every commit, said
+commit 1
+out="$(B changes 2>&1)"; rc=$?
+[ "$rc" = 0 ] && grep -q "change 1" <<<"$out" && [ "$(tail -1 <<<"$out")" = "ant batch: 2 commit(s), no green base" ] \
+  && ok "no green base: every commit is listed, said on the last line" || bad "no green base rc=$rc" "$out"
+# @S-batch-004 -- no green base: bisect refuses, makes nothing
+out="$(B bisect -- "${CHECK[@]}" 2>&1)"; rc=$?
+[ "$rc" = 2 ] && grep -q "no green base to bisect from" <<<"$out" && [ "$(tail -1 <<<"$out")" = "ant batch bisect: FAILED" ] && ! leftover \
+  && ok "bisect without a green base is refused, nothing made" || bad "bisect no base rc=$rc" "$out"
+
+green; g1="$(git rev-parse --short HEAD)"
+commit 2; commit 3 broken; commit 4; commit 5
+c3="$(git rev-parse --short HEAD~2)"
+
+# @S-batch-001
+out="$(B changes 2>&1)"; rc=$?
+[ "$rc" = 0 ] && grep -qx "batch: since $g1 change 1 (its tree has a passing ci verdict)" <<<"$out" \
+  && grep -q "^  [0-9a-f]* change 2$" <<<"$out" && grep -q "^  [0-9a-f]* change 5$" <<<"$out" && ! grep -q "^  [0-9a-f]* change 1$" <<<"$out" \
+  && [ "$(grep -n 'change 2$' <<<"$out" | cut -d: -f1)" -lt "$(grep -n 'change 5$' <<<"$out" | cut -d: -f1)" ] \
+  && grep -qx "      Change: c3" <<<"$out" && ! grep -q "Worktree: w3" <<<"$out" \
+  && [ "$(tail -1 <<<"$out")" = "ant batch: 4 commit(s) since $g1" ] \
+  && ok "changes: the commits since the green tree, oldest first, with the Change trailer" || bad "changes rc=$rc" "$out"
+printf 'batch_trailers=Change,Worktree\n' > .ant/config
+out="$(B changes 2>&1)"
+grep -qx "      Change: c3 Worktree: w3" <<<"$out" && ok "batch_trailers= names the trailers shown" || bad "batch_trailers" "$out"
+printf 'batch_layer=full\n' > .ant/config
+out="$(B changes 2>&1)"
+[ "$(tail -1 <<<"$out")" = "ant batch: 6 commit(s), no green base" ] && ok "batch_layer= names the verdict layer looked up" || bad "batch_layer" "$out"
+: > .ant/config
+
+# @S-batch-003
+out="$(B bisect -- "${CHECK[@]}" 2>&1)"; rc=$?
+[ "$rc" = 0 ] && grep -qx "batch: first red commit $c3 change 3" <<<"$out" && grep -q "Change: c3" <<<"$out" \
+  && grep -qx "  revert: git revert --no-commit $c3 && scripts/commit.sh -F - -- <paths>; or fix forward" <<<"$out" \
+  && grep -q "^  FAIL  $c3 change 3" <<<"$out" \
+  && [ "$(tail -1 <<<"$out")" = "ant batch bisect: OK" ] && ! leftover \
+  && ok "bisect names the first commit the check fails on, removes its worktree and log" || bad "bisect rc=$rc" "$out"
+[ "$(git worktree list --porcelain | grep -c '^worktree ')" = 1 ] && ok "  ... and the worktree is pruned from git" || bad "worktree pruned" "$(git worktree list)"
+
+# @S-batch-004 -- checks that do not tell the batch apart
+out="$(B bisect -- true 2>&1)"; rc=$?
+[ "$rc" = 2 ] && grep -qx "batch: the check passes on HEAD -- it is not what turned the batch red" <<<"$out" && ! grep -q "first red" <<<"$out" \
+  && [ "$(tail -1 <<<"$out")" = "ant batch bisect: FAILED" ] && ! leftover \
+  && ok "a check that never fails is refused, said so" || bad "never fails rc=$rc" "$out"
+out="$(B bisect -- false 2>&1)"; rc=$?
+[ "$rc" = 2 ] && grep -qx "batch: the check fails on the green base $g1 too -- it does not tell the batch apart" <<<"$out" && ! leftover \
+  && ok "a check that fails on the green base too is refused" || bad "fails on base rc=$rc" "$out"
+
+# @S-batch-005 -- dirty, and no verdict
+out="$(B bisect -- sh -c 'echo x >> f1; ! test -f bad' 2>&1)"; rc=$?
+[ "$rc" = 2 ] && grep -q "^batch: the check left $WT dirty, so [0-9a-f]* cannot be checked out -- make the check clean up after itself$" <<<"$out" \
+  && ! grep -q "first red" <<<"$out" && [ "$(tail -1 <<<"$out")" = "ant batch bisect: FAILED" ] && ! leftover \
+  && ok "a check that leaves the worktree dirty stops the bisect, worktree removed" || bad "dirty rc=$rc" "$out"
+printf 'batch_noverdict=^wt: a deploy chain is running\n' > .ant/config
+out="$(B bisect -- sh -c 'case "$(git log -1 --format=%s)" in "change 3"|"change 4") printf "wt: a deploy chain is running (pid 1)\033[1m\n"; exit 3;; esac; ! test -f bad' 2>&1)"; rc=$?
+[ "$rc" = 2 ] && grep -q "^batch: the check gave no verdict at [0-9a-f]*: wt: a deploy chain is running (pid 1)\[1m -- rerun the bisect once that clears$" <<<"$out" \
+  && ! grep -q "first red" <<<"$out" && [ "$(tail -1 <<<"$out")" = "ant batch bisect: FAILED" ] && ! leftover \
+  && ok "a line matching batch_noverdict= is no verdict: FAILED, no culprit, control characters removed" || bad "noverdict rc=$rc" "$out"
+out="$(B bisect -- sh -c 'echo "wt: a deploy chain is running"; ! test -f bad' 2>&1)"; rc=$?
+[ "$rc" = 0 ] && grep -q "first red commit $c3" <<<"$out" && ok "  ... only on a non-zero exit: a passing check that says it is still a pass" || bad "noverdict on pass rc=$rc" "$out"
+: > .ant/config
+
+# @S-batch-006 -- an existing worktree is used and kept; dirty or foreign refused
+git worktree add -q --detach "$WT" HEAD
+out="$(B bisect -- "${CHECK[@]}" 2>&1)"; rc=$?
+[ "$rc" = 0 ] && grep -q "first red commit $c3" <<<"$out" && [ -d "$WT" ] && [ -z "$(git -C "$WT" status --porcelain)" ] \
+  && ok "an existing clean worktree is used and kept" || bad "existing wt rc=$rc" "$out"
+echo dirt > "$WT/dirt"
+out="$(B bisect -- "${CHECK[@]}" 2>&1)"; rc=$?
+[ "$rc" = 2 ] && grep -qx "batch: $WT has uncommitted work" <<<"$out" && [ -e "$WT/dirt" ] && ok "a dirty existing worktree is refused, left as it is" || bad "dirty wt rc=$rc" "$out"
+git worktree remove --force "$WT"
+mkdir -p "$WT" && git -C "$WT" init -q && echo keep > "$WT/keep"
+out="$(B bisect -- "${CHECK[@]}" 2>&1)"; rc=$?
+[ "$rc" = 2 ] && grep -qx "batch: $WT is not a worktree of this repository" <<<"$out" && [ -e "$WT/keep" ] && ok "a directory that is not this repository's worktree is refused, kept" || bad "foreign wt rc=$rc" "$out"
+rm -rf "$WT"
+
+# @S-batch-007 -- refusals
+for kv in 'batch_layer=Bad!' 'batch_trailers=Change,,x' 'batch_noverdict=a[' ; do
+  printf '%s\n' "$kv" > .ant/config
+  out="$(B changes 2>&1)"; rc=$?
+  [ "$rc" = 2 ] && grep -qF "${kv%%=*}" <<<"$out" && grep -qF "${kv#*=}" <<<"$out" && ok "refused: $kv" || bad "refused $kv rc=$rc" "$out"
+done
+: > .ant/config
+for l in 0 abc 10001; do
+  out="$(BATCH_LIMIT=$l B changes 2>&1)"; rc=$?
+  [ "$rc" = 2 ] && grep -q "BATCH_LIMIT=$l" <<<"$out" && ok "refused: BATCH_LIMIT=$l" || bad "BATCH_LIMIT=$l rc=$rc" "$out"
+done
+out="$(BATCH_LIMIT=2 B changes 2>&1)"
+[ "$(tail -1 <<<"$out")" = "ant batch: 2 commit(s), no green base" ] && ok "BATCH_LIMIT bounds the search" || bad "BATCH_LIMIT=2" "$out"
+B bisect > /dev/null 2>&1; r1=$?; B bisect -- > /dev/null 2>&1; r2=$?; B nope > /dev/null 2>&1; r3=$?; B > /dev/null 2>&1; r4=$?
+[ "$r1$r2$r3$r4" = 2222 ] && ok "usage: bisect without a check, unknown subcommand, none" || bad "usage" "$r1$r2$r3$r4"
+printf 'batch_layer=ci\n' > .ant/config
+: > "$GIT_CONFIG_GLOBAL"
+out="$(B changes 2>&1)"; rc=$?
+[ "$rc" = 2 ] && grep -q "^ant batch: this repository is not trusted -- its .ant/config is not read; trust it with: git config --global --add ant.trustedRepo" <<<"$out" \
+  && ok "an untrusted repository is refused, with the command that trusts it" || bad "untrusted rc=$rc" "$out"
+out="$(B bisect -- touch "$T/ran" 2>&1)"; rc=$?
+[ "$rc" = 2 ] && [ ! -e "$T/ran" ] && ok "  ... and bisect runs no check there" || bad "untrusted bisect rc=$rc" "$out"
+
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]
