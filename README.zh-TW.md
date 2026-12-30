@@ -135,6 +135,10 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.20.10 的變更
+
+- `agents/ant-finder.md`:唯讀靠工具,不靠指示。工具只有 Read、Grep 與 Glob,拿掉 Bash(0.20.9 允許的 `find` 與 `git log`,其 `-exec` 與 `--output=` 會寫檔)。它沒有 shell:檔案時間、git 歷史、行程表、測試、建置、資料庫與網路,一律寫出指令交給呼叫者執行。`test/context-diet.test.sh` 把它的 frontmatter 限定為 name、description、model、tools 與 autoCompactWindow 五個鍵(不得有會加上 Write 與 Edit 的 `memory:`),每行一個 `key: value`,值裡不得有 `---`。kit 腳本沒有變:有釘版的 repo 重新釘版,不必重新 vendor。
+
 ## 0.20.9 的變更
 
 - `agents/ant-finder.md`:便宜的唯讀位置搜尋(haiku;只有 Read、Grep、Glob 與 Bash),回答「X 出現在哪裡」,結果是 `path:line`。列出每個查詢與命中數,從不把否定當事實(「上述查詢未找到」),回報 0 筆前先跑一次正對照,並說明沒搜的範圍;結果由呼叫者再驗。不用於稽核,也不用於答案是「沒有」的問題。

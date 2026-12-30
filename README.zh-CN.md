@@ -135,6 +135,10 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.20.10 的变更
+
+- `agents/ant-finder.md`:只读靠工具,不靠指示。工具只有 Read、Grep 与 Glob,去掉 Bash(0.20.9 允许的 `find` 与 `git log`,其 `-exec` 与 `--output=` 会写文件)。它没有 shell:文件时间、git 历史、进程表、测试、构建、数据库与网络,一律写出命令交给调用者执行。`test/context-diet.test.sh` 把它的 frontmatter 限定为 name、description、model、tools 与 autoCompactWindow 五个键(不得有会加上 Write 与 Edit 的 `memory:`),每行一个 `key: value`,值里不得有 `---`。kit 脚本没有变:有钉版的仓库重新钉版,不必重新 vendor。
+
 ## 0.20.9 的变更
 
 - `agents/ant-finder.md`:便宜的只读位置搜索(haiku;只有 Read、Grep、Glob 与 Bash),回答「X 出现在哪里」,结果是 `path:line`。列出每个查询与命中数,从不把否定当事实(「上述查询未找到」),报告 0 条前先跑一次正对照,并说明没搜的范围;结果由调用者再验。不用于审计,也不用于答案是「没有」的问题。

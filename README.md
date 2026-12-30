@@ -171,6 +171,10 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.10
+
+- `agents/ant-finder.md`: read-only by its tools, not by its instructions. Its tools are Read, Grep and Glob; Bash is gone (0.20.9 allowed `find` and `git log`, whose `-exec` and `--output=` write). It has no shell: a file's age, git history, the process table, tests, builds, databases and the network it names for the caller to run. `test/context-diet.test.sh` holds its frontmatter to exactly name, description, model, tools and autoCompactWindow (no `memory:`, which adds Write and Edit), one `key: value` per line and no `---` inside a value. No kit script changed: pinned repositories re-pin, nothing to re-vendor.
+
 ## Changes in 0.20.9
 
 - `agents/ant-finder.md`: a cheap read-only location search (haiku; Read, Grep, Glob and Bash only) for where-is-X questions answered as `path:line` hits. It lists every query with its count, never states a negative as a fact ("not found by the queries above"), runs a positive control before reporting 0 hits, and names what it did not search; the caller re-checks its hits. Not for audits or any question whose answer is "no" or "none".
