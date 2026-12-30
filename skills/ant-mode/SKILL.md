@@ -114,4 +114,4 @@ Six, none replaces another: **feature specs** (what the system does, Gherkin, ve
 
 ## 9. Compaction
 
-Keep verbatim: the goal, decisions and constraints the user stated, every file path from the last ten messages, errors and their fixes, the current plan. Summarize: dead ends, long output (keep the conclusion), unchanged file contents.
+Keep verbatim: the goal, decisions and constraints the user stated, every file path from the last ten messages, errors and their fixes, the current plan, and which references and guides this task opened: read them again before going on. Summarize: dead ends, long output (keep the conclusion), unchanged file contents.

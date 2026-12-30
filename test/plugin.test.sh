@@ -41,7 +41,10 @@ ROUTING_MAX=2048
 # reversibility qualifier (83 bytes, 10 left), so a reversible choice with a
 # usual default is taken, not asked; the rule is read mid-session, so it stays
 # in the table.
-SKILL_MAX=13824
+# 13.5 KB until 2026-12-30: the compaction line gained which references and
+# guides the task opened (83 bytes; 22 were left), so an agent re-reads a guide
+# after a compaction instead of acting on its summary of it.
+SKILL_MAX=13952
 
 # ---------------------------------------------------------------- manifests
 check "plugin.json names the plugin" 'grep -q "\"name\": *\"ant-mode\"" "$P/.claude-plugin/plugin.json"'
@@ -159,7 +162,7 @@ check "SKILL.md: stopping for options is only for designs that differ in somethi
   'grep -qF "2+ defensible designs that differ in something hard to undo means stop and offer options (else take the usual default, say so, go on)" <<<"$(sed -n "/<!-- rules:start -->/,/<!-- rules:end -->/p" "$S")"'
 # @S-routing-006
 check "SKILL.md: compaction keeps which references and guides the task opened, and re-reads them" \
-  'sed -n "/^## 9. Compaction/,\$p" "$S" | grep -qF "which references and guides this task opened: read them again before going on"'
+  'grep -qF "which references and guides this task opened: read them again before going on" <<<"$(sed -n "/^## 9. Compaction/,\$p" "$S")"'
 check "SKILL.md: stays within ${SKILL_MAX} bytes" '[ "$(wc -c < "$S")" -le "$SKILL_MAX" ]'
 # Every rule names what enforces it: a script that exists, or "judgment".
 # Rows are `| <rule> | <enforcer> |` between the two markers.

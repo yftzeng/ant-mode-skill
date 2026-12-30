@@ -116,7 +116,7 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 | `skills/ant-mode/templates/` | 一份功能規格、gauntlet.conf、一份專案 CLAUDE.md |
 | `skills/ant-mode/references/workflow.md` | 迴圈的細節：目錄配置、一個變更從發現到 commit、原因不明的 bug、兩個開關 |
 | `skills/ant-mode/references/orchestration.md` | 以全新 agent 進行長時間工作：每個階段一個並留下狀態檔、超過 `usage_ctx_handoff` 時的交接、外掛的 agent 與其壓縮視窗、兩個 checkout 共用一份記憶 |
-| `agents/` | 外掛的 `ant-worker` 與 `ant-reviewer` agent，在交接點壓縮 |
+| `agents/` | 外掛的 `ant-worker` 與 `ant-reviewer` agent，在交接點壓縮；`ant-finder` 是便宜的唯讀位置搜尋，結果由呼叫者再驗 |
 | `bin/ant`, `libexec/` | init、doctor、spec、change、evidence、gauntlet（lint、suggest）、review（setup、plan、usage、decide、resume）、stale、post-deploy、push-scope、record、usage（report、check、ack、statusline-tap）、claude-batch、brief、verdict（tree、record、check、prune）、nightly（status、set、run、schedule、line）、backlog（show、table、timeline、check、config）、status、metrics、pending |
 | `.ant/work/`（在你的 repo 中） | 會忽略自己（`ant init` 會寫入它的 `.gitignore`；你的 `.gitignore` 永遠不會被修改）。存放一個變更的 base、核准、略過項目、筆記與 EVIDENCE，以及 kit 寫出的所有紀錄檔（`.ant/work/logs/`，或 `.ant/config` 中的 `logs_dir=`）。功能規格與決策紀錄納入版本控制；`scripts/commit.sh --change <name>` 會把核准、情境、判決與決策附加為 trailer |
 | `specs/features/*.md` | ant-mode 自己的 Gherkin 功能規格；測試以 `# @S-<feature>-NNN` 註解標籤標出它們的情境。0.9.3（含）以前的修訂紀錄寫於 ant-mode 搬到這裡之前，它們所依據的決策紀錄沒有一起搬過來。這個 repo 自己的 `.ant/config` 讓 `ant spec lint` 檢查它們，`ci.sh` 會執行 |
