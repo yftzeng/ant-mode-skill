@@ -12,6 +12,11 @@ libexec/render_table.py	*	python: renders only the JSON file named on its comman
 libexec/render_timeline.py	*	python: renders only the two JSON files named on its command line (ant backlog timeline <rows> <plan>), which the skill writes to a scratch directory outside the repository; it opens no path of its own
 libexec/ant-upstream.sh	*	reads only the ant-mode source tree ($ANT_HOME, or ANT_UPSTREAM_ROOT in tests): its UPSTREAM.tsv and its own files; never a user repository
 # Line by line.
+libexec/ant-batch.sh	lp="$(head -c 20 "$lock/pid" 2> /dev/null | tr -cd '0-9')"	the bisect lock's pid file in the git common directory (outside the work tree, not a committed path); 20 bytes, digits only kept, printed as advice
+libexec/ant-batch.sh	if [ "$(head -c 20 "$lock/pid" 2> /dev/null)" = "$$" ]; then rm -f "$lock/pid"; rmdir "$lock" 2> /dev/null; fi	the bisect lock's pid file in the git common directory; 20 bytes compared with this run's pid, never printed
+libexec/ant-batch.sh	own=0; echo "batch: git worktree add $wt failed: $(head -1 "$log" | strip_unsafe)"; stop	$log is mktemp output this command wrote (git worktree add's stderr); one line, through strip_unsafe
+libexec/ant-batch.sh	if [ "$r" != 0 ] && [ -n "$NOVERDICT" ] && line="$(grep -E -m 1 -- "$NOVERDICT" "$log")"; then	$log is mktemp output this command wrote (the caller's check output); printed through strip_unsafe
+libexec/ant-batch.sh	tail_log() { echo "  the check's last lines:"; tail -n 5 "$log" | strip_unsafe | sed 's/^/    /'; }	$log is mktemp output this command wrote (the caller's check output); 5 lines, through strip_unsafe
 libexec/ant-brief.sh	head -c 65536 "$own"   # a repo file, printed into every sub-agent: capped, never via a symlink	after repo_file_ok "$own" (own_ok): a regular file in this checkout, no link; head -c keeps the 64 KiB cap, cutting rather than refusing a long brief
 libexec/ant-brief.sh	[ -z "$(tail -c 1 "$own")" ] || echo	the same checked file (own_ok above); one byte
 libexec/ant-brief.sh	cat "$out"	$out is mktemp output this command wrote

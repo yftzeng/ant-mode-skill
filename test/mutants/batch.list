@@ -1,0 +1,63 @@
+# ant batch (libexec/ant-batch.sh, feature batch). Each must make test/batch.test.sh red:
+#   kit/scripts/mutants.sh --copy -f test/mutants/batch.list -- bash test/batch.test.sh
+@@ libexec/ant-batch.sh
+- repo_trusted || die "this repository is not trusted -- its .ant/config is not read; trust it with: $(trust_hint)"
++ true
+- LAYER="$(conf batch_layer)"; LAYER="${LAYER:-ci}"
++ LAYER=ci
+-     if bash "$ANT_HOME/libexec/ant-verdict.sh" check "$LAYER" "$t" > /dev/null 2>&1; then printf '%s\n' "$c"; return 0; fi
++     printf '%s\n' "$c"; return 0
+-     if [ "$own" = 1 ]; then
++     if true; then
+-     [ -z "$log" ] || rm -f "$log"
++     true
+-     if [ "$(head -c 20 "$lock/pid" 2> /dev/null)" = "$$" ]; then rm -f "$lock/pid"; rmdir "$lock" 2> /dev/null; fi
++     true
+-     if [ "$(head -c 20 "$lock/pid" 2> /dev/null)" = "$$" ]; then rm -f "$lock/pid"; rmdir "$lock" 2> /dev/null; fi
++     rm -f "$lock/pid"; rmdir "$lock" 2> /dev/null
+-     if [ -n "$lp" ] && kill -0 "$lp" 2> /dev/null; then
++     if [ -n "$lp" ]; then
+-       git -C "$wt" checkout -q "$orig" 2> /dev/null || echo "batch: $wt is left at $(git -C "$wt" rev-parse --short HEAD 2> /dev/null), not back on $orig" | strip_unsafe
++       true
+-     if [ -L "$wt" ] || [ "$(git_common_real "$wt" 2>/dev/null)" != "$gc" ] || [ "$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null)" != "$(real_dir "$wt")" ] \
++     if false \
+-       || ! { wtl="$(git worktree list --porcelain)" && grep -qxF "worktree $(real_dir "$wt")" <<<"$wtl"; }; then
++       ; then
+-     [ -z "$(git -C "$wt" status --porcelain 2> /dev/null)" ] || { echo "batch: $wt has uncommitted work" | strip_unsafe; stop; }
++     true
+-     if [ -n "$(git -C "$wt" status --porcelain 2> /dev/null)" ]; then
++     if false; then
+-     if [ "$r" -ge 124 ]; then
++     if false; then
+-     if [ "$r" -ge 124 ]; then
++     if [ "$r" -ge 126 ]; then
+-   if ! mkdir "$lock" 2> /dev/null; then
++   if ! mkdir -p "$lock" 2> /dev/null; then
+- unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
++ true
+-   trap 'cleanup; trap - INT TERM HUP; echo "batch: interrupted"; echo "$me bisect: FAILED"; exit 130' INT TERM HUP
++   true
+-     echo "batch: the check fails on the green base $(git rev-parse --short "$g") too -- it does not tell the batch apart"; tail_log; stop
++     echo "batch: the check fails on the green base $(git rev-parse --short "$g") too -- it does not tell the batch apart"; stop
+-     if [ "$r" != 0 ] && [ -n "$NOVERDICT" ] && line="$(grep -E -m 1 -- "$NOVERDICT" "$log")"; then
++     if [ -n "$NOVERDICT" ] && line="$(grep -E -m 1 -- "$NOVERDICT" "$log")"; then
+-     if [ "$r" != 0 ] && [ -n "$NOVERDICT" ] && line="$(grep -E -m 1 -- "$NOVERDICT" "$log")"; then
++     if false; then
+-       echo "batch: the check gave no verdict at $(git rev-parse --short "$s"): $(printf '%s\n' "$line" | strip_unsafe) -- rerun the bisect once that clears"
++       echo "batch: the check gave no verdict at $(git rev-parse --short "$s"): $line -- rerun the bisect once that clears"
+-   if ! verdict_at "$g" "$@"; then
++   if false; then
+-   if verdict_at "${commits[${#commits[@]}-1]}" "$@"; then
++   if false; then
+-     if verdict_at "${commits[$mid]}" "$@"; then lo=$mid; echo "  pass  $(subject "${commits[$mid]}")"
++     if ! verdict_at "${commits[$mid]}" "$@"; then lo=$mid; echo "  pass  $(subject "${commits[$mid]}")"
+- [[ "$TRAILERS" =~ ^[A-Za-z][A-Za-z0-9-]*(,[A-Za-z][A-Za-z0-9-]*)*$ ]] || die "batch_trailers=$TRAILERS is not a comma list of trailer keys"
++ true
+-   grep -E -- "$NOVERDICT" < /dev/null > /dev/null 2>&1; [ $? != 2 ] || die "batch_noverdict=$NOVERDICT is not an ERE grep -E reads"
++   true
+- [[ "$LIMIT" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$LIMIT" -le 10000 ] || die "BATCH_LIMIT=$LIMIT is not a count of 1-10000"
++ true
+- [[ "$LAYER" =~ ^[a-z][a-z0-9-]{0,31}$ ]] || die "batch_layer=$LAYER is not a layer name ([a-z][a-z0-9-]{0,31})"
++ true
+-   done < <(git rev-list --first-parent --reverse "$g..HEAD")
++   done < <(git rev-list --first-parent "$g..HEAD")

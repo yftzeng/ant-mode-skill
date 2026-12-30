@@ -35,6 +35,7 @@
 #   ant claude-batch --name <job> --budget-calls N --budget-tokens T -- <prompt>   one lean, budgeted claude -p call
 #   ant brief                               the brief a fresh sub-agent starts from (stdout), with the repo's .ant/brief.md
 #   ant verdict tree|record|check|prune     a layer's verdict on an exact tree, so a later step can reuse it
+#   ant batch changes | bisect -- <check...>   the commits since the last green full run (batch_layer=); the first one <check> fails on
 #   ant nightly status|set|run|schedule|line   the optional nightly run of what no gate runs
 #   ant backlog [show]|table|timeline|check|config   the backlog's counts, drift and ranking table (writes nothing)
 #   ant metrics [--days N] [--fixup-days N] [--branch <ref>]   reverts, fixups and hotfixes in a window (read-only, never a gate)
@@ -55,7 +56,7 @@ usage() { sed -n '/^#   ant /p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; 
 
 cmd="${1:-}"
 case "$cmd" in
-  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|pin|upstream|usage|claude-batch|brief|verdict|nightly|backlog|status|metrics|pending|capabilities|claim|slot)
+  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|pin|upstream|usage|claude-batch|brief|verdict|batch|nightly|backlog|status|metrics|pending|capabilities|claim|slot)
     shift
     exec bash "$ANT_HOME/libexec/ant-$cmd.sh" "$@" ;;
   approval|evidence-mode)
