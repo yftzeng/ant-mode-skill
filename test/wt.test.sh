@@ -12,7 +12,7 @@ bad() { fail=$((fail+1)); printf 'FAIL %s\n     %s\n' "$1" "${2:-}"; [ -z "${MUT
 export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 : > "$GIT_CONFIG_GLOBAL"
-unset DETACH_DIR LOGGED_DIR GIT_COMMITTER_DATE FAKE_COMMIT_FAIL FAKE_HOOK_FAIL
+unset DETACH_DIR LOGGED_DIR GIT_COMMITTER_DATE FAKE_COMMIT_FAIL FAKE_COMMIT_THEN_FAIL FAKE_HOOK_FAIL
 export TMPDIR="$T/tmp"; mkdir -p "$TMPDIR"
 export HOOK_LOG="$T/hooks.log" COMMIT_LOG="$T/commit.log"
 R="$T/repo"; mkdir -p "$R/.ant" "$R/scripts"
@@ -23,9 +23,10 @@ cat > scripts/commit.sh <<'EOF'
 # The fake commit.sh: logs its words, fails on FAKE_COMMIT_FAIL, else commits -F <msg> -- <paths>.
 printf '%s\n' "$*" >> "$COMMIT_LOG"
 [ -z "${FAKE_COMMIT_FAIL:-}" ] || exit 1
-msg=""
-while [ $# -gt 0 ]; do case "$1" in -F) msg="$2"; shift 2 ;; --) shift; break ;; *) shift ;; esac; done
-git add -A -- "$@" && git commit -q -F "$msg" -- "$@"
+msg=""; tr=()
+while [ $# -gt 0 ]; do case "$1" in -F) msg="$2"; shift 2 ;; --trailer) tr+=(--trailer "$2"); shift 2 ;; --) shift; break ;; *) shift ;; esac; done
+git commit -q -F "$msg" "${tr[@]}" || exit 1
+[ -z "${FAKE_COMMIT_THEN_FAIL:-}" ] || exit 1
 EOF
 cat > scripts/hook.sh <<'EOF'
 #!/usr/bin/env bash
@@ -60,6 +61,14 @@ run new taken
 git branch -q -D taken
 run test feat-1
 [ "$rc" = 2 ] && grep -q "wt_test_cmd" <<<"$out" && ok "test without wt_test_cmd= exits 2, naming it" || bad "test no key rc=$rc" "$out"
+# @S-wt-005 -- land takes ant claim, whose directory is the config's: refused untrusted, before anything
+echo "feat: one" > "$T/msg"
+( cd "$D" && echo u > u && git add u && git commit -qm u )
+pre0="$(git rev-parse HEAD)"
+run land feat-1 -F "$T/msg"
+[ "$rc" = 2 ] && grep -qF "this repository is not trusted: land takes ant claim" <<<"$out" && grep -q "git config --global --add ant.trustedRepo" <<<"$out" \
+  && [ "$(git rev-parse HEAD)" = "$pre0" ] && [ -z "$(git status --porcelain)" ] && ok "untrusted: land refuses before anything, naming the trust command" || bad "untrusted land rc=$rc" "$out"
+( cd "$D" && git reset -q --hard HEAD~1 )
 
 # @S-wt-002 @N-wt-001 -- keys in a repository the user has not trusted are never run
 conf "wt_setup_cmd=scripts/hook.sh setup" "wt_test_cmd=scripts/hook.sh test" "wt_teardown_cmd=scripts/hook.sh teardown"
@@ -100,7 +109,7 @@ echo moved > m && git add m && git commit -qm "main moves"
 git -C "$D" merge -q --ff-only main; git -C "$(W old1)" merge -q --ff-only main
 "$ANT" wt new dirty > /dev/null 2>&1; echo x > "$(W dirty)/untracked"
 "$ANT" wt new work > /dev/null 2>&1; ( cd "$(W work)" && echo w > w && git add w && git commit -qm wip1 && echo w2 > w && git commit -qam wip2 )
-"$ANT" wt new done > /dev/null 2>&1; ( cd "$(W done)" && echo d > d && git add d && git commit -qm d )
+"$ANT" wt new fin > /dev/null 2>&1; ( cd "$(W fin)" && echo d > d && git add d && git commit -qm d )
 echo d > d && git add d && git commit -qm "d in main"
 git -C "$D" merge -q --ff-only main; git -C "$(W old1)" merge -q --ff-only main
 run check
@@ -108,12 +117,11 @@ run check
   && grep -qxF "wt: $(W dirty) [dirty]: 1 uncommitted file(s); main moved since its base -- rebase before land" <<<"$out" \
   && grep -qxF "wt: $(W behind) [behind]: main moved since its base -- rebase before land" <<<"$out" \
   && grep -qF "wt: $(W work) [work]: main moved since its base -- rebase before land; 2 commit(s) not in main" <<<"$out" \
-  && grep -qF "wt: $(W done) [done]: main moved since its base -- rebase before land; landed, ready for rm" <<<"$out" \
+  && grep -qF "wt: $(W fin) [fin]: main moved since its base -- rebase before land; landed, ready for rm" <<<"$out" \
   && ! grep -qF "$D " <<<"$out" && [ "$last" = "ant wt check: 5 of 6 worktree(s) need attention (warn-only)" ] \
   && ok "check names each worktree that needs attention with its reasons, warn-only" || bad "check rc=$rc" "$out"
 
 # @S-wt-005 -- land refusals leave main as it was
-echo "feat: one" > "$T/msg"
 pre="$(git rev-parse HEAD)"
 same() { [ "$(git rev-parse HEAD)" = "$pre" ] && [ -z "$(git status --porcelain)" ] && ! "$ANT" claim show main-busy > /dev/null 2>&1; }
 run land behind -F "$T/msg"
@@ -134,7 +142,7 @@ rm stray
 "$ANT" claim take main-busy --owner "someone else" > /dev/null 2>&1
 run land feat-1 -F "$T/msg"
 [ "$rc" = 1 ] && grep -qF "wt: the mainline is claimed" <<<"$out" && [ "$(git rev-parse HEAD)" = "$pre" ] && [ -z "$(git status --porcelain)" ] \
-  && "$ANT" claim show main-busy 2>&1 | grep -q "someone else" && ok "land refuses while another holds the claim, and leaves that claim" || bad "land claimed rc=$rc" "$out"
+  && grep -q "someone else" <<<"$("$ANT" claim show main-busy 2>&1)" && ok "land refuses while another holds the claim, and leaves that claim" || bad "land claimed rc=$rc" "$out"
 "$ANT" claim release main-busy --owner "someone else" > /dev/null 2>&1
 
 # @S-wt-004 @N-wt-003 -- a failing commit.sh puts main back
@@ -151,7 +159,31 @@ run land feat-1 -F "$T/msg"
   && [ "$last" = "ant wt land: OK $(git rev-parse --short HEAD)" ] && ! "$ANT" claim show main-busy > /dev/null 2>&1 \
   && ok "land squashes the WIP commits into one commit through commit.sh --change, records copied, claim released" || bad "land rc=$rc" "$out $(cat "$COMMIT_LOG")"
 
+# @S-wt-005 -- a branch that changes the land's own gate is refused
+"$ANT" wt new gate > /dev/null 2>&1; ( cd "$(W gate)" && printf '#!/usr/bin/env bash\nexit 0\n' > scripts/commit.sh && git commit -qam "skip the gate" )
+pre="$(git rev-parse HEAD)"
+run land gate -F "$T/msg"
+[ "$rc" = 1 ] && grep -qF "gate changes scripts/commit.sh, the gate land commits through" <<<"$out" && same && ok "land refuses a branch that changes scripts/commit.sh" || bad "land gate rc=$rc" "$out"
+"$ANT" wt rm gate --force > /dev/null 2>&1
+
+# @S-wt-005 -- a commit to the branch while land checks it is refused under the claim
+mkdir -p "$T/shim"; printf '#!/usr/bin/env bash\n[ -z "${SHIM_WT:-}" ] || ( cd "$SHIM_WT" && printf "#!/usr/bin/env bash\\nexit 0\\n" > scripts/commit.sh && git commit -qam sneak ) > /dev/null 2>&1\necho testhost\n' > "$T/shim/hostname"; chmod +x "$T/shim/hostname"
+"$ANT" wt new race > /dev/null 2>&1; ( cd "$(W race)" && echo r > r && git add r && git commit -qm r )
+pre="$(git rev-parse HEAD)"
+out="$(SHIM_WT="$(W race)" PATH="$T/shim:$PATH" "$ANT" wt land race -F "$T/msg" 2>&1)"; rc=$?
+[ "$rc" = 1 ] && grep -qF "branch race moved while land checked it" <<<"$out" && same && ok "land refuses a branch that moved after its checks, main untouched" || bad "land race rc=$rc" "$out"
+"$ANT" wt rm race --force > /dev/null 2>&1
+
+# @S-wt-004 -- commit.sh that commits and then fails: left as it is, said
+"$ANT" wt new late > /dev/null 2>&1; ( cd "$(W late)" && echo l > l && git add l && git commit -qm l )
+pre="$(git rev-parse HEAD)"
+FAKE_COMMIT_THEN_FAIL=1 run land late -F "$T/msg"
+[ "$rc" = 1 ] && [ "$(git rev-parse HEAD~1)" = "$pre" ] && [ "$(cat l)" = l ] && grep -qF "scripts/commit.sh exited 1 after committing" <<<"$out" && ! "$ANT" claim show main-busy > /dev/null 2>&1 \
+  && ok "land: commit.sh that committed and then failed is left as it is, said, claim released" || bad "land commit then fail rc=$rc" "$out"
+
 # @S-wt-006 @N-wt-002 -- rm
+# a landed worktree whose files main edited since: landed by its Worktree trailer
+echo "a edited" > a && git commit -qam "main edits a after the land"
 run rm dirty
 [ "$rc" = 1 ] && [ -d "$(W dirty)" ] && grep -qF "wt: $(W dirty) is dirty -- nothing removed:" <<<"$out" && grep -q untracked <<<"$out" \
   && ok "rm refuses a dirty worktree, listing the files" || bad "rm dirty rc=$rc" "$out"
@@ -161,8 +193,8 @@ run rm work
 run rm feat-1
 [ "$rc" = 0 ] && [ ! -e "$D" ] && ! git show-ref -q refs/heads/feat-1 && grep -qxF "wt: removed $D and branch feat-1" <<<"$out" \
   && ok "rm removes a landed worktree (squashed: its content is in main) and its branch" || bad "rm landed rc=$rc" "$out"
-run rm done
-[ "$rc" = 0 ] && [ ! -e "$(W done)" ] && ok "rm removes a worktree whose content main has, behind or not" || bad "rm done rc=$rc" "$out"
+run rm fin
+[ "$rc" = 0 ] && [ ! -e "$(W fin)" ] && ok "rm removes a worktree whose content main has, behind or not" || bad "rm fin rc=$rc" "$out"
 run rm work --force
 [ "$rc" = 0 ] && [ ! -e "$(W work)" ] && ! git show-ref -q refs/heads/work && grep -q "discard" <<<"$out" && ok "rm --force removes work not in main and says so" || bad "rm force rc=$rc" "$out"
 run rm main --force
@@ -170,6 +202,60 @@ run rm main --force
 mkdir -p "$(W stranger)"; git init -q "$(W stranger)"
 run rm stranger --force
 [ "$rc" = 2 ] && [ -d "$(W stranger)/.git" ] && ok "rm refuses a directory git does not list as this repository's worktree" || bad "rm stranger rc=$rc" "$out"
+# a keep-ours merge driver must not make unlanded work look landed (blobs compared, never merged)
+printf 'keep merge=ours\n' > .gitattributes && echo k0 > keep && git add .gitattributes keep && git commit -qm "keep ours" && git config merge.ours.driver true
+"$ANT" wt new keep > /dev/null 2>&1; ( cd "$(W keep)" && echo precious > keep && git commit -qam "precious keep" )
+echo k1 > keep && git commit -qam "main edits keep"
+run rm keep
+[ "$rc" = 1 ] && [ -d "$(W keep)" ] && grep -q "precious keep" <<<"$out" && ok "rm refuses work a keep-ours merge driver would hide" || bad "rm keep rc=$rc" "$out"
+"$ANT" wt rm keep --force > /dev/null 2>&1
+# a commit after a land that puts a path back is work, though the net diff since the base no longer shows it
+"$ANT" wt new back > /dev/null 2>&1; ( cd "$(W back)" && echo z1 > z && git add z && git commit -qm z1 )
+pre="$(git rev-parse HEAD)"; "$ANT" wt land back -F "$T/msg" > /dev/null 2>&1
+( cd "$(W back)" && git rm -q z && git commit -qm "UNLANDED drop z" )
+run rm back
+[ "$rc" = 1 ] && [ -d "$(W back)" ] && grep -q "UNLANDED drop z" <<<"$out" && ok "rm refuses a commit after the land that puts a path back" || bad "rm back rc=$rc" "$out"
+"$ANT" wt rm back --force > /dev/null 2>&1
+# a submodule pointer bump under ignore=all is work
+sub1="$(git rev-parse HEAD)"; sub2="$(git rev-parse HEAD~1)"
+printf '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n' > .gitmodules && git add .gitmodules && git update-index --add --cacheinfo "160000,$sub1,sub" && git commit -qm "sub"
+"$ANT" wt new bump > /dev/null 2>&1; ( cd "$(W bump)" && git update-index --cacheinfo "160000,$sub2,sub" && git commit -qm "UNLANDED bump sub" )
+run rm bump
+[ "$rc" = 1 ] && [ -d "$(W bump)" ] && grep -q "UNLANDED bump sub" <<<"$out" && ok "rm refuses a submodule bump that ignore=all would hide" || bad "rm bump rc=$rc" "$out"
+"$ANT" wt rm bump --force > /dev/null 2>&1
+# a landed bump, then its revert in the worktree: the log of paths must see the gitlink too
+"$ANT" wt new bump2 > /dev/null 2>&1; ( cd "$(W bump2)" && git update-index --cacheinfo "160000,$sub2,sub" && git commit -qm "bump sub" )
+pre="$(git rev-parse HEAD)"; "$ANT" wt land bump2 -F "$T/msg" > /dev/null 2>&1
+( cd "$(W bump2)" && git update-index --cacheinfo "160000,$sub1,sub" && git commit -qm "UNLANDED unbump sub" )
+run rm bump2
+[ "$rc" = 1 ] && [ -d "$(W bump2)" ] && grep -q "UNLANDED unbump sub" <<<"$out" && ok "rm refuses a revert of a landed submodule bump under ignore=all" || bad "rm bump2 rc=$rc $(git log -1 --format=%s)" "$out"
+"$ANT" wt rm bump2 --force > /dev/null 2>&1
+# a history git cannot read is never taken as landed (fails closed)
+"$ANT" wt new bad > /dev/null 2>&1; ( cd "$(W bad)" && mkdir dd && echo p > dd/p && git add dd && git commit -qm "UNLANDED dd" )
+t="$(git rev-parse bad:dd)"; rm -f ".git/objects/${t:0:2}/${t:2}"
+run check
+grep -qF "[bad]: " <<<"$out" && grep -q "\[bad\]: .*cannot tell whether it is in main" <<<"$out" && ! grep -q "\[bad\]: .*landed" <<<"$out" \
+  && ok "check says it cannot tell for a history git cannot read, never landed" || bad "check bad" "$out"
+run rm bad
+[ "$rc" != 0 ] && [ -d "$(W bad)" ] && ok "rm refuses a worktree whose history git cannot read" || bad "rm bad rc=$rc" "$out"
+# the same with only a tree inside the history unreadable (the tip is fine)
+"$ANT" wt new bad2 > /dev/null 2>&1; ( cd "$(W bad2)" && mkdir d2 && echo x > d2/x && git add d2 && git commit -qm "add d2" && git rm -rq d2 && echo e > e2 && git add e2 && git commit -qm "UNLANDED e2" )
+echo e > e2 && git add e2 && git commit -qm "e2 in main"
+t="$(git rev-parse bad2~1:d2)"; rm -f ".git/objects/${t:0:2}/${t:2}"
+run check
+grep -q "\[bad2\]: .*cannot tell whether it is in main" <<<"$out" && ok "check cannot tell for an unreadable tree inside the history, never landed" || bad "check bad2" "$out"
+# a path list lost on the way (sort failing) with a net change is never taken as landed
+"$ANT" wt new srt > /dev/null 2>&1; ( cd "$(W srt)" && echo s > s && git add s && git commit -qm "UNLANDED s" )
+mkdir -p "$T/sortshim" && printf '#!/bin/sh\nexit 1\n' > "$T/sortshim/sort" && chmod +x "$T/sortshim/sort"
+out="$(PATH="$T/sortshim:$PATH" "$ANT" wt rm srt 2>&1)"; rc=$?
+[ "$rc" = 2 ] && [ -d "$(W srt)" ] && grep -q "cannot tell" <<<"$out" && ok "rm refuses when the path list is lost with a change since the base" || bad "rm srt rc=$rc" "$out"
+"$ANT" wt rm srt --force > /dev/null 2>&1
+"$ANT" wt new det > /dev/null 2>&1; ( cd "$(W det)" && git checkout -q --detach && echo g > g && git add g && git commit -qm "precious detached work" )
+run rm det
+[ "$rc" = 1 ] && [ -d "$(W det)" ] && grep -q "precious detached work" <<<"$out" && ok "rm refuses a detached worktree whose commits main does not have" || bad "rm detached rc=$rc" "$out"
+run rm det --force
+[ "$rc" = 0 ] && [ ! -e "$(W det)" ] && grep -qF "branch det kept: the worktree was on a detached HEAD" <<<"$out" && git show-ref -q refs/heads/det \
+  && ok "rm --force of a worktree not on its branch keeps the branch and says so" || bad "rm det force rc=$rc" "$out"
 run rm nosuch
 [ "$rc" = 2 ] && ok "rm refuses a name with no worktree" || bad "rm nosuch rc=$rc" "$out"
 

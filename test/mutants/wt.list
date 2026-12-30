@@ -1,0 +1,61 @@
+# ant wt (libexec/ant-wt.sh, feature wt). Each must make test/wt.test.sh red:
+#   kit/scripts/mutants.sh --copy -f test/mutants/wt.list -- bash test/wt.test.sh
+@@ libexec/ant-wt.sh
+-   repo_trusted || die "$1= in .ant/config is this repository's own command, and this repository is not trusted, so it is not run and nothing was changed -- to trust it (your call, never the repo's): $(trust_hint)"
++   true
+-   (cd "$MAIN" && exec "${argv[@]}" "$@")
++   (cd "$MAIN" && exec bash -c "${argv[*]} $*")
+-             if [ -n "$branch" ]; then age="$(age_of "$branch" "$now")"; [ -z "$age" ] || [ "$age" -le $((max * 3600)) ] || why+=("$((age / 3600)) h old"); fi
++             if [ -n "$branch" ]; then age="$(age_of "$branch" "$now")"; [ -z "$age" ] || [ "$age" -le $((max * 360000)) ] || why+=("$((age / 3600)) h old"); fi
+-     git -C "$MAIN" apply -R --index "$L_PATCH" 2>/dev/null \
++     git -C "$MAIN" apply --index "$L_PATCH" 2>/dev/null \
+-   [ -z "$L_COPIED" ] || rm -rf -- "$L_COPIED"
++   true
+-   [ "$base" = "$m" ] || refuse "main moved since $name's base (${base:0:9} -> ${m:0:9}) -- rebase first: git -C $dir rebase $ML"
++   true
+-   [ -z "$d" ] || refuse "$dir has uncommitted work -- commit it on the branch first:"$'\n'"$(sed 's/^/    /' <<<"$d")"
++   true
+-   [ -z "$d" ] || refuse "the main checkout has uncommitted work -- land refuses to mix it in:"$'\n'"$(sed 's/^/    /' <<<"$d")"
++   true
+-   L_TAKEN=1
++   L_TAKEN=0
+-   (cd "$MAIN" && exec scripts/commit.sh --change "$name" -F "$msg" --trailer "Worktree: $name" -- "${p[@]}") || rc=$?
++   (cd "$MAIN" && exec scripts/commit.sh --change "$name" -F "$msg" -- "${p[@]}") || rc=$?
+-     [ -z "$d" ] || refuse "$dir is dirty -- nothing removed:"$'\n'"$(sed 's/^/    /' <<<"$d")"
++     true
+-     run_key "$teardown" "$name" "$dir" < /dev/null || rc=$?
++     true
+-     run_key "$setup" "$name" "$dir" < /dev/null || rc=$?
++     true
+-   [ -n "${DETACH_DIR:-}" ] || repo_trusted || die "this repository is not trusted: land takes ant claim, whose directory is its .ant/config's logs_dir= -- set DETACH_DIR, or trust it (your call): $(trust_hint)"
++   true
+-   L_TAKEN=1
++   L_TAKEN=0
+-     case "$x" in scripts/commit.sh|scripts/pre-commit.hook) refuse "$name changes $x, the gate land commits through -- commit it from the main checkout, where the gate that judges it is the one in force" ;; esac
++     true
+-   [ -z "$h" ] || [ "${revs[0]:-}" = "$h" ] || revs+=("$h")
++   true
+-       1) u+="$(git -C "$MAIN" log --format='%h %s' "$r" --not "$ML")"$'\n' ;;
++       1) ;;
+-   if [ "$hb" = "$name" ]; then
++   if true; then
+-   [ "${#p[@]}" -gt 0 ] || refuse "$name has nothing to land"
++   true
+-               case "$rc" in 0) why+=("landed, ready for rm") ;; 1) why+=("$n commit(s) not in main") ;; *) why+=("$NEED_GIT") ;; esac
++               case "$rc" in 0|1) why+=("$n commit(s) not in main") ;; *) why+=("$NEED_GIT") ;; esac
+-   [ "$(git -C "$MAIN" rev-parse -q --verify "refs/heads/$name^{commit}")" = "$b" ] || refuse "branch $name moved while land checked it -- nothing landed; rerun once its worktree is done"
++   true
+-   if [ "${#ps[@]}" -eq 0 ]; then [ "$rc" = 0 ] && return 0; return 2; fi
++   if [ "${#ps[@]}" -eq 0 ]; then return 0; fi
+-   rc=0; "${g[@]}" "${d[@]}" --quiet "$ML" "$1" -- "${ps[@]}" 2>/dev/null || rc=$?
++   rc=1
+-     "${g[@]}" "${d[@]}" --quiet "$c" "$1" -- "${ps[@]}" 2>/dev/null && return 0
++     false
+- WT_DIFF=(--ignore-submodules=none --no-ext-diff --no-textconv --no-renames)
++ WT_DIFF=(--no-ext-diff --no-textconv --no-renames)
+-   "${g[@]}" "${l[@]}" "$base..$1" > /dev/null 2>&1 || return 2
++   true
+-   d+=("${WT_DIFF[@]}"); l+=("${WT_DIFF[@]}")
++   d+=("${WT_DIFF[@]}")
+-       "${g[@]}" "${l[@]}" -z "$base..$1"; } 2>/dev/null | LC_ALL=C sort -zu)
++       true; } 2>/dev/null | LC_ALL=C sort -zu)
