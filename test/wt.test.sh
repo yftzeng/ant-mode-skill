@@ -83,6 +83,16 @@ run rm feat-1
 [ "$rc" = 2 ] && [ -d "$D" ] && grep -q "wt_teardown_cmd" <<<"$out" && ok "untrusted: rm with wt_teardown_cmd= set refuses, the worktree kept" || bad "untrusted rm rc=$rc" "$out"
 [ ! -s "$HOOK_LOG" ] && ok "untrusted: no key command ran" || bad "a key ran untrusted" "$(cat "$HOOK_LOG")"
 
+# @S-wt-007 @S-wt-008 @N-wt-001 -- the check and landed keys are never run untrusted either
+conf "wt_check_cmd=scripts/hook.sh check"
+run check
+[ "$rc" = 2 ] && grep -q "wt_check_cmd" <<<"$out" && grep -q "git config --global --add ant.trustedRepo" <<<"$out" && [ ! -s "$HOOK_LOG" ] \
+  && ok "untrusted: check with wt_check_cmd= set refuses, naming the key and the trust command, nothing run" || bad "untrusted check rc=$rc" "$out"
+conf "wt_landed_cmd=scripts/hook.sh landed"
+run rm feat-1
+[ "$rc" = 2 ] && [ -d "$D" ] && grep -q "wt_landed_cmd" <<<"$out" && [ ! -s "$HOOK_LOG" ] \
+  && ok "untrusted: rm with wt_landed_cmd= set refuses, the worktree kept, nothing run" || bad "untrusted rm landed rc=$rc" "$out"
+
 # @S-wt-002 -- trusted: each key runs once, from the main checkout, name and path appended, no shell
 git config --global --add ant.trustedRepo "$R"
 conf "wt_setup_cmd=scripts/hook.sh setup" 'wt_test_cmd=scripts/hook.sh test $(touch PWNED);x' "wt_teardown_cmd=scripts/hook.sh teardown"
@@ -258,6 +268,43 @@ run rm det --force
   && ok "rm --force of a worktree not on its branch keeps the branch and says so" || bad "rm det force rc=$rc" "$out"
 run rm nosuch
 [ "$rc" = 2 ] && ok "rm refuses a name with no worktree" || bad "rm nosuch rc=$rc" "$out"
+
+# @S-wt-007 @S-wt-008 -- the repository's own check and landed judgment, through its keys
+cat > scripts/own.sh <<'EOF2'
+#!/usr/bin/env bash
+# The fake project judgment: logs its words, prints one line (and stdin, if any), exits $OWN_RC.
+printf '%s|%s\n' "$PWD" "$*" >> "$HOOK_LOG"
+echo "own: $*"
+IFS= read -r x && echo "own stdin: $x"
+exit "${OWN_RC:-0}"
+EOF2
+chmod +x scripts/own.sh && git add scripts/own.sh && git commit -qm own
+"$ANT" wt new lk > /dev/null 2>&1; LK="$(W lk)"
+( cd "$LK" && echo uw > uw && git add uw && git commit -qm "UNLANDED uw" ) && echo junk > "$LK/junk"
+conf 'wt_check_cmd=scripts/own.sh check $(touch PWNED);x'
+: > "$HOOK_LOG"
+OWN_RC=5 run check
+[ "$rc" = 5 ] && [ "$out" = 'own: check $(touch PWNED);x' ] && grep -qxF "$R|check \$(touch PWNED);x" "$HOOK_LOG" && [ ! -e PWNED ] \
+  && ok "check with wt_check_cmd= prints only the project's output, its exit status kept, no shell, nothing appended" || bad "check key rc=$rc" "$out"
+conf "wt_landed_cmd=scripts/own.sh landed" "wt_teardown_cmd=scripts/hook.sh teardown"
+: > "$HOOK_LOG"
+OWN_RC=1 run rm lk
+[ "$rc" = 1 ] && [ -d "$LK" ] && git show-ref -q refs/heads/lk && grep -qxF "own: landed lk $LK" <<<"$out" \
+  && grep -qxF "wt: wt_landed_cmd: lk holds work the repository does not count as landed -- nothing removed" <<<"$out" && [ "$last" = "ant wt rm: FAILED" ] \
+  && ! grep -q teardown "$HOOK_LOG" && ok "rm: wt_landed_cmd exit 1 refuses, nothing removed, no teardown" || bad "rm landed 1 rc=$rc" "$out"
+OWN_RC=1 run rm lk --force
+[ "$rc" = 1 ] && [ -d "$LK" ] && grep -qxF "own: landed lk $LK --force" <<<"$out" && ok "rm --force: wt_landed_cmd gets --force, and its exit 1 still refuses" || bad "rm landed 1 force rc=$rc" "$out"
+OWN_RC=7 run rm lk
+[ "$rc" = 2 ] && [ -d "$LK" ] && grep -qxF "wt: wt_landed_cmd exited 7: cannot tell whether lk is landed -- nothing removed" <<<"$out" \
+  && ok "rm: wt_landed_cmd's other status is exit 2, nothing removed" || bad "rm landed 7 rc=$rc" "$out"
+: > "$HOOK_LOG"
+run rm main
+[ "$rc" = 2 ] && [ ! -s "$HOOK_LOG" ] && ok "rm: the name check comes before wt_landed_cmd" || bad "rm main landed rc=$rc" "$(cat "$HOOK_LOG")"
+out="$(echo leak | "$ANT" wt rm lk 2>&1)"; rc=$?; last="$(tail -1 <<<"$out")"
+[ "$rc" = 0 ] && [ ! -e "$LK" ] && ! git show-ref -q refs/heads/lk && grep -qxF "own: landed lk $LK" <<<"$out" && ! grep -q "own stdin" <<<"$out" \
+  && grep -qxF "$R|teardown lk $LK" "$HOOK_LOG" && [ "$last" = "ant wt rm: OK" ] \
+  && ok "rm: wt_landed_cmd exit 0 removes a dirty worktree with unlanded commits, its branch, then the teardown; stdin closed" || bad "rm landed 0 rc=$rc" "$out"
+conf ""
 
 echo
 echo "wt: $pass passed, $fail failed"

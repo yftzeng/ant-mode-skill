@@ -163,6 +163,9 @@ check "SKILL.md: stopping for options is only for designs that differ in somethi
 # @S-routing-006
 check "SKILL.md: compaction keeps which references and guides the task opened, and re-reads them" \
   'grep -qF "which references and guides this task opened: read them again before going on" <<<"$(sed -n "/^## 9. Compaction/,\$p" "$S")"'
+# @S-gauntlet-028
+check "SKILL.md: a pure parser, ordering or money function asks a property test, by judgment" \
+  'grep -qxF "| A change to a pure parser, ordering or money function adds at least one property test | judgment |" <<<"$(sed -n "/<!-- rules:start -->/,/<!-- rules:end -->/p" "$S")"'
 check "SKILL.md: stays within ${SKILL_MAX} bytes" '[ "$(wc -c < "$S")" -le "$SKILL_MAX" ]'
 # Every rule names what enforces it: a script that exists, or "judgment".
 # Rows are `| <rule> | <enforcer> |` between the two markers.
