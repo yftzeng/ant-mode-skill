@@ -1,6 +1,6 @@
 # Feature: wt
 
-`ant wt new|check|test|land|rm` gives each change a short-lived worktree of its own: made from the mainline, checked for age and drift, landed onto the mainline as one commit through the repository's `scripts/commit.sh --change`, and removed once its work is in the mainline. The worktree's local commits are WIP: the land squashes them into one commit on the mainline and they stay on the branch. What the repository needs per worktree beyond a checkout (a test database, a cache, an environment overlay) plugs in through `.ant/config`: `wt_setup_cmd=` (after `new`), `wt_test_cmd=` (`test`) and `wt_teardown_cmd=` (after `rm`), each run with the worktree's name and path, from the main checkout, and only in a repository the user trusted (`ant.trustedRepo`). `wt_max_age_hours=` (default 24) is the age `check` flags; `wt_claim=` (default `main-busy`) is the `ant claim` the land holds. The mainline is `mainline=`, else main or master. Who relies on it: every agent and person that works on a change beside others in one repository.
+`ant wt new|check|test|land|rm` gives each change a short-lived worktree of its own: made from the mainline, checked for age and drift, landed onto the mainline as one commit through the repository's `scripts/commit.sh --change`, and removed once its work is in the mainline. The worktree's local commits are WIP: the land squashes them into one commit on the mainline and they stay on the branch. What the repository needs per worktree beyond a checkout (a test database, a cache, an environment overlay) plugs in through `.ant/config`: `wt_setup_cmd=` (after `new`), `wt_test_cmd=` (`test`) and `wt_teardown_cmd=` (after `rm`), each run with the worktree's name and path, from the main checkout, and only in a repository the user trusted (`ant.trustedRepo`). A repository whose own rules for "needs attention" and "landed" differ from the kit's plugs them in the same way: `wt_check_cmd=` replaces `check`'s judgment and output, and `wt_landed_cmd=` replaces `rm`'s judgment of the worktree's work and prepares it for removal (an archive, caches git cannot delete). `wt_max_age_hours=` (default 24) is the age `check` flags; `wt_claim=` (default `main-busy`) is the `ant claim` the land holds. The mainline is `mainline=`, else main or master. Who relies on it: every agent and person that works on a change beside others in one repository.
 
 ```gherkin
 Feature: wt
@@ -51,11 +51,26 @@ Feature: wt
     And   otherwise it removes the worktree and deletes the branch, prints "wt: removed <dir> and branch feat-1", then runs wt_teardown_cmd= if set; the last line is "ant wt rm: OK", exit 0
     And   a worktree that was not on branch feat-1 (detached, or another branch) keeps the branch: "wt: removed <dir>; branch feat-1 kept: the worktree was on <branch or a detached HEAD>, not on it"
     And   --force removes it anyway and says what was discarded; rm main, or a name that is not a worktree of this repository at <parent>/<top's name>-wt-<name>, is refused with exit 2
+  @S-wt-007
+  Scenario: a repository's own check replaces the kit's through wt_check_cmd=
+    Given a trusted repository whose .ant/config sets wt_check_cmd=
+    When  ant wt check
+    Then  it runs that command once, split on blanks (no shell), from the main checkout, with nothing appended and stdin closed; its output is check's output and its exit status check's, and the kit's own age, dirt, base and landed checks do not run
+    And   in a repository the user has not trusted, with wt_check_cmd= set, check refuses with exit 2 naming the key and the command that trusts the repository, and runs nothing
+    And   with wt_check_cmd= unset, check is as in S-wt-003
+  @S-wt-008
+  Scenario: a repository's own landed judgment decides rm through wt_landed_cmd=
+    Given a trusted repository whose .ant/config sets wt_landed_cmd=, and worktree feat-1
+    When  ant wt rm feat-1, or ant wt rm feat-1 --force
+    Then  after the name and the listed-worktree checks, and before anything is removed, it runs that command once, split on blanks (no shell), from the main checkout, with feat-1, the worktree's path and (with --force) --force appended, stdin closed, its output shown; the kit's own dirt and in-main checks do not run
+    And   on its exit 0 (the repository judged the work in the mainline, or accepted discarding it under --force, and prepared the worktree) the worktree is removed as git worktree remove --force does, untracked and ignored files with it, then the branch and wt_teardown_cmd= as in S-wt-006; the last line is "ant wt rm: OK", exit 0
+    And   on its exit 1: "wt: wt_landed_cmd: feat-1 holds work the repository does not count as landed -- nothing removed", the last line "ant wt rm: FAILED", exit 1, with or without --force; on any other status: "wt: wt_landed_cmd exited <rc>: cannot tell whether feat-1 is landed -- nothing removed", exit 2
+    And   in a repository the user has not trusted, with wt_landed_cmd= set, rm refuses with exit 2 naming the key, before anything; with it unset, rm is as in S-wt-006
 ```
 
 ## Must NOT
 - @N-wt-001 ant wt never runs a command from .ant/config in a repository the user has not trusted, and runs a key's command without a shell
-- @N-wt-002 rm never removes a worktree that holds uncommitted work or work not in the mainline without --force, and never removes the main checkout or a directory git does not list as this repository's worktree
+- @N-wt-002 rm never removes a worktree that holds uncommitted work or work not in the mainline without --force, unless the trusted repository's wt_landed_cmd= exited 0 for it, and never removes the main checkout or a directory git does not list as this repository's worktree
 - @N-wt-003 a land that does not exit 0 leaves the mainline's HEAD where it was and its checkout's files as they were, and releases only the claim it took
 
 ## Revisions
@@ -65,3 +80,4 @@ Feature: wt
 - 2026-12-30 · ~S-wt-005 ~S-wt-006 · decision: none -- review r2 (opus security lens M1, M2): a commit to the branch between land's checks and its patch carried an unchecked scripts/commit.sh in (now the branch is read once and re-checked under the claim); merging to test "in main" let a keep-ours merge driver hide unlanded work, so rm removed it (now blobs are compared on the paths the branch changed, which also drops the git 2.38 need: the loser, merge-tree with attributes disabled, still merges and needs 2.38)
 - 2026-12-30 · ~S-wt-006 · decision: none -- review r3 (opus security lens M1, M2; sonnet M1): a submodule bump under ignore=all and a commit after a land that put a path back both read as landed, so rm removed them; a history git could not read read as landed (now said, exit 2). The loser for the second, comparing every commit since the base one by one, costs a diff per commit for the same answer as the union of their paths
 - 2026-12-30 · ~S-wt-006 · decision: none -- review r4 (opus security lens 1, 2; sonnet 1): the log of paths since the base obeyed ignore=all (a revert of a landed bump read as landed) and its failure was lost in the pipe (git before 2.31, an unreadable tree inside the history); every diff and log of a branch's work now shares one option set, and that log is asked alone first, exit 2 when it fails
+- 2026-12-31 · +S-wt-007 +S-wt-008 ~N-wt-002 · decision: none -- docubank adoption S1, check and rm (backlog plan:antmode): its scripts/wt.sh check reads age from its own start record and prints its own lines, and its rm accepts a dirty worktree whose work is landed by its content rules, archives .ant/work and removes root-owned caches through a container first; the kit had no place for either, so the project's judgment plugs in as two keys like wt_setup_cmd=. Chosen: wt_check_cmd= replaces check whole, wt_landed_cmd= replaces rm's judgment and may prepare the tree, the kit still removing it, the branch and running the teardown. Losers: options for check's output format (a second format the kit would own for one repository) and a pre-remove hook beside the kit's own checks (a landed dirty worktree would still be refused, so the project could not express its rule)

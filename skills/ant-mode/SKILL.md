@@ -70,6 +70,7 @@ At the first correction, make the right way the only way (script, guard, lint) a
 | The vendored kit matches the plugin's | `ant doctor` |
 | Usage: a batch or long job states tokens per call x calls first (measure one call); scripted `claude -p` goes through `ant claude-batch`; on a `⚠ USAGE ALERT`, stop at a safe point and report it | `ant usage check`, `ant claude-batch` |
 | Call-heavy delegation goes to a fresh agent with an `ant brief` file, not a fork | `ant usage check` (fork rule), `ant brief` |
+| A change to a pure parser, ordering or money function adds at least one property test | judgment |
 | A lane red under `set -e` has no result for its later steps: rerun the whole lane; never edit a script while it runs (bash reads it by byte offset) | judgment |
 | Before deleting a directory, list what is in it ("untracked" is not "recoverable"); before committing records that leave the machine, scan for credential shapes | judgment |
 | Assumptions stated; confusion surfaced; 2+ defensible designs that differ in something hard to undo means stop and offer options (else take the usual default, say so, go on); push back on contradictory or wasteful requests, with an alternative; a fact that would change the user's instruction and an irreversible step: stop and ask first | judgment |

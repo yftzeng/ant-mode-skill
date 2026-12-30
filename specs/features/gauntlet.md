@@ -128,6 +128,10 @@ Feature: the gauntlet cannot read green by accident
     When  ant gauntlet suggest
     Then  Schemathesis (pinned) goes to the schema and the FastAPI app with a seed, a disposable URL and DELETE excluded; Porcupine to the Go module; Elle (pinned elle-cli in a container) to the history file; nothing to the bare project
     And   references/gauntlet.md has API property testing, history checking (Porcupine for linearizability, Elle for isolation anomalies) and fault injection (Toxiproxy) rows, RESTler as an alternative, and credits Quickstrom and deterministic simulation as concepts, not layers
+  @S-gauntlet-028
+  Scenario: the rules ask a property test for a pure parser, ordering or money function
+    Given skills/ant-mode/SKILL.md
+    Then  its rules table has the row "A change to a pure parser, ordering or money function adds at least one property test", enforced by judgment, within the SKILL.md size cap
 ```
 
 ## Must NOT
@@ -147,3 +151,4 @@ Feature: the gauntlet cannot read green by accident
 - 2026-12-01 · +S-gauntlet-026 · decision: none -- Bombadil (antithesishq, MIT) brings property-based testing to live UIs with temporal properties over traces; its concepts (default properties, shrinking with a seed, exploration coverage) apply beyond UIs (salvaged from an earlier in-repo branch)
 - 2026-12-01 · +S-gauntlet-027 · decision: none -- defects cluster at API boundaries, isolation anomalies and dependency failures; Schemathesis, Porcupine/Elle and Toxiproxy each check one of those against the running code, under the same anti-vacuity rules (salvaged from an earlier in-repo branch)
 - 2026-12-01 · ~S-gauntlet-021 ~S-gauntlet-022 · review C+D round 1 (sonnet, opus security lens) · decision: none -- SCD1-M2 (a floor or count past what the shell compares made the floor test error and read as a pass)
+- 2026-12-31 · +S-gauntlet-028 · decision: none -- the operator asked (2026-12-31) for property tests by default on pure logic; a consuming repository already holds the line in its own test guide. A rule row, enforced by judgment: which function is pure and which input space matters is not something a lint can tell, and a lint on file names would miss a parser in a module of another name

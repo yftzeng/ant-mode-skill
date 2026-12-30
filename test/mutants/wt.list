@@ -59,3 +59,27 @@
 +   d+=("${WT_DIFF[@]}")
 -       "${g[@]}" "${l[@]}" -z "$base..$1"; } 2>/dev/null | LC_ALL=C sort -zu)
 +       true; } 2>/dev/null | LC_ALL=C sort -zu)
+-   if [ -n "$own" ]; then local orc=0; run_key "$own" < /dev/null || orc=$?; exit "$orc"; fi
++   if [ -n "$own" ]; then local orc=0; run_key "$own" < /dev/null || orc=$?; fi
+-   if [ -n "$own" ]; then local orc=0; run_key "$own" < /dev/null || orc=$?; exit "$orc"; fi
++   if [ -n "$own" ]; then local orc=0; run_key "$own" < /dev/null || orc=$?; exit 0; fi
+-   if [ -n "$own" ]; then local orc=0; run_key "$own" < /dev/null || orc=$?; exit "$orc"; fi
++   if [ -n "$own" ]; then local orc=0; run_key "$own" x < /dev/null || orc=$?; exit "$orc"; fi
+-   local own; own="$(key_cmd wt_check_cmd)" || exit $?
++   local own; own="$(conf wt_check_cmd)"
+-   local landed; landed="$(key_cmd wt_landed_cmd)" || exit $?
++   local landed; landed="$(conf wt_landed_cmd)"
+-   local -a fa=(); [ "$force" = 0 ] || fa=(--force)
++   local -a fa=()
+-     run_key "$landed" "$name" "$dir" ${fa[@]+"${fa[@]}"} < /dev/null || rc=$?
++     run_key "$landed" "$name" "$dir" ${fa[@]+"${fa[@]}"} || rc=$?
+-       0) force=1 ;;
++       0) ;;
+-       1) refuse "wt_landed_cmd: $name holds work the repository does not count as landed -- nothing removed" ;;
++       1) ;;
+-       *) die "wt_landed_cmd exited $rc: cannot tell whether $name is landed -- nothing removed" ;;
++       *) refuse "wt_landed_cmd exited $rc: cannot tell whether $name is landed -- nothing removed" ;;
+-     rm_remove; return
++     return
+-   if [ -n "$landed" ]; then
++   if false; then

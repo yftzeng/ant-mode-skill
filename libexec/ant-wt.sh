@@ -2,10 +2,10 @@
 # ant wt new|check|test|land|rm   (feature: wt)
 #
 #   ant wt new <name>                          <parent>/<repo>-wt-<name>, branch <name> from the mainline; then wt_setup_cmd
-#   ant wt check                               worktrees old, dirty, behind the mainline, holding work not in it, or landed (warn-only)
+#   ant wt check                               worktrees old, dirty, behind the mainline, holding work not in it, or landed (warn-only); or wt_check_cmd
 #   ant wt test <name> [--] <args...>          wt_test_cmd <name> <path> <args...>
 #   ant wt land <name> -F <message file>       the branch onto the mainline as one commit: scripts/commit.sh --change
-#   ant wt rm <name> [--force]                 remove the worktree and its branch once its work is in the mainline; then wt_teardown_cmd
+#   ant wt rm <name> [--force]                 remove the worktree and its branch once its work is in the mainline (or wt_landed_cmd says so); then wt_teardown_cmd
 #
 # A change's short-lived worktree. Its local commits are WIP: land applies the
 # branch's diff to the main checkout and commits it once, through the
@@ -19,6 +19,11 @@
 #        worktree (test database, cache, environment overlay), split on blanks (no shell),
 #        run from the main checkout with <name> <path> appended. Run only in a repository
 #        the user trusted (ant.trustedRepo); in another, a command that would run one refuses.
+#   wt_check_cmd=       the repository's own check: run with nothing appended, its output and
+#        exit status are check's (the kit's checks do not run)
+#   wt_landed_cmd=      the repository's own landed judgment for rm, run with <name> <path>
+#        [--force] before anything is removed: 0 landed (or discard accepted) and prepared, rm
+#        removes it as --force does; 1 not landed, nothing removed; else cannot tell (exit 2)
 #   wt_max_age_hours=   the age check flags (default 24, 1-8760)
 #   wt_claim=           the claim land holds (default main-busy)
 #   mainline=           the trunk (else main or master)
@@ -152,6 +157,8 @@ age_of() {  # <branch> <now>
 
 cmd_check() {
   [ $# -eq 0 ] || usage
+  local own; own="$(key_cmd wt_check_cmd)" || exit $?
+  if [ -n "$own" ]; then local orc=0; run_key "$own" < /dev/null || orc=$?; exit "$orc"; fi
   local max now line path="" head="" branch="" total=0 flagged=0 age d n base m rc
   max="$(conf wt_max_age_hours)"; max="${max:-24}"
   [[ "$max" =~ ^[1-9][0-9]{0,3}$ ]] && [ "$max" -le 8760 ] || die "wt_max_age_hours=$max is not 1-8760"
@@ -284,15 +291,27 @@ cmd_rm() {
   done
   need_name "$name"
   teardown="$(key_cmd wt_teardown_cmd)" || exit $?
+  local landed; landed="$(key_cmd wt_landed_cmd)" || exit $?
   dir="$(listed_wt "$name")" || die "no worktree of this repository at $PREFIX$name"
+  local hb; hb="$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null)" || hb=""
+  if [ -n "$landed" ]; then
+    # The repository's judgment replaces the kit's dirt and in-main checks; it may prepare the tree.
+    local -a fa=(); [ "$force" = 0 ] || fa=(--force)
+    run_key "$landed" "$name" "$dir" ${fa[@]+"${fa[@]}"} < /dev/null || rc=$?
+    case "$rc" in
+      0) force=1 ;;
+      1) refuse "wt_landed_cmd: $name holds work the repository does not count as landed -- nothing removed" ;;
+      *) die "wt_landed_cmd exited $rc: cannot tell whether $name is landed -- nothing removed" ;;
+    esac
+    rm_remove; return
+  fi
   d="$(dirty_of "$dir")" || refuse "git status failed in $dir"
   # Work not in the mainline: on the branch, and on the worktree's own HEAD (a detached HEAD's
   # commits have no other ref once the worktree is gone: review r1).
-  local -a revs=(); local r h hb
+  local -a revs=(); local r h
   u=""
   ! git -C "$MAIN" show-ref -q --verify "refs/heads/$name" || revs+=("$(git -C "$MAIN" rev-parse "refs/heads/$name")")
   h="$(git -C "$dir" rev-parse -q --verify HEAD 2>/dev/null)" || h=""
-  hb="$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null)" || hb=""
   [ -z "$h" ] || [ "${revs[0]:-}" = "$h" ] || revs+=("$h")
   for r in ${revs[@]+"${revs[@]}"}; do
     [ -n "$(git -C "$MAIN" rev-list -n 1 "$r" --not "$ML")" ] || continue
@@ -310,6 +329,11 @@ cmd_rm() {
   elif [ -n "$d$u" ]; then
     say "wt: --force: discarding what is not in $ML:"; [ -z "$d" ] || sed 's/^/    /' <<<"$d" | strip_unsafe; [ -z "$u" ] || sed 's/^/    /' <<<"$u" | strip_unsafe
   fi
+  rm_remove
+}
+# The removal, the branch and the teardown; cmd_rm's force, name, dir, hb and teardown.
+rm_remove() {
+  local rc=0
   if [ "$force" = 1 ]; then git -C "$MAIN" worktree remove --force "$dir" || refuse "git could not remove $dir"
   else git -C "$MAIN" worktree remove "$dir" || refuse "git could not remove $dir"; fi
   if [ "$hb" = "$name" ]; then

@@ -44,7 +44,10 @@ ROUTING_MAX=2048
 # 13.5 KB until 2026-12-30: the compaction line gained which references and
 # guides the task opened (83 bytes; 22 were left), so an agent re-reads a guide
 # after a compaction instead of acting on its summary of it.
-SKILL_MAX=13952
+# 13.625 KB until 2026-12-31: the rules gained a property test for a pure
+# parser, ordering or money function (101 bytes; 67 were left), asked by the
+# operator of a consuming repository as the default for pure logic.
+SKILL_MAX=14080
 
 # ---------------------------------------------------------------- manifests
 check "plugin.json names the plugin" 'grep -q "\"name\": *\"ant-mode\"" "$P/.claude-plugin/plugin.json"'
