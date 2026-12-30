@@ -135,6 +135,12 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.20.13 的變更
+
+- `ant wt` 多兩個 key 接 repo 自己的判斷,只在你信任的 repo 裡執行,拆成字詞、不經 shell(feature wt,S-wt-007、S-wt-008):`wt_check_cmd=` 整個取代 `ant wt check`(輸出與 exit status 都是它的);`wt_landed_cmd=` 取代 `rm` 自己的未提交與主線檢查:在名稱與 worktree 檢查之後、刪任何東西之前,以 `<name> <path>`(與 `--force`)執行;exit 0 表示工作已落地(或同意丟棄)且 worktree 已準備好(封存、git 刪不掉的快取),rm 以 `--force` 的方式刪除;1 什麼都不刪,加 `--force` 也一樣;其他 status 為 exit 2。沒設這兩個 key 時一切照舊。
+- 規則表要求:改動純粹的解析、排序或金額函式時至少加一個 property test(judgment;S-gauntlet-028)。
+- kit 腳本沒有變:有釘版的 repo 重新釘版,不必重新 vendor。
+
 ## 0.20.12 的變更
 
 - `ant wt new|check|test|land|rm <name>`(feature wt,docubank `scripts/wt.sh` 的通用部分):一個變更的短期 worktree,位於 `<parent>/<repo>-wt-<name>`、分支 `<name>`。`new` 從主線建立並執行 `wt_setup_cmd=`;`test` 在其中執行 `wt_test_cmd=`;`check` 列出超過 `wt_max_age_hours=`(預設 24)、有未提交改動、落後主線,或已落地可 rm 的 worktree(只警告);`land` 在 `wt_claim=`(預設 `main-busy`)認領下,透過 `scripts/commit.sh --change <name>` 把分支以一個 commit 放上主線,拒絕不是以主線 HEAD 為基底的分支(從不替你 rebase)、有改動的 worktree 或主 checkout,以及改動 `scripts/commit.sh` 或 pre-commit hook 的分支;commit.sh 沒有提交時把主 checkout 還原。`rm` 刪除 worktree 與分支後執行 `wt_teardown_cmd=`;worktree 有改動,或其分支或 detached HEAD 上有內容不在主線、也不在它的某次落地裡的 commit 時拒絕(什麼都不刪;`--force` 丟棄並列出丟棄了什麼)。submodule `ignore=`、diff driver 與 textconv 都不會遮住工作;git 讀不了歷史時 rm 與 check 會明說(exit 2)。各 key 只在你信任的 repo 裡執行,拆成字詞、不經 shell。kit 腳本沒有變:有釘版的 repo 重新釘版,不必重新 vendor。

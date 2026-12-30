@@ -171,6 +171,12 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.13
+
+- `ant wt` takes a repository's own judgment through two more keys, run only in a repository you trusted, split into words with no shell (feature wt, S-wt-007, S-wt-008): `wt_check_cmd=` replaces `ant wt check` whole (its output and exit status are check's); `wt_landed_cmd=` replaces `rm`'s own dirt and in-mainline checks: it runs with `<name> <path>` (and `--force`) after the name and worktree checks and before anything is removed; exit 0 means the work is landed (or its discard accepted) and the worktree prepared (an archive, caches git cannot delete), and rm removes it as `--force` does; 1 removes nothing, even with `--force`; any other status is exit 2. With the keys unset nothing changes.
+- The rules table asks at least one property test of a change to a pure parser, ordering or money function (judgment; S-gauntlet-028).
+- No kit script changed: pinned repositories re-pin, nothing to re-vendor.
+
 ## Changes in 0.20.12
 
 - `ant wt new|check|test|land|rm <name>` (feature wt, the generic part of docubank's `scripts/wt.sh`): a change's short-lived worktree at `<parent>/<repo>-wt-<name>` on branch `<name>`. `new` makes it from the mainline and runs `wt_setup_cmd=`; `test` runs `wt_test_cmd=` there; `check` lists every worktree that is older than `wt_max_age_hours=` (default 24), dirty, behind the mainline, or landed and ready for rm (warn-only); `land` puts the branch on the mainline as one commit through `scripts/commit.sh --change <name>` under the `wt_claim=` claim (default `main-busy`), refuses a branch not based on the mainline's HEAD (it never rebases for you), a dirty worktree or main checkout, and a branch that changes `scripts/commit.sh` or the pre-commit hook, and puts the main checkout back when commit.sh commits nothing; `rm` removes the worktree and its branch, then runs `wt_teardown_cmd=`, and refuses (nothing removed) while the worktree is dirty or holds a commit, on its branch or a detached HEAD, whose content is not in the mainline or in a land of it (`--force` discards, and says what). Submodule `ignore=`, diff drivers and textconv never hide work; when git cannot read the history, rm and check say so (exit 2). Keys run only in a repository you trusted, split into words with no shell. No kit script changed: pinned repositories re-pin, nothing to re-vendor.
