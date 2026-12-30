@@ -52,10 +52,16 @@ for a in ant-worker ant-reviewer; do
 done
 # @S-usage-guard-050
 F="$P/agents/ant-finder.md"
-check "agents: ant-finder is a haiku agent for where-is-X searches, Read/Grep/Glob/Bash only, compacting at the hand-over point" \
-  '[ -f "$F" ] && FM="$(fm "$F")" && grep -qx "name: ant-finder" <<<"$FM" && grep -q "^description: .*WHERE.*path:line" <<<"$FM" && grep -q "^description: .*\"no\" or \"none\"" <<<"$FM" && grep -qx "model: haiku" <<<"$FM" && grep -qx "tools: Read, Grep, Glob, Bash" <<<"$FM" && [ "$(sed -n "s/^autoCompactWindow: //p" <<<"$FM")" = "$want" ]'
-check "agents: ant-finder never states a negative, runs a positive control, names what it did not search, keeps Bash read-only" \
-  '[ -f "$F" ] && grep -qF "Never state a negative as a fact" "$F" && grep -qF "not found by the queries above" "$F" && grep -qF "positive control" "$F" && grep -qF "including the ones that returned 0" "$F" && grep -qF "gitignored and hidden files" "$F" && grep -qF "Bash is read-only" "$F" && grep -qF "process table" "$F"'
+check "agents: ant-finder is a haiku agent for where-is-X searches, Read/Grep/Glob only, compacting at the hand-over point" \
+  '[ -f "$F" ] && FM="$(fm "$F")" && grep -qx "name: ant-finder" <<<"$FM" && grep -q "^description: .*WHERE.*path:line" <<<"$FM" && grep -q "^description: .*\"no\" or \"none\"" <<<"$FM" && grep -qx "model: haiku" <<<"$FM" && grep -qx "tools: Read, Grep, Glob" <<<"$FM" && [ "$(sed -n "s/^autoCompactWindow: //p" <<<"$FM")" = "$want" ]'
+check "agents: ant-finder never states a negative, runs a positive control, names what it did not search, has no shell" \
+  '[ -f "$F" ] && grep -qF "Never state a negative as a fact" "$F" && grep -qF "not found by the queries above" "$F" && grep -qF "positive control" "$F" && grep -qF "including the ones that returned 0" "$F" && grep -qF "gitignored and hidden files" "$F" && grep -qF "You have no shell" "$F" && grep -qF "process table" "$F"'
+# Read-only by its tools, not by its instructions (review M1 of 0.20.9): no
+# tools key but the one line above, no disallow list to widen, and the body
+# names no shell command, so it cannot hand the model a writing form
+# (find -exec, git log --output=, sed -i) that a later Bash entry would run.
+check "agents: ant-finder's frontmatter grants no other tool, and its body names no shell command or writing form" \
+  '[ -f "$F" ] && [ "$(grep -c "^tools:" <<<"$(fm "$F")")" = 1 ] && ! grep -qiE "^(disallowedTools|mcpServers|permissionMode):" <<<"$(fm "$F")" && ! grep -qE "(^|[^[:alnum:]])Bash([^[:alnum:]]|\$)|\`(rg|grep|find|ls|stat|wc|head|tail|sed|awk|git|ps|pgrep|xargs|tee)[ \`]|-exec|--output|sed -i" <<<"$(awk "NR==1&&/^---\$/{f=1;next} f&&/^---\$/{f=0;b=1;next} b" "$F")"'
 O="$P/skills/ant-mode/references/orchestration.md"
 check "orchestration: one fresh agent per phase, never resume a multi-day agent, a lock or queue wait ends the run" \
   'grep -q "one fresh agent (\`ant-worker\`)" "$O" && grep -q "Never resume a multi-day agent" "$O" && grep -q "A lock or a queue wait ends the run" "$O"'
