@@ -171,6 +171,11 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.9
+
+- `agents/ant-finder.md`: a cheap read-only location search (haiku; Read, Grep, Glob and Bash only) for where-is-X questions answered as `path:line` hits. It lists every query with its count, never states a negative as a fact ("not found by the queries above"), runs a positive control before reporting 0 hits, and names what it did not search; the caller re-checks its hits. Not for audits or any question whose answer is "no" or "none".
+- `SKILL.md` section 9 (Compaction): keep which references and guides the task opened, and read them again before going on.
+
 ## Changes in 0.20.8
 
 - `scripts/ui-walk.sh`: with no `--base-url` and `walk_up_cmd=` in `.ant/config`, the runner starts the walk's app with the repository's own command (`<walk_up_cmd> <app>`, its last stdout line the base URL, `http(s)://<host>[:<port>]` only), runs `walk_seed_cmd=` if set (`<role>=<file>` lines, exposed as `UI_WALK_SEED` and, for `--role`, `UI_WALK_CREDENTIALS`), walks, and runs `walk_down_cmd=` once on every exit after an up that did not fail, INT and TERM included. A failed up or seed is a walk that could not run (INCONCLUSIVE); a failed down is a failed cleanup (exit 1). `<app>` is `--app <name>`, else the change; `--seed <flag>` passes seed flags. The keys run only in a repository you trusted (`ant.trustedRepo`, as `ant status` reads it); elsewhere the run is refused before anything runs. With `--base-url`, or without the keys, nothing changes. Pinned repositories re-vendor `scripts/ui-walk.sh`.

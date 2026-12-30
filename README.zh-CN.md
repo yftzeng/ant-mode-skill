@@ -135,6 +135,11 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.20.9 的变更
+
+- `agents/ant-finder.md`:便宜的只读位置搜索(haiku;只有 Read、Grep、Glob 与 Bash),回答「X 出现在哪里」,结果是 `path:line`。列出每个查询与命中数,从不把否定当事实(「上述查询未找到」),报告 0 条前先跑一次正对照,并说明没搜的范围;结果由调用者再验。不用于审计,也不用于答案是「没有」的问题。
+- `SKILL.md` 第 9 节(Compaction):保留这个任务打开过哪些 reference 与指南,继续前重读一次。
+
 ## 0.20.8 的变更
 
 - `scripts/ui-walk.sh`:没给 `--base-url` 且 `.ant/config` 有 `walk_up_cmd=` 时,runner 用 repo 自己的命令启动要走查的 app(`<walk_up_cmd> <app>`,stdout 最后一行是 base URL,只接受 `http(s)://<host>[:<port>]`),有 `walk_seed_cmd=` 就运行(打印 `<role>=<文件>` 行,以 `UI_WALK_SEED` 与 `--role` 对应的 `UI_WALK_CREDENTIALS` 交给 walk),走查,并在 up 没失败之后的每个结束路径(含 INT 与 TERM)运行一次 `walk_down_cmd=`。up 或 seed 失败是跑不起来的走查(INCONCLUSIVE);down 失败是清理失败(exit 1)。`<app>` 是 `--app <name>`,否则是 change 名;`--seed <flag>` 传 seed 标志。这些键只在你信任的 repo 运行(`ant.trustedRepo`,与 `ant status` 相同);其他地方在任何东西执行前就拒绝。给了 `--base-url` 或没设这些键,行为不变。钉版的 repo 要重新 vendor `scripts/ui-walk.sh`。
