@@ -92,6 +92,11 @@ conf "wt_landed_cmd=scripts/hook.sh landed"
 run rm feat-1
 [ "$rc" = 2 ] && [ -d "$D" ] && grep -q "wt_landed_cmd" <<<"$out" && [ ! -s "$HOOK_LOG" ] \
   && ok "untrusted: rm with wt_landed_cmd= set refuses, the worktree kept, nothing run" || bad "untrusted rm landed rc=$rc" "$out"
+# @S-wt-009 @N-wt-001 -- nor the land key, even with the claim directory given
+conf "wt_land_cmd=scripts/hook.sh land"
+DETACH_DIR="$T/claims" run land feat-1 -F "$T/msg"
+[ "$rc" = 2 ] && grep -q "wt_land_cmd" <<<"$out" && grep -q "git config --global --add ant.trustedRepo" <<<"$out" && [ ! -s "$HOOK_LOG" ] \
+  && ok "untrusted: land with wt_land_cmd= set refuses, naming the key and the trust command, nothing run" || bad "untrusted land key rc=$rc" "$out"
 
 # @S-wt-002 -- trusted: each key runs once, from the main checkout, name and path appended, no shell
 git config --global --add ant.trustedRepo "$R"
@@ -304,6 +309,31 @@ out="$(echo leak | "$ANT" wt rm lk 2>&1)"; rc=$?; last="$(tail -1 <<<"$out")"
 [ "$rc" = 0 ] && [ ! -e "$LK" ] && ! git show-ref -q refs/heads/lk && grep -qxF "own: landed lk $LK" <<<"$out" && ! grep -q "own stdin" <<<"$out" \
   && grep -qxF "$R|teardown lk $LK" "$HOOK_LOG" && [ "$last" = "ant wt rm: OK" ] \
   && ok "rm: wt_landed_cmd exit 0 removes a dirty worktree with unlanded commits, its branch, then the teardown; stdin closed" || bad "rm landed 0 rc=$rc" "$out"
+# @S-wt-009 -- the repository's own land, through wt_land_cmd=: words passed through, -F made absolute
+cat > scripts/words.sh <<'EOF2'
+#!/usr/bin/env bash
+# The fake project land: logs its directory, prints each word bracketed and stdin's first line, exits $OWN_RC.
+printf '%s\n' "$PWD" >> "$HOOK_LOG"
+printf '[%s]' "$@"; echo
+IFS= read -r x && echo "stdin: $x"
+exit "${OWN_RC:-0}"
+EOF2
+chmod +x scripts/words.sh && git add scripts/words.sh && git commit -qm words
+conf 'wt_land_cmd=scripts/words.sh land $(touch PWNED);x'
+mkdir -p "$R/sub"; : > "$HOOK_LOG"; : > "$COMMIT_LOG"; h0="$(git rev-parse HEAD)"
+out="$(cd "$R/sub" && echo in | OWN_RC=6 "$ANT" wt land nosuch -F m.txt --gate "make ci" -F /abs/x -F - -F 2>&1)"; rc=$?
+[ "$rc" = 6 ] && [ "$out" = "[land][\$(touch][PWNED);x][nosuch][-F][$R/sub/m.txt][--gate][make ci][-F][/abs/x][-F][-][-F]"$'\n'"stdin: in" ] \
+  && grep -qxF "$R" "$HOOK_LOG" && [ ! -e PWNED ] && [ ! -e sub/PWNED ] \
+  && ok "land with wt_land_cmd= runs it from the main checkout, no shell, words in order, a relative -F made absolute, stdin passed, its output and status land's" || bad "land key rc=$rc" "$out"
+[ ! -s "$COMMIT_LOG" ] && [ "$(git rev-parse HEAD)" = "$h0" ] && [ -z "$(git status --porcelain)" ] \
+  && ok "land with wt_land_cmd= runs none of the kit's own land: no worktree check, no commit.sh, main untouched" || bad "land key ran the kit's land" "$(cat "$COMMIT_LOG")"
+OWN_RC=0 run land --batch a,b -F msgs
+[ "$rc" = 0 ] && [ "$out" = "[land][\$(touch][PWNED);x][--batch][a,b][-F][$R/msgs]" ] \
+  && ok "land with wt_land_cmd= passes a form the kit's land has no name for (--batch), exit 0" || bad "land key batch rc=$rc" "$out"
+conf ""
+run land nosuch -F "$T/msg"
+[ "$rc" = 2 ] && grep -q "no worktree" <<<"$out" && [ "$last" = "ant wt land: FAILED" ] \
+  && ok "land with wt_land_cmd= unset is the kit's own land again" || bad "land unset rc=$rc" "$out"
 conf ""
 
 echo
