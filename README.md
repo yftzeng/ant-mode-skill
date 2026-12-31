@@ -171,6 +171,12 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.16
+
+- `ant push-scope` reads the last-gate record of every checkout of the clone (feature commit, S-commit-020): a gate run green in another worktree, or in the main checkout, now clears the commits it covered wherever push-scope runs. Each other record is read the way this checkout's is (a regular file inside that worktree, not tracked by git there, at most 4096 bytes) and only by a full commit id; a git older than 2.36 reads no other checkout and says so.
+- With no upstream, no `origin/<branch>` and no base named, `ant push-scope` compares with origin's default branch (`origin/HEAD`, else `origin/main`, else `origin/master`, as remote-tracking refs, never a tag), named on its own line. A named base that does not resolve still stops.
+- No kit script changed: pinned repositories re-pin, nothing to re-vendor.
+
 ## Changes in 0.20.15
 
 - A SubagentStop hook sends a stuck worker back (feature stuck-hook, S-stuck-hook-001..006): with `stuck_hook=on` in `.ant/config`, a sub-agent that ends its run while its own detach job (a "detach: started" line in its own transcript) has a `.pid` and no `.rc`, or while the status file its first prompt names does not start with LANDED, BLOCKED or READY, is sent back with the reason. A worker the harness will wake for a background task of its own is let through. At most `stuck_hook_max` sends per agent (3, capped at 10); it reads files only, runs no command and no test, and lets the stop through on any error. With the key unset nothing changes.

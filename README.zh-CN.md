@@ -135,6 +135,12 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.20.16 的变更
+
+- `ant push-scope` 读取同一个 clone 每个 checkout 的 last-gate 记录(feature commit,S-commit-020):在另一个 worktree 或主 checkout 通过的 gate,现在不论 push-scope 在哪里运行,都算数。其他 checkout 的记录与本 checkout 的读法相同(位于该 worktree 内的普通文件、在那里没有被 git 跟踪、最多 4096 bytes),而且只认完整的 commit id;git 旧于 2.36 时不读其他 checkout,并且明说。
+- 没有 upstream、没有 `origin/<branch>` 也没指定 base 时,`ant push-scope` 与 origin 的默认分支比较(`origin/HEAD`,否则 `origin/main`,再否则 `origin/master`,一律是远程跟踪 ref,不会是 tag),并在单独一行写出。指定的 base 解析不到时照旧停下。
+- kit 脚本没有变:有钉版的仓库重新钉版,不必重新 vendor。
+
 ## 0.20.15 的变更
 
 - SubagentStop hook 把卡住的 worker 送回(feature stuck-hook,S-stuck-hook-001..006):`.ant/config` 设 `stuck_hook=on` 时,sub-agent 结束时若它自己的 detach job(它自己 transcript 里的「detach: started」行)有 `.pid` 没有 `.rc`,或它第一个提示指定的 status 文件第一行不是 LANDED、BLOCKED 或 READY,就带着原因送回。harness 会为它自己的后台工作唤醒的 worker 放行。每个 agent 至多送回 `stuck_hook_max` 次(默认 3,上限 10);只读文件,不跑任何命令或测试,出错一律放行。没设这个 key 时一切照旧。
