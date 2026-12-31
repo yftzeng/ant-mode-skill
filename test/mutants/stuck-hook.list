@@ -1,0 +1,51 @@
+# The stuck hook and ant workers (libexec/ant-workers.py, feature stuck-hook). Each must make test/stuck-hook.test.sh red:
+#   kit/scripts/mutants.sh --copy -f test/mutants/stuck-hook.list -- bash test/stuck-hook.test.sh
+# Left out as equivalent: raising the 4096-character status path bound. On Linux a
+# longer path fails open() (PATH_MAX 4096), which lets the stop through either way.
+@@ libexec/ant-workers.py
+-    if not root or conf.get("stuck_hook") != "on":
++    if not root:
+-    if not spath or info["live"]:
++    if not spath:
+-                        live.pop(m.group(1), None)
++                        pass
+-    if n >= mx:
++    if n >= mx + 100:
+-    rc = read_small(stem + ".rc", SMALL_MAX)
++    rc = None
+-    return ("running" if alive else "died"), grew
++    return "running", grew
+-    final = text is not None and first_word_in(line, ok_words)
++    final = text is not None
+-        n = int(old.strip()) if old and old.strip().isdigit() else 0
++        n = 0
+-            raise Unread("transcript not a regular file within the cap")
++            pass
+-        if not os.path.realpath(p).startswith(base.rstrip("/") + "/"):
++        if False:
+-                parts.append("ended, job %s still running" % running[0])
++                parts.append("ended, status not final")
+-        if final:
++        if False:
+-            if now - os.stat(p).st_mtime > hours * 3600:
++            if False:
+-        mx = min(HARD_MAX, max(1, int(conf.get("stuck_hook_max") or DEFAULT_MAX)))
++        mx = max(1, int(conf.get("stuck_hook_max") or DEFAULT_MAX))
+-    inside = lambda: os.path.realpath(cdir).startswith(real_root.rstrip("/") + "/")  # noqa: E731
++    inside = lambda: True  # noqa: E731
+-    for name, log, state, detail in ([] if handover else jobs):
++    for name, log, state, detail in jobs:
+-    if pid <= 0:
++    if pid < 0:
+-    re.compile(r"^Monitor started \(task ([A-Za-z0-9_-]+)", re.M),
++    re.compile(r"^Monitor begun \(task ([A-Za-z0-9_-]+)", re.M),
+-        print(CTRL_RE.sub("?", "; ".join(parts)))
++        print("; ".join(parts))
+-                        if "\n<event>" in block:
++                        if "<no-event>" in block:
+-        return "done", (rc.split() or ["?"])[0][:16]
++        return "done", rc.strip()
+-    print(json.dumps({"decision": "block", "reason": CTRL_RE.sub("?", reason)}))
++    print(json.dumps({"decision": "block", "reason": reason}))
+-    if not final:  # a final status is not to be overwritten by the template (review r2 SEC-R2-3)
++    if True:  # a final status is not to be overwritten by the template (review r2 SEC-R2-3)

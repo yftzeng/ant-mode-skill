@@ -43,6 +43,7 @@
 #   ant claim take|release|show <name>      a named claim (the mainline, a heavy job): atomic take, owner-only release
 #   ant wt new|check|test|land|rm <name>    a change's short-lived worktree: made, checked, landed as one commit, removed (wt_*_cmd= keys)
 #   ant status [--since <hours>]            claims, detached jobs, the queue, the deploy stage: one fact a line (in a repo you trusted)
+#   ant workers [--dir D] [--hours H]       sub-agent workers that went quiet or ended with their job running (read-only)
 #
 # Needs bash 3.2+, git and POSIX tools; ant usage, ant backlog, ant pending and a
 # review budget (where one is set) also need python3. `ant capabilities` says
@@ -57,7 +58,7 @@ usage() { sed -n '/^#   ant /p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; 
 
 cmd="${1:-}"
 case "$cmd" in
-  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|pin|upstream|usage|claude-batch|brief|verdict|batch|nightly|backlog|status|metrics|pending|capabilities|claim|slot|wt)
+  init|doctor|spec|change|evidence|gauntlet|stale|push-scope|record|review|setup|post-deploy|hotfix|pin|upstream|usage|claude-batch|brief|verdict|batch|nightly|backlog|status|metrics|pending|capabilities|claim|slot|wt|workers)
     shift
     exec bash "$ANT_HOME/libexec/ant-$cmd.sh" "$@" ;;
   approval|evidence-mode)
