@@ -171,6 +171,12 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.15
+
+- A SubagentStop hook sends a stuck worker back (feature stuck-hook, S-stuck-hook-001..006): with `stuck_hook=on` in `.ant/config`, a sub-agent that ends its run while its own detach job (a "detach: started" line in its own transcript) has a `.pid` and no `.rc`, or while the status file its first prompt names does not start with LANDED, BLOCKED or READY, is sent back with the reason. A worker the harness will wake for a background task of its own is let through. At most `stuck_hook_max` sends per agent (3, capped at 10); it reads files only, runs no command and no test, and lets the stop through on any error. With the key unset nothing changes.
+- `ant workers` reports, read-only, each recent worker that ended unfinished: its status, log age and whether its job still runs (`--hours`, `--dir`).
+- No kit script changed: pinned repositories re-pin, nothing to re-vendor.
+
 ## Changes in 0.20.14
 
 - `ant wt land` takes a repository's whole land through `wt_land_cmd=` (feature wt, S-wt-009): read from the main checkout's `.ant/config` only (a worktree's branch cannot name its own land), run only in a repository you trusted, split into words with no shell, and exec'd in place of `ant` from the main checkout, so its pid, signals, output and exit status are the land's. The words after `land` pass unchanged, except that a relative path after `-F` is made absolute against your directory. The kit's own checks, claim, apply and commit do not run. With the key unset nothing changes.

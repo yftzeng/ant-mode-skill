@@ -135,6 +135,12 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.20.15 的变更
+
+- SubagentStop hook 把卡住的 worker 送回(feature stuck-hook,S-stuck-hook-001..006):`.ant/config` 设 `stuck_hook=on` 时,sub-agent 结束时若它自己的 detach job(它自己 transcript 里的「detach: started」行)有 `.pid` 没有 `.rc`,或它第一个提示指定的 status 文件第一行不是 LANDED、BLOCKED 或 READY,就带着原因送回。harness 会为它自己的后台工作唤醒的 worker 放行。每个 agent 至多送回 `stuck_hook_max` 次(默认 3,上限 10);只读文件,不跑任何命令或测试,出错一律放行。没设这个 key 时一切照旧。
+- `ant workers` 只读列出最近结束但没完成的 worker:status、log 多久没动、job 是否还在跑(`--hours`、`--dir`)。
+- kit 脚本没有变:有钉版的仓库重新钉版,不必重新 vendor。
+
 ## 0.20.14 的变更
 
 - `ant wt land` 经 `wt_land_cmd=` 整个交给仓库自己的 land(feature wt,S-wt-009):只读 main checkout 的 `.ant/config`(worktree 的分支不能指定自己的 land),只在你信任的仓库执行,拆成字词、不经 shell,从 main checkout 以 exec 取代 `ant`,所以 pid、信号、输出与 exit status 都是 land 的。`land` 之后的字词原样传入,只有 `-F` 后面的相对路径会依你所在的目录换成绝对路径。kit 自己的检查、claim、应用与 commit 都不跑。没设这个 key 时一切照旧。

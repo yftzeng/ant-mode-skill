@@ -135,6 +135,12 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.20.15 的變更
+
+- SubagentStop hook 把卡住的 worker 送回(feature stuck-hook,S-stuck-hook-001..006):`.ant/config` 設 `stuck_hook=on` 時,sub-agent 結束時若它自己的 detach job(它自己 transcript 裡的「detach: started」行)有 `.pid` 沒有 `.rc`,或它第一個提示指定的 status 檔第一行不是 LANDED、BLOCKED 或 READY,就帶著原因送回。harness 會為它自己的背景工作喚醒的 worker 放行。每個 agent 至多送回 `stuck_hook_max` 次(預設 3,上限 10);只讀檔案,不跑任何指令或測試,出錯一律放行。沒設這個 key 時一切照舊。
+- `ant workers` 唯讀列出最近結束但沒完成的 worker:status、log 多久沒動、job 是否還在跑(`--hours`、`--dir`)。
+- kit 腳本沒有變:有釘版的 repo 重新釘版,不必重新 vendor。
+
 ## 0.20.14 的變更
 
 - `ant wt land` 經 `wt_land_cmd=` 整個交給 repo 自己的 land(feature wt,S-wt-009):只讀 main checkout 的 `.ant/config`(worktree 的分支不能指定自己的 land),只在你信任的 repo 執行,拆成字詞、不經 shell,從 main checkout 以 exec 取代 `ant`,所以 pid、訊號、輸出與 exit status 都是 land 的。`land` 之後的字詞原樣傳入,只有 `-F` 後面的相對路徑會依你所在的目錄換成絕對路徑。kit 自己的檢查、claim、套用與 commit 都不跑。沒設這個 key 時一切照舊。
