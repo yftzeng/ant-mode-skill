@@ -32,13 +32,33 @@ cd "$ROOT" || exit 2
 # upstream became "<name>}" and never resolved.
 # -v prints every commit in full; by default a commit with nothing to say is
 # its short sha and subject (S-commit-007).
-verbose="" up=""
-for a in "$@"; do case "$a" in -v) verbose=1 ;; *) up="$a" ;; esac; done
+verbose="" up="" named=""
+for a in "$@"; do case "$a" in -v) verbose=1 ;; *) up="$a" named=1 ;; esac; done
 [ -n "$up" ] || up='@{u}'
+# S-commit-020: with no upstream and no origin/<branch>, and no base named,
+# origin's default branch: refs/remotes/origin/HEAD's target, else
+# refs/remotes/origin/main, else .../master (a clone made before origin/HEAD
+# was recorded has none), said on its own line. Full refs, so a tag of the
+# same short name never stands for it (review r1, opus L1). A base named that
+# does not resolve never falls to it.
 if ! git rev-parse -q --verify "$up" >/dev/null; then
   branch="$(git symbolic-ref -q --short HEAD || true)"
+  def="" how=""
+  d="$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null)" || d=""
+  case "$d" in
+    refs/remotes/origin/?*) git rev-parse -q --verify "$d^{commit}" >/dev/null && def="$d" how="origin's default branch" ;;
+  esac
+  if [ -z "$def" ]; then
+    for b in main master; do
+      git show-ref --verify -q -- "refs/remotes/origin/$b" 2>/dev/null || continue
+      def="refs/remotes/origin/$b" how="origin/HEAD is not set"; break
+    done
+  fi
   if [ -n "$branch" ] && git rev-parse -q --verify "origin/$branch" >/dev/null; then up="origin/$branch"
-  else echo "ant push-scope: no upstream for this branch -- name one" >&2; exit 2; fi
+  elif [ -z "$named" ] && [ -n "$def" ]; then
+    up="$def"; printf '  (no upstream: comparing with %s, %s)\n' "${def#refs/remotes/}" "$how" | strip_unsafe
+  elif [ -n "$named" ]; then echo "ant push-scope: $up is not a commit here, and no origin/<branch> -- name one" | strip_unsafe >&2; exit 2
+  else echo "ant push-scope: no upstream for this branch, no origin/<branch>, no origin/HEAD, origin/main or origin/master -- name one, or run git remote set-head origin --auto" >&2; exit 2; fi
 fi
 
 gate="" lg="$(logs_abs)/ant/last-gate" grc=0 lgt=""
@@ -48,7 +68,41 @@ if { [ -e "$lg" ] || [ -L "$lg" ]; } && git_tracks "$lg"; then grc=2; else lgt="
 [ "$grc" -ne 0 ] || gate="$(sed -n 's/^commit //p' <<<"$lgt")"
 [ "$grc" -ne 2 ] || printf '  ! last-gate record %s %s\n' "${lg#"$ROOT"/}" "$REPO_FILE_NOTREAD (or tracked by git)" | strip_unsafe
 if [ -n "$gate" ] && ! git cat-file -e "$gate^{commit}" 2>/dev/null; then gate=""; fi
-[ -n "$gate" ] || echo "  (no record of a green gate in ${lg#"$ROOT"/} -- every commit is unchecked)"
+# S-commit-020: last-gate is one file per checkout, so a gate run in another
+# worktree of this clone (or in the main checkout, before a fast-forward here)
+# was not seen. Every other worktree's record is read as this one's is:
+# through repo_file, inside that worktree, not tracked by git there. An
+# absolute logs_dir= is one file for all of them, read above.
+gates="$gate"
+case "$(logs_dir)" in
+  /*) ;;
+  *)
+    # -z is git 2.36 or later; an older git reads no other checkout, and says
+    # so (review r1, sonnet L1, opus L4).
+    if ! git worktree list --porcelain -z >/dev/null 2>&1; then
+      echo "  ! other checkouts' last-gate records not read: git worktree list --porcelain -z needs git 2.36 or later"
+    fi
+    while IFS= read -r -d '' wl; do
+      case "$wl" in "worktree "*) ;; *) continue ;; esac
+      wr="$(real_dir "${wl#worktree }")" || continue
+      [ "$wr" != "$REPO_TOP" ] || continue
+      wf="$wr/$(logs_dir)/ant/last-gate" wrc=0
+      wt_t="$(REPO_TOP="$wr"
+        { [ -e "$wf" ] || [ -L "$wf" ]; } || exit 1
+        ! git_tracks "$wf" || exit 2
+        repo_file "$wf" 4096)" || wrc=$?
+      [ "$wrc" -ne 2 ] || printf '  ! last-gate record %s %s\n' "$wf" "$REPO_FILE_NOTREAD (or tracked by git)" | strip_unsafe
+      [ "$wrc" -eq 0 ] || continue
+      wg="$(sed -n '/^commit /{s///p;q;}' <<<"$wt_t")"
+      # A commit id only, never a name this checkout resolves (HEAD, a
+      # branch) (review r1, opus L2).
+      [[ "$wg" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || continue
+      if git cat-file -e "$wg^{commit}" 2>/dev/null; then gates="${gates:+$gates
+}$wg"; fi
+    done < <(git worktree list --porcelain -z 2>/dev/null)
+    ;;
+esac
+[ -n "$gates" ] || echo "  (no record of a green gate in ${lg#"$ROOT"/} -- every commit is unchecked)"
 
 fdirs="$(features_dirs | tr '\n' ' ' | sed 's/ $//')"
 total=0 flagged=0 unreviewed=0 overridden=0 nosec=0 walkdebt=0 lensn=0 lensred=0
@@ -160,7 +214,12 @@ $t"
       note="$note  -- no security review ($why; record one in .ant/security-reviewed.tsv)"; nosec=$((nosec + 1))
     fi
   fi
-  if [ -n "$gate" ] && git merge-base --is-ancestor "$c" "$gate"; then
+  cleared=""
+  while IFS= read -r g; do
+    [ -n "$g" ] || continue
+    if git merge-base --is-ancestor "$c" "$g"; then cleared=1; break; fi
+  done <<<"$gates"
+  if [ -n "$cleared" ]; then
     # Every commit gets a line -- another session's commit too; one
     # with nothing to say is its short sha and subject unless -v.
     if [ -n "$note$verbose" ]; then echo "  ✓ $line$note"
@@ -192,8 +251,8 @@ if [ "$nosec" -gt 0 ] || [ "$lensred" -gt 0 ]; then
   exit 1
 fi
 if [ "$flagged" -eq 0 ]; then
-  echo "ant push-scope: OK ($total commit(s) ahead of $up, all cleared by the last green gate)"
+  echo "ant push-scope: OK ($total commit(s) ahead of ${up#refs/remotes/}, all cleared by the last green gate)"
 else
-  echo "ant push-scope: $flagged of $total commit(s) ahead of $up not cleared by the last green gate -- check each before pushing"
+  echo "ant push-scope: $flagged of $total commit(s) ahead of ${up#refs/remotes/} not cleared by the last green gate -- check each before pushing"
   exit 1
 fi

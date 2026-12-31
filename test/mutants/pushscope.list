@@ -1,0 +1,34 @@
+# S-commit-020 (pushscope): another checkout's gate record, and the default base. Each must make the suite red:
+#   kit/scripts/mutants.sh -f test/mutants/pushscope.list -- bash test/ant.test.sh
+# another checkout's record that git tracks there is read
+@@ libexec/ant-push-scope.sh
+-        ! git_tracks "$wf" || exit 2
++        true || exit 2
+# another checkout's record is read through a link
+@@ libexec/ant-push-scope.sh
+-        repo_file "$wf" 4096)" || wrc=$?
++        cat "$wf")" || wrc=$?
+# other checkouts are not read
+@@ libexec/ant-push-scope.sh
+-      [ "$wr" != "$REPO_TOP" ] || continue
++      continue
+# no default branch when there is no upstream
+@@ libexec/ant-push-scope.sh
+-  elif [ -z "$named" ] && [ -n "$def" ]; then
++  elif false; then
+# a named base that does not resolve falls to the default branch
+@@ libexec/ant-push-scope.sh
+-  elif [ -z "$named" ] && [ -n "$def" ]; then
++  elif [ -n "$def" ]; then
+# another checkout's commit line may name a ref
+@@ libexec/ant-push-scope.sh
+-      [[ "$wg" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || continue
++      [ -n "$wg" ] || continue
+# a short name, which a tag of the same name takes
+@@ libexec/ant-push-scope.sh
+-    up="$def"; printf
++    up="${def#refs/remotes/}"; printf
+# no fallback to origin/main or master
+@@ libexec/ant-push-scope.sh
+-    for b in main master; do
++    for b in; do

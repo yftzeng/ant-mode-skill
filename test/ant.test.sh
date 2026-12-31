@@ -660,9 +660,23 @@ git worktree add -q -b evil "$T/wt3" HEAD >/dev/null 2>&1
 gate_rec "$T/wt3"; git -C "$T/wt3" add -f "$LG"; git -C "$T/wt3" commit -q --no-verify -m "a gate record rides along"
 check "push-scope: another checkout's record git tracks there clears nothing" \
   '! "$ANT" push-scope > "$T/p9" 2>&1 && last "$T/p9" | grep -q "2 of 2" || { cat "$T/p9"; false; }'
+check "push-scope: a named base that does not resolve never falls to the default branch" \
+  '! (cd "$T/wt2" && "$ANT" push-scope no-such-ref) > "$T/p11" 2>&1 && grep -q "no-such-ref is not a commit here" "$T/p11" && ! grep -q "comparing with" "$T/p11" || { cat "$T/p11"; false; }'
+mkdir -p "$T/wt2/.ant/work/logs/ant"; printf 'time x\ncommit HEAD\n' > "$T/wt2/$LG"
+check "push-scope: another checkout's record that names a ref, not a commit id, clears nothing" \
+  '! "$ANT" push-scope > "$T/p12" 2>&1 && last "$T/p12" | grep -q "2 of 2" || { cat "$T/p12"; false; }'
+rm -f "$T/wt2/$LG"
+git tag "$DEF" HEAD
+check "push-scope: a tag named like origin's default branch does not stand for it" \
+  '(cd "$T/wt2" && "$ANT" push-scope) > "$T/p13" 2>&1; grep -qx "  (no upstream: comparing with $DEF, origin.s default branch)" "$T/p13" && last "$T/p13" | grep -q "2 of 2" || { cat "$T/p13"; false; }'
+git tag -d "$DEF" >/dev/null
 git remote set-head origin -d
-check "push-scope: no upstream and no origin/HEAD stops, naming set-head" \
-  '! (cd "$T/wt2" && "$ANT" push-scope) > "$T/p10" 2>&1 && grep -q "set-head origin --auto" "$T/p10" || { cat "$T/p10"; false; }'
+check "push-scope: no origin/HEAD falls to origin/main or origin/master, said" \
+  '(cd "$T/wt2" && "$ANT" push-scope) > "$T/p10" 2>&1; grep -qx "  (no upstream: comparing with $DEF, origin/HEAD is not set)" "$T/p10" || { cat "$T/p10"; false; }'
+git update-ref "refs/remotes/origin/trunk" "refs/remotes/$DEF"; git update-ref -d "refs/remotes/$DEF"
+check "push-scope: no upstream, no origin/HEAD, main or master stops, naming set-head" \
+  '! (cd "$T/wt2" && "$ANT" push-scope) > "$T/p14" 2>&1 && grep -q "set-head origin --auto" "$T/p14" || { cat "$T/p14"; false; }'
+git update-ref "refs/remotes/$DEF" refs/remotes/origin/trunk; git update-ref -d refs/remotes/origin/trunk
 git remote set-head origin "${DEF#origin/}"
 git worktree remove --force "$T/wt3"; git worktree remove --force "$T/wt2"
 
