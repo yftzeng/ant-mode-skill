@@ -83,3 +83,30 @@
 +     return
 -   if [ -n "$landed" ]; then
 +   if false; then
+# antwt4: wt_land_cmd (S-wt-009; review r1: main's key, exec, option words)
+-   own="$(ROOT="$MAIN" && REPO_TOP="$(real_dir "$MAIN")" && conf_guard && key_cmd wt_land_cmd)" || exit $?
++   own="$(ROOT="$MAIN" && REPO_TOP="$(real_dir "$MAIN")" && conf wt_land_cmd)" || exit $?
+-   own="$(ROOT="$MAIN" && REPO_TOP="$(real_dir "$MAIN")" && conf_guard && key_cmd wt_land_cmd)" || exit $?
++   own="$(key_cmd wt_land_cmd)" || exit $?
+-   own="$(ROOT="$MAIN" && REPO_TOP="$(real_dir "$MAIN")" && conf_guard && key_cmd wt_land_cmd)" || exit $?
++   own="$(ROOT="$MAIN" && REPO_TOP="$(real_dir "$MAIN")" && key_cmd wt_land_cmd)" || exit $?
+-   own="$(ROOT="$MAIN" && REPO_TOP="$(real_dir "$MAIN")" && conf_guard && key_cmd wt_land_cmd)" || exit $?
++   local own=""
+-       if [ "$f" = 1 ]; then case "$a" in /*|-*|"") ;; *) a="$PWD/$a" ;; esac; fi
++       :
+-       if [ "$f" = 1 ]; then case "$a" in /*|-*|"") ;; *) a="$PWD/$a" ;; esac; fi
++       if [ "$f" = 1 ]; then case "$a" in /*) ;; *) a="$PWD/$a" ;; esac; fi
+-       if [ "$f" = 1 ]; then case "$a" in /*|-*|"") ;; *) a="$PWD/$a" ;; esac; fi
++       if [ "$f" = 1 ]; then case "$a" in /*|-) ;; *) a="$PWD/$a" ;; esac; fi
+-       w+=("$a"); f=0; [ "$a" != -F ] || f=1
++       w+=($a); f=0; [ "$a" != -F ] || f=1
+-       w+=("$a"); f=0; [ "$a" != -F ] || f=1
++       w+=("$a"); [ "$a" != -F ] || f=1
+-     cd "$MAIN" || die "cannot enter $MAIN"
++     :
+-     exec "${argv[@]}" ${w[@]+"${w[@]}"}
++     ( exec "${argv[@]}" ${w[@]+"${w[@]}"} ); exit $?
+-     exec "${argv[@]}" ${w[@]+"${w[@]}"}
++     ( exec "${argv[@]}" ${w[@]+"${w[@]}"} ); exit 0
+-     exec "${argv[@]}" ${w[@]+"${w[@]}"}
++     exec "${argv[@]}" ${w[@]+"${w[@]}"} < /dev/null

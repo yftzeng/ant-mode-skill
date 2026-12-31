@@ -321,15 +321,39 @@ EOF2
 chmod +x scripts/words.sh && git add scripts/words.sh && git commit -qm words
 conf 'wt_land_cmd=scripts/words.sh land $(touch PWNED);x'
 mkdir -p "$R/sub"; : > "$HOOK_LOG"; : > "$COMMIT_LOG"; h0="$(git rev-parse HEAD)"
-out="$(cd "$R/sub" && echo in | OWN_RC=6 "$ANT" wt land nosuch -F m.txt --gate "make ci" -F /abs/x -F - -F 2>&1)"; rc=$?
-[ "$rc" = 6 ] && [ "$out" = "[land][\$(touch][PWNED);x][nosuch][-F][$R/sub/m.txt][--gate][make ci][-F][/abs/x][-F][-][-F]"$'\n'"stdin: in" ] \
+out="$(cd "$R/sub" && echo in | OWN_RC=6 "$ANT" wt land nosuch -F m.txt --gate "make ci" -F /abs/x -F - -F --x -F 2>&1)"; rc=$?
+[ "$rc" = 6 ] && [ "$out" = "[land][\$(touch][PWNED);x][nosuch][-F][$R/sub/m.txt][--gate][make ci][-F][/abs/x][-F][-][-F][--x][-F]"$'\n'"stdin: in" ] \
   && grep -qxF "$R" "$HOOK_LOG" && [ ! -e PWNED ] && [ ! -e sub/PWNED ] \
   && ok "land with wt_land_cmd= runs it from the main checkout, no shell, words in order, a relative -F made absolute, stdin passed, its output and status land's" || bad "land key rc=$rc" "$out"
 [ ! -s "$COMMIT_LOG" ] && [ "$(git rev-parse HEAD)" = "$h0" ] && [ -z "$(git status --porcelain)" ] \
   && ok "land with wt_land_cmd= runs none of the kit's own land: no worktree check, no commit.sh, main untouched" || bad "land key ran the kit's land" "$(cat "$COMMIT_LOG")"
-OWN_RC=0 run land --batch a,b -F msgs
+OWN_RC=0 run land --batch a,b -F msgs < /dev/null
 [ "$rc" = 0 ] && [ "$out" = "[land][\$(touch][PWNED);x][--batch][a,b][-F][$R/msgs]" ] \
   && ok "land with wt_land_cmd= passes a form the kit's land has no name for (--batch), exit 0" || bad "land key batch rc=$rc" "$out"
+# exec'd in place of ant: the land's pid is the one the caller started (review r1 M1).
+cat > scripts/pid.sh <<'EOF2'
+#!/usr/bin/env bash
+echo "pid $$"
+EOF2
+chmod +x scripts/pid.sh && git add scripts/pid.sh && git commit -qm pid
+conf "wt_land_cmd=scripts/pid.sh"
+out="$(bash -c 'echo "pid $$"; exec "$0" wt land x' "$ANT" < /dev/null 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ "$(sed -n 1p <<<"$out")" = "$(sed -n 2p <<<"$out")" ] && [ "$(wc -l <<<"$out" | tr -d ' ')" = 2 ] \
+  && ok "land with wt_land_cmd= execs it in place of ant: same pid, so a signal to the land's pid or group reaches only the land" || bad "land key pid rc=$rc" "$out"
+# The key is the main checkout's, never the branch's: a worktree whose branch rewrote it runs main's (review r1 opus H1).
+"$ANT" wt new hk > /dev/null 2>&1; HK="$(W hk)"
+( cd "$HK" && printf 'wt_land_cmd=scripts/hook.sh branchland\n' > .ant/config && git commit -qam "branch's own land" )
+: > "$HOOK_LOG"
+out="$(cd "$HK" && "$ANT" wt land hk -F "$T/msg" < /dev/null 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [[ "$out" == "pid "* ]] && ! grep -q branchland "$HOOK_LOG" \
+  && ok "land from a worktree whose branch sets its own wt_land_cmd= runs the main checkout's" || bad "land branch key rc=$rc" "$out $(cat "$HOOK_LOG")"
+# A main .ant/config that is there and not read (a link) is exit 2 from a worktree too, never "no key".
+mv .ant/config "$T/cfg-out" && ln -s "$T/cfg-out" .ant/config
+out="$(cd "$HK" && "$ANT" wt land hk -F "$T/msg" < /dev/null 2>&1)"; rc=$?
+rm .ant/config && mv "$T/cfg-out" .ant/config
+[ "$rc" = 2 ] && grep -q "is not read" <<<"$out" && [ ! -s "$COMMIT_LOG.x" ] && ! grep -q "ant wt land: OK" <<<"$out" \
+  && ok "land from a worktree when the main checkout's .ant/config is not read: exit 2, nothing landed" || bad "land main config link rc=$rc" "$out"
+"$ANT" wt rm hk --force > /dev/null 2>&1
 conf ""
 run land nosuch -F "$T/msg"
 [ "$rc" = 2 ] && grep -q "no worktree" <<<"$out" && [ "$last" = "ant wt land: FAILED" ] \

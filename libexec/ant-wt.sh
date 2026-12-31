@@ -4,7 +4,7 @@
 #   ant wt new <name>                          <parent>/<repo>-wt-<name>, branch <name> from the mainline; then wt_setup_cmd
 #   ant wt check                               worktrees old, dirty, behind the mainline, holding work not in it, or landed (warn-only); or wt_check_cmd
 #   ant wt test <name> [--] <args...>          wt_test_cmd <name> <path> <args...>
-#   ant wt land <name> -F <message file>       the branch onto the mainline as one commit: scripts/commit.sh --change
+#   ant wt land <name> -F <message file>       the branch onto the mainline as one commit: scripts/commit.sh --change; or wt_land_cmd
 #   ant wt rm <name> [--force]                 remove the worktree and its branch once its work is in the mainline (or wt_landed_cmd says so); then wt_teardown_cmd
 #
 # A change's short-lived worktree. Its local commits are WIP: land applies the
@@ -24,6 +24,10 @@
 #   wt_landed_cmd=      the repository's own landed judgment for rm, run with <name> <path>
 #        [--force] before anything is removed: 0 landed (or discard accepted) and prepared, rm
 #        removes it as --force does; 1 not landed, nothing removed; else cannot tell (exit 2)
+#   wt_land_cmd=        the repository's own land, read from the main checkout's .ant/config: exec'd
+#        in place of ant (its pid, signals, output and exit status are land's) from the main
+#        checkout with land's words appended unchanged, the word after each -F made absolute
+#        unless absolute, empty or starting with '-'; the kit's checks, claim and commit do not run
 #   wt_max_age_hours=   the age check flags (default 24, 1-8760)
 #   wt_claim=           the claim land holds (default main-busy)
 #   mainline=           the trunk (else main or master)
@@ -214,6 +218,24 @@ land_exit() {
   exit "$rc"
 }
 cmd_land() {
+  # The key comes from the main checkout's .ant/config, never the worktree's: run from a worktree,
+  # the branch being landed would choose its own land and skip the gate (review r1 opus H1).
+  # conf_guard: a main .ant/config that is there and not read is exit 2, never "no key".
+  local own
+  # shellcheck disable=SC2034 # ROOT and REPO_TOP are read by lib.sh's conf, repo_file and repo_trusted
+  own="$(ROOT="$MAIN" && REPO_TOP="$(real_dir "$MAIN")" && conf_guard && key_cmd wt_land_cmd)" || exit $?
+  if [ -n "$own" ]; then
+    local -a w=() argv=(); local f=0 a
+    for a in "$@"; do
+      if [ "$f" = 1 ]; then case "$a" in /*|-*|"") ;; *) a="$PWD/$a" ;; esac; fi
+      w+=("$a"); f=0; [ "$a" != -F ] || f=1
+    done
+    read -r -a argv <<<"$own"
+    # exec, no waiting parent: the pid, signals and exit status are the land's (review r1 M1: a
+    # group TERM ended the kit's bash while the repository's land held it and committed).
+    cd "$MAIN" || die "cannot enter $MAIN"
+    exec "${argv[@]}" ${w[@]+"${w[@]}"}
+  fi
   local name="" msg="" dir base m d rc=0 head
   while [ $# -gt 0 ]; do
     case "$1" in
