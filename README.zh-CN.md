@@ -135,6 +135,11 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.20.14 的变更
+
+- `ant wt land` 经 `wt_land_cmd=` 整个交给仓库自己的 land(feature wt,S-wt-009):只读 main checkout 的 `.ant/config`(worktree 的分支不能指定自己的 land),只在你信任的仓库执行,拆成字词、不经 shell,从 main checkout 以 exec 取代 `ant`,所以 pid、信号、输出与 exit status 都是 land 的。`land` 之后的字词原样传入,只有 `-F` 后面的相对路径会依你所在的目录换成绝对路径。kit 自己的检查、claim、应用与 commit 都不跑。没设这个 key 时一切照旧。
+- kit 脚本没有变:有钉版的仓库重新钉版,不必重新 vendor。
+
 ## 0.20.13 的变更
 
 - `ant wt` 多两个 key 接仓库自己的判断,只在你信任的仓库里执行,拆成字词、不经 shell(feature wt,S-wt-007、S-wt-008):`wt_check_cmd=` 整个取代 `ant wt check`(输出与 exit status 都是它的);`wt_landed_cmd=` 取代 `rm` 自己的未提交与主线检查:在名称与 worktree 检查之后、删除任何东西之前,以 `<name> <path>`(与 `--force`)执行;exit 0 表示工作已落地(或同意丢弃)且 worktree 已准备好(归档、git 删不掉的缓存),rm 以 `--force` 的方式删除;1 什么都不删,加 `--force` 也一样;其他 status 为 exit 2。没设这两个 key 时一切照旧。

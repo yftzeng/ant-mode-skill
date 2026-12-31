@@ -135,6 +135,11 @@ gate 與文件改呼叫 `scripts/ant <cmd>`。自己手寫過啟動器的 repo �
 kit 是複製進 repo，而不是從 plugin 執行：repo 的 gate 與 CI 會呼叫這些腳本，而放在 plugin
 裡的腳本，會在 plugin 被移除的那天讓每個呼叫端壞掉。
 
+## 0.20.14 的變更
+
+- `ant wt land` 經 `wt_land_cmd=` 整個交給 repo 自己的 land(feature wt,S-wt-009):只讀 main checkout 的 `.ant/config`(worktree 的分支不能指定自己的 land),只在你信任的 repo 執行,拆成字詞、不經 shell,從 main checkout 以 exec 取代 `ant`,所以 pid、訊號、輸出與 exit status 都是 land 的。`land` 之後的字詞原樣傳入,只有 `-F` 後面的相對路徑會依你所在的目錄換成絕對路徑。kit 自己的檢查、claim、套用與 commit 都不跑。沒設這個 key 時一切照舊。
+- kit 腳本沒有變:有釘版的 repo 重新釘版,不必重新 vendor。
+
 ## 0.20.13 的變更
 
 - `ant wt` 多兩個 key 接 repo 自己的判斷,只在你信任的 repo 裡執行,拆成字詞、不經 shell(feature wt,S-wt-007、S-wt-008):`wt_check_cmd=` 整個取代 `ant wt check`(輸出與 exit status 都是它的);`wt_landed_cmd=` 取代 `rm` 自己的未提交與主線檢查:在名稱與 worktree 檢查之後、刪任何東西之前,以 `<name> <path>`(與 `--force`)執行;exit 0 表示工作已落地(或同意丟棄)且 worktree 已準備好(封存、git 刪不掉的快取),rm 以 `--force` 的方式刪除;1 什麼都不刪,加 `--force` 也一樣;其他 status 為 exit 2。沒設這兩個 key 時一切照舊。

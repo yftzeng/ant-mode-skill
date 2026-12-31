@@ -171,6 +171,11 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.14
+
+- `ant wt land` takes a repository's whole land through `wt_land_cmd=` (feature wt, S-wt-009): read from the main checkout's `.ant/config` only (a worktree's branch cannot name its own land), run only in a repository you trusted, split into words with no shell, and exec'd in place of `ant` from the main checkout, so its pid, signals, output and exit status are the land's. The words after `land` pass unchanged, except that a relative path after `-F` is made absolute against your directory. The kit's own checks, claim, apply and commit do not run. With the key unset nothing changes.
+- No kit script changed: pinned repositories re-pin, nothing to re-vendor.
+
 ## Changes in 0.20.13
 
 - `ant wt` takes a repository's own judgment through two more keys, run only in a repository you trusted, split into words with no shell (feature wt, S-wt-007, S-wt-008): `wt_check_cmd=` replaces `ant wt check` whole (its output and exit status are check's); `wt_landed_cmd=` replaces `rm`'s own dirt and in-mainline checks: it runs with `<name> <path>` (and `--force`) after the name and worktree checks and before anything is removed; exit 0 means the work is landed (or its discard accepted) and the worktree prepared (an archive, caches git cannot delete), and rm removes it as `--force` does; 1 removes nothing, even with `--force`; any other status is exit 2. With the keys unset nothing changes.
