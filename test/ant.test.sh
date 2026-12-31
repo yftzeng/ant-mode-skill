@@ -639,6 +639,32 @@ echo b > b; git add b; git commit -q --no-verify -m "feat: never gated"
 check "push-scope: a commit after the last gate is flagged" '! "$ANT" push-scope > "$T/p3" 2>&1 && grep -q "never gated" "$T/p3" && last "$T/p3" | grep -q "1 of 2"'
 rm -f .ant/work/logs/ant/last-gate
 check "push-scope: no gate record flags every commit" '! "$ANT" push-scope > "$T/p4" 2>&1 && last "$T/p4" | grep -q "2 of 2"'
+# @S-commit-020: last-gate is one file per checkout; push-scope reads every
+# worktree's. "side" has no upstream and no origin/side.
+git worktree add -q -b side "$T/wt2" HEAD >/dev/null 2>&1
+LG=.ant/work/logs/ant/last-gate DEF="$(git symbolic-ref --short refs/remotes/origin/HEAD)"
+gate_rec() { mkdir -p "$1/.ant/work/logs/ant"; printf 'time x\ntree %s\ncommit %s\n' "$(git -C "$1" rev-parse 'HEAD^{tree}')" "$(git -C "$1" rev-parse HEAD)" > "$1/$LG"; }
+check "push-scope: no upstream compares with origin's default branch, named" \
+  '(cd "$T/wt2" && "$ANT" push-scope) > "$T/p5" 2>&1; grep -qx "  (no upstream: comparing with $DEF, origin.s default branch)" "$T/p5" && last "$T/p5" | grep -q "ahead of $DEF" || { cat "$T/p5"; false; }'
+gate_rec "$P"
+check "push-scope: a gate recorded in the main checkout clears in a worktree" \
+  '(cd "$T/wt2" && "$ANT" push-scope "$DEF") > "$T/p6" 2>&1 && last "$T/p6" | grep -q "OK (2" || { cat "$T/p6"; false; }'
+rm -f "$P/$LG"; gate_rec "$T/wt2"
+check "push-scope: a gate recorded in a worktree clears in the main checkout" \
+  '"$ANT" push-scope > "$T/p7" 2>&1 && last "$T/p7" | grep -q "OK (2" || { cat "$T/p7"; false; }'
+mv "$T/wt2/$LG" "$T/lg-elsewhere"; ln -s "$T/lg-elsewhere" "$T/wt2/$LG"
+check "push-scope: another checkout's record that is a link clears nothing" \
+  '! "$ANT" push-scope > "$T/p8" 2>&1 && last "$T/p8" | grep -q "2 of 2" || { cat "$T/p8"; false; }'
+rm -f "$T/wt2/$LG"
+git worktree add -q -b evil "$T/wt3" HEAD >/dev/null 2>&1
+gate_rec "$T/wt3"; git -C "$T/wt3" add -f "$LG"; git -C "$T/wt3" commit -q --no-verify -m "a gate record rides along"
+check "push-scope: another checkout's record git tracks there clears nothing" \
+  '! "$ANT" push-scope > "$T/p9" 2>&1 && last "$T/p9" | grep -q "2 of 2" || { cat "$T/p9"; false; }'
+git remote set-head origin -d
+check "push-scope: no upstream and no origin/HEAD stops, naming set-head" \
+  '! (cd "$T/wt2" && "$ANT" push-scope) > "$T/p10" 2>&1 && grep -q "set-head origin --auto" "$T/p10" || { cat "$T/p10"; false; }'
+git remote set-head origin "${DEF#origin/}"
+git worktree remove --force "$T/wt3"; git worktree remove --force "$T/wt2"
 
 # ---------------------------------------------------------------- record
 D=$(mkrepo docs)
