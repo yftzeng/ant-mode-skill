@@ -32,3 +32,11 @@
 @@ libexec/ant-push-scope.sh
 -    for b in main master; do
 +    for b in; do
+# another checkout's record is used when its commit is not in this history
+@@ libexec/ant-push-scope.sh
+-      git merge-base --is-ancestor "$wg" HEAD 2>/dev/null || continue
++      true || continue
+# a clearance by another checkout does not name it
+@@ libexec/ant-push-scope.sh
+-      [ -z "$gw" ] || by=
++      [ -n "$gw" ] || by=

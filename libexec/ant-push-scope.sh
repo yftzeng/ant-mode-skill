@@ -73,7 +73,10 @@ if [ -n "$gate" ] && ! git cat-file -e "$gate^{commit}" 2>/dev/null; then gate="
 # was not seen. Every other worktree's record is read as this one's is:
 # through repo_file, inside that worktree, not tracked by git there. An
 # absolute logs_dir= is one file for all of them, read above.
-gates="$gate"
+# One line per record: "<commit id><TAB><checkout>", the checkout empty for
+# this one's own, so a clearance by another names it (docubank review r1,
+# opus-lens L1).
+gates="${gate:+$gate	}"
 case "$(logs_dir)" in
   /*) ;;
   *)
@@ -97,8 +100,18 @@ case "$(logs_dir)" in
       # A commit id only, never a name this checkout resolves (HEAD, a
       # branch) (review r1, opus L2).
       [[ "$wg" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || continue
-      if git cat-file -e "$wg^{commit}" 2>/dev/null; then gates="${gates:+$gates
-}$wg"; fi
+      git cat-file -e "$wg^{commit}" 2>/dev/null || continue
+      # Only a commit in this checkout's own history: whatever gate it ran
+      # (its gate=, the Makefile or script behind it, .ant/gauntlet.conf)
+      # is then in what is pushed. This checkout's own record is not held to
+      # this (unchanged; backlog: a record left by a branch switch clears).
+      # A branch that weakened its gate and never reached HEAD clears
+      # nothing here (docubank review r1 opus-lens M1; pushscope2 r1
+      # opus M1: comparing gate= lines missed a weakened Makefile). Skipped
+      # without a line: most worktrees hold branches ahead of HEAD.
+      git merge-base --is-ancestor "$wg" HEAD 2>/dev/null || continue
+      gates="${gates:+$gates
+}$wg	$wr"
     done < <(git worktree list --porcelain -z 2>/dev/null)
     ;;
 esac
@@ -214,16 +227,20 @@ $t"
       note="$note  -- no security review ($why; record one in .ant/security-reviewed.tsv)"; nosec=$((nosec + 1))
     fi
   fi
-  cleared=""
-  while IFS= read -r g; do
+  cleared="" by=""
+  while IFS=$'\t' read -r g gw; do
     [ -n "$g" ] || continue
-    if git merge-base --is-ancestor "$c" "$g"; then cleared=1; break; fi
+    if git merge-base --is-ancestor "$c" "$g"; then
+      cleared=1
+      [ -z "$gw" ] || by="$(printf "  -- cleared by %s's record" "$gw" | strip_unsafe)"
+      break
+    fi
   done <<<"$gates"
   if [ -n "$cleared" ]; then
     # Every commit gets a line -- another session's commit too; one
     # with nothing to say is its short sha and subject unless -v.
-    if [ -n "$note$verbose" ]; then echo "  ✓ $line$note"
-    else echo "  ✓ $(git log -1 --format='%h %s' "$c")"; fi
+    if [ -n "$note$verbose" ]; then echo "  ✓ $line$note$by"
+    else echo "  ✓ $(git log -1 --format='%h %s' "$c")$by"; fi
   else
     echo "  ✗ $line  -- after the last green gate$note"; flagged=$((flagged + 1))
   fi

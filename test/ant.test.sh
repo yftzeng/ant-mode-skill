@@ -660,15 +660,15 @@ git worktree add -q -b weak "$T/wt4" HEAD >/dev/null 2>&1
 mkdir -p "$T/wt4/.ant"; printf 'gate=true\n' > "$T/wt4/.ant/config"
 git -C "$T/wt4" add .ant/config; git -C "$T/wt4" commit -q --no-verify -m "chore: a weaker gate"
 gate_rec "$T/wt4"; mv "$T/wt2/$LG" "$T/lg-wt2"
-check "push-scope: another checkout's record whose commit ran another gate= clears nothing, named" \
-  '! "$ANT" push-scope > "$T/p15" 2>&1 && last "$T/p15" | grep -q "2 of 2" && grep -q "^  ! last-gate record .*wt4.*ran a gate= or gate_covered_by= other than HEAD.s -- not used" "$T/p15" || { cat "$T/p15"; false; }'
+check "push-scope: another checkout's record of a commit not in this history (a weaker gate) clears nothing" \
+  '! "$ANT" push-scope > "$T/p15" 2>&1 && last "$T/p15" | grep -q "2 of 2" || { cat "$T/p15"; false; }'
 git worktree remove --force "$T/wt4"; mv "$T/lg-wt2" "$T/wt2/$LG"
 mv "$T/wt2/$LG" "$T/lg-elsewhere"; ln -s "$T/lg-elsewhere" "$T/wt2/$LG"
 check "push-scope: another checkout's record that is a link clears nothing" \
   '! "$ANT" push-scope > "$T/p8" 2>&1 && last "$T/p8" | grep -q "2 of 2" || { cat "$T/p8"; false; }'
 rm -f "$T/wt2/$LG"
 git worktree add -q -b evil "$T/wt3" HEAD >/dev/null 2>&1
-gate_rec "$T/wt3"; git -C "$T/wt3" add -f "$LG"; git -C "$T/wt3" commit -q --no-verify -m "a gate record rides along"
+gate_rec "$P"; mkdir -p "$T/wt3/.ant/work/logs/ant"; mv "$P/$LG" "$T/wt3/$LG"; git -C "$T/wt3" add -f "$LG"; git -C "$T/wt3" commit -q --no-verify -m "a gate record rides along"
 check "push-scope: another checkout's record git tracks there clears nothing" \
   '! "$ANT" push-scope > "$T/p9" 2>&1 && last "$T/p9" | grep -q "2 of 2" || { cat "$T/p9"; false; }'
 check "push-scope: a named base that does not resolve never falls to the default branch" \
