@@ -652,6 +652,17 @@ check "push-scope: a gate recorded in the main checkout clears in a worktree" \
 rm -f "$P/$LG"; gate_rec "$T/wt2"
 check "push-scope: a gate recorded in a worktree clears in the main checkout" \
   '"$ANT" push-scope > "$T/p7" 2>&1 && last "$T/p7" | grep -q "OK (2" || { cat "$T/p7"; false; }'
+check "push-scope: a commit another checkout's record cleared names that checkout" \
+  'grep -qF "  -- cleared by $T/wt2'"'"'s record" "$T/p7" || { cat "$T/p7"; false; }'
+# A branch that committed a weaker gate= writes records that reach main's
+# commits; such a record is not used (docubank review r1, opus-lens M1).
+git worktree add -q -b weak "$T/wt4" HEAD >/dev/null 2>&1
+mkdir -p "$T/wt4/.ant"; printf 'gate=true\n' > "$T/wt4/.ant/config"
+git -C "$T/wt4" add .ant/config; git -C "$T/wt4" commit -q --no-verify -m "chore: a weaker gate"
+gate_rec "$T/wt4"; mv "$T/wt2/$LG" "$T/lg-wt2"
+check "push-scope: another checkout's record whose commit ran another gate= clears nothing, named" \
+  '! "$ANT" push-scope > "$T/p15" 2>&1 && last "$T/p15" | grep -q "2 of 2" && grep -q "^  ! last-gate record .*wt4.*ran a gate= or gate_covered_by= other than HEAD.s -- not used" "$T/p15" || { cat "$T/p15"; false; }'
+git worktree remove --force "$T/wt4"; mv "$T/lg-wt2" "$T/wt2/$LG"
 mv "$T/wt2/$LG" "$T/lg-elsewhere"; ln -s "$T/lg-elsewhere" "$T/wt2/$LG"
 check "push-scope: another checkout's record that is a link clears nothing" \
   '! "$ANT" push-scope > "$T/p8" 2>&1 && last "$T/p8" | grep -q "2 of 2" || { cat "$T/p8"; false; }'
