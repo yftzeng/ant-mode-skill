@@ -171,6 +171,11 @@ The kit is copied into the repo rather than run from the plugin: the repo's
 gate and CI call those scripts, and a script that lives in a plugin breaks
 every caller the day the plugin is removed.
 
+## Changes in 0.20.17
+
+- `ant push-scope` takes another checkout's last-gate record only when its commit is in this checkout's history (an ancestor of HEAD), so the gate it ran, with the files behind it, is in what is pushed; a worktree branch that weakened its gate and never reached HEAD clears nothing (feature commit, S-commit-020). A commit another checkout's record clears says `-- cleared by <checkout>'s record`. This checkout's own record is unchanged.
+- No kit script changed: pinned repositories re-pin, nothing to re-vendor.
+
 ## Changes in 0.20.16
 
 - `ant push-scope` reads the last-gate record of every checkout of the clone (feature commit, S-commit-020): a gate run green in another worktree, or in the main checkout, now clears the commits it covered wherever push-scope runs. Each other record is read the way this checkout's is (a regular file inside that worktree, not tracked by git there, at most 4096 bytes) and only by a full commit id; a git older than 2.36 reads no other checkout and says so.

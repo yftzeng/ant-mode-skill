@@ -135,6 +135,11 @@ gate 与文档改为调用 `scripts/ant <cmd>`。自己手写过启动器的仓�
 kit 是复制进仓库，而不是从 plugin 运行：仓库的 gate 和 CI 会调用这些脚本，而放在 plugin
 里的脚本，会在 plugin 被移除的那天让每个调用方都失效。
 
+## 0.20.17 的变更
+
+- `ant push-scope` 只在其他 checkout 的 last-gate 记录所记的 commit 属于本 checkout 的历史(是 HEAD 的祖先)时才采用,所以它运行过的 gate 与背后的文件都在要推送的内容里;在 worktree 分支上放宽 gate、又没进入 HEAD 的记录不会放行任何 commit(feature commit,S-commit-020)。被其他 checkout 记录放行的 commit 会标出 `-- cleared by <checkout>'s record`。本 checkout 自己的记录照旧。
+- kit 脚本没有变:有钉版的仓库重新钉版,不必重新 vendor。
+
 ## 0.20.16 的变更
 
 - `ant push-scope` 读取同一个 clone 每个 checkout 的 last-gate 记录(feature commit,S-commit-020):在另一个 worktree 或主 checkout 通过的 gate,现在不论 push-scope 在哪里运行,都算数。其他 checkout 的记录与本 checkout 的读法相同(位于该 worktree 内的普通文件、在那里没有被 git 跟踪、最多 4096 bytes),而且只认完整的 commit id;git 旧于 2.36 时不读其他 checkout,并且明说。
